@@ -3,13 +3,16 @@
 // it gets a snapshot — so nothing here touches a login.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
 
 process.env.MULTICLAUDE_ACCOUNTS_DIR = mkdtempSync(path.join(os.tmpdir(), 'mc-acct-'));
 after(() => rmSync(process.env.MULTICLAUDE_ACCOUNTS_DIR, { recursive: true, force: true }));
 const A = await import('../scripts/lib/accounts.mjs');
+const CLI = fileURLToPath(new URL('../scripts/accounts.mjs', import.meta.url));
 
 const NOW = Date.UTC(2026, 0, 15, 12);
 const H = 3600_000, D = 24 * H;
@@ -145,9 +148,66 @@ test('a model in use moves the login to the account that still has that model', 
   assert.equal(d.to, 1);
 });
 
-test('models in use are remembered for IN_USE_MS', () => {
-  A.noteModelsInUse(['claude-fable-5-2', 'Opus 5.5'], NOW);
+test('balance uses the overall pace when the Fable week has not started', () => {
+  const candidate = acct(1, { week: 24, resetIn: 5 * H, scoped: [{ name: 'Fable', pct: 0, resetsAt: null }] });
+  const active = acct(2, { active: true, week: 69, resetIn: 2 * D });
+  const p = A.weeklyPace(candidate.usage, { models: ['fable'], now: NOW });
+  assert.deepEqual(p, A.weeklyPace(candidate.usage, { now: NOW }));
+  const d = decideUsing([candidate, active], ['fable']);
+  assert.equal(d.to, 1);
+  assert.match(d.reason, /24% used with 97% of its week gone/);
+});
+
+test('models in use are remembered for IN_USE_MS', async () => {
+  await A.noteModelsInUse(['claude-fable-5-2', 'Opus 5.5'], NOW);
   assert.deepEqual(A.modelsInUse(NOW + 60_000), ['fable', 'opus']);
   assert.deepEqual(A.modelsInUse(NOW + A.IN_USE_MS + 1), []);
   assert.deepEqual(A.guardedModels({}, ['fable', 'opus'], fableCase(1)), ['fable']);
+});
+
+test('models in use wait for the store lock before updating their shared file', async () => {
+  const lock = path.join(A.STORE, '.lock');
+  const file = path.join(A.STORE, 'in-use.json');
+  const before = JSON.stringify({ opus: NOW });
+  writeFileSync(file, before);
+  mkdirSync(lock);
+  const pending = A.noteModelsInUse(['Sonnet'], NOW);
+  try { assert.equal(readFileSync(file, 'utf8'), before); }
+  finally { rmSync(lock, { recursive: true }); await pending; }
+  assert.deepEqual(A.modelsInUse(NOW), ['opus', 'sonnet']);
+});
+
+test('auto --once --dry-run weighs supplied models without updating in-use.json', (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'mc-acct-dry-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const store = path.join(dir, 'accounts'), profile = path.join(dir, 'claude');
+  mkdirSync(store); mkdirSync(profile);
+  const now = Date.now();
+  writeFileSync(path.join(profile, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'a1@example.test' } }));
+  writeFileSync(path.join(store, 'accounts.json'), JSON.stringify({ accounts: { 1: { email: 'a1@example.test' }, 2: { email: 'a2@example.test' } } }));
+  writeFileSync(path.join(store, 'usage.json'), JSON.stringify({
+    1: { fetchedAt: now, sevenDay: { pct: 50, resetsAt: now + 6 * D } },
+    2: { fetchedAt: now, sevenDay: { pct: 10, resetsAt: now + H }, scoped: [{ name: 'Fable', pct: 100 }] },
+  }));
+  const file = path.join(store, 'in-use.json'), before = JSON.stringify({ opus: now });
+  writeFileSync(file, before);
+  const env = { ...process.env, MULTICLAUDE_ACCOUNTS_DIR: store, CLAUDE_CONFIG_DIR: profile };
+  const run = (...args) => spawnSync(process.execPath, [CLI, 'auto', '--once', '--dry-run', '--json', ...args], { env, encoding: 'utf8' });
+  const baseline = run();
+  assert.equal(baseline.status, 0, baseline.stderr);
+  assert.equal(JSON.parse(baseline.stdout).to, '2');
+  const supplied = run('--using', 'claude-fable-5-2');
+  assert.equal(supplied.status, 2, supplied.stderr);
+  assert.match(JSON.parse(supplied.stdout).reason, /#2 Fable 100%.*in use here/);
+  assert.equal(readFileSync(file, 'utf8'), before);
+});
+
+test('auto --once still reports disabled when recording in-use models fails', (t) => {
+  const store = mkdtempSync(path.join(os.tmpdir(), 'mc-acct-disabled-'));
+  t.after(() => rmSync(store, { recursive: true, force: true }));
+  mkdirSync(path.join(store, 'in-use.json'));
+  const env = { ...process.env, MULTICLAUDE_ACCOUNTS_DIR: store };
+  const r = spawnSync(process.execPath, [CLI, 'auto', '--once', '--using', 'Fable', '--json'], { env, encoding: 'utf8' });
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(JSON.parse(r.stdout).reason, /auto-switch disabled/);
 });

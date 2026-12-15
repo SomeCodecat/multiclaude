@@ -640,12 +640,17 @@ function cancelRun(why) {
   if (cancelled) { if (salvaging && why !== 'judge') salvaging.abort(why); return; }
   cancelled = true; cancelWhy = why;
   progress(`✗ cancelled (${why}) — stopping ${which_}`);
-  const kill = (s) => { try { if (liveChild) liveChild.kill(s); } catch { /* gone */ } };
-  kill('SIGTERM');
-  setTimeout(() => kill('SIGKILL'), 3000).unref();
+  const target = liveChild;
+  if (target) {
+    const kill = (s) => { try { target.kill(s); } catch { /* gone */ } };
+    const timer = setTimeout(() => kill('SIGKILL'), 3000);
+    timer.unref();
+    target.once('close', () => clearTimeout(timer));
+    kill('SIGTERM');
+  }
   // The delegate's close handler reports what the run had done; this is the net under it — unless that
   // handler is writing the salvage report, which ends on its own clock.
-  setTimeout(() => { if (!salvaging) finish({ answer: '', status: 'CANCELLED', tokens: null, dur: ((Date.now() - start) / 1000).toFixed(1), code: 130 }); }, liveChild ? 6000 : 0);
+  setTimeout(() => { if (!salvaging) finish({ answer: '', status: 'CANCELLED', tokens: null, dur: ((Date.now() - start) / 1000).toFixed(1), code: 130 }); }, target ? 6000 : 0);
 }
 for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, () => cancelRun(sig));
 
@@ -661,7 +666,7 @@ function askJudge({ used, limit, ceiling }, { task, state }) {
   let reference = null;
   try {
     const j = JSON.parse(readFileSync(path.join(JOBS_DIR, `${o.shadowOf}.json`), 'utf8'));
-    reference = { status: j.status || null, dur: j.dur != null ? +j.dur : j.startedAt ? (Date.now() - j.startedAt) / 1000 : null };
+    reference = { status: j.status || null, dur: j.startedAt != null ? ((j.endedAt ?? Date.now()) - j.startedAt) / 1000 : null };
   } catch { /* a Claude subagent has no job file */ }
   const repeats = [...s.seen].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).map(([call, n]) => ({ n, call }));
   const now = Date.now(), tr = s.trace || [];
@@ -706,7 +711,7 @@ function askJudge({ used, limit, ceiling }, { task, state }) {
     child.stdin.end(JSON.stringify(ctx));
   });
 }
-function runChild(bin, args, { stdin = null, box = null, scrub = false, extraEnv = null, judge = null, outputIsWork = true } = {}) {
+function childLaunch(bin, args, { box, scrub, extraEnv }) {
   let env = { ...process.env, MC_MODEL_ID: o.model, MC_DELEGATE: which_, ...(jobFiles ? { MC_JOB_ID: jobFiles.id } : {}), ...(extraEnv || {}) };
   // A shadow with a shell, in any tier: the run's environment is an allowlist (lib/sandbox.mjs sandboxEnv).
   if (scrub) env = sandboxEnv(env);
@@ -719,6 +724,10 @@ function runChild(bin, args, { stdin = null, box = null, scrub = false, extraEnv
     argv = [...sandboxArgs({ cwd, ...box, readable: [...(box.readable || []), ...own] }), '--', cmd, ...argv];   // box.cwd: the path inside
     cmd = box.bin;
   }
+  return { cmd, argv, env };
+}
+function runChild(bin, args, { stdin = null, box = null, scrub = false, extraEnv = null, judge = null, outputIsWork = true } = {}) {
+  const { cmd, argv, env } = childLaunch(bin, args, { box, scrub, extraEnv });
   let child;
   try {
     child = spawn(cmd, argv, { cwd, env, stdio: [stdin == null ? 'ignore' : 'pipe', 'pipe', 'pipe'], windowsHide: true });
@@ -1414,13 +1423,13 @@ if (which_ === 'pi') {
     const sargs = ['-p', '--mode', 'json', '--session', path.join(sessionDir, file), '--no-tools', '--model', full];
     if (thinking) sargs.push('--thinking', thinking);
     sargs.push(...piCfg.args, ...ext.args);
-    let env = { ...process.env, MC_MODEL_ID: o.model, MC_DELEGATE: which_, ...(jobFiles ? { MC_JOB_ID: jobFiles.id } : {}) };
-    if (o.tier) env = sandboxEnv(env);
-    const [cmd, av] = spawnable(bin, [...piCfg.command.slice(1), ...sargs]);
     progress(`↪ ${why}: asking pi for its final report — no tools, ≤ ${SALVAGE_SEC}s`);
     const t0 = Date.now();
     let ch;
-    try { ch = spawn(cmd, av, { cwd, env, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }); } catch { resolve(null); return; }
+    try {
+      const { cmd, argv, env } = childLaunch(bin, [...piCfg.command.slice(1), ...sargs], { box, scrub: !!o.tier });
+      ch = spawn(cmd, argv, { cwd, env, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+    } catch { resolve(null); return; }
     let text = '', partial = '', done = false;
     const stop = () => {
       try { ch.kill('SIGTERM'); } catch { /* gone */ }

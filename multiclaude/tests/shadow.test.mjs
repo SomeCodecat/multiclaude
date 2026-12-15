@@ -3,13 +3,13 @@
 // fake `pi` on PATH) and the reader (scripts/shadow.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, chmodSync, rmSync, existsSync, readdirSync, statSync, utimesSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, chmodSync, rmSync, existsSync, readdirSync, statSync, utimesSync, linkSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
 import { sandboxReady, sandboxArgs, sandboxEnv, scratchPaths, freezeScratch } from '../scripts/lib/sandbox.mjs';
-import { scrub, buildRecord, pairUp, summarize, reviewPrompt, treeSnap, patchBetween, piRules, rulesHash, extraPiRules, writeRating, readRatings, ratingsFile, parseVerdicts, CAUSES, KINDS, causeOf, kindOf, autoReviewPlan, NOT_MODEL, snapCommit, SNAP_SUBJECT, parseJudge, judgePrompt, judgeOn, judgeCeiling, JUDGE_STOP_CAUSES } from '../scripts/lib/shadow.mjs';
+import { scrub, buildRecord, pairUp, summarize, reviewPrompt, treeSnap, patchBetween, piRules, rulesHash, extraPiRules, writeRating, readRatings, ratingsFile, writeRecord, readRecords, recordsFile, parseVerdicts, CAUSES, KINDS, causeOf, kindOf, autoReviewPlan, NOT_MODEL, snapCommit, SNAP_SUBJECT, parseJudge, judgePrompt, judgeOn, judgeCeiling, JUDGE_STOP_CAUSES } from '../scripts/lib/shadow.mjs';
 
 const RUNNER = fileURLToPath(new URL('../scripts/dispatch.mjs', import.meta.url));
 const CLI = fileURLToPath(new URL('../scripts/shadow.mjs', import.meta.url));
@@ -136,10 +136,48 @@ test('ratings: written 0600 beside the records, scrubbed; they join the pi run t
   assert.ok(!/pair id u\b/.test(p));   // nothing to hold it against
 });
 
+function overCap(file) {
+  const [old, recent] = readFileSync(file, 'utf8').trimEnd().split('\n');
+  writeFileSync(file, old + ' '.repeat(64 * 1024 * 1024) + '\n' + recent + '\n');
+}
+
+test('ratings keep their history beyond the records cap', (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'mc-rate-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const env = { MULTICLAUDE_SHADOW_DIR: dir };
+  writeRating({ job: 'old', grade: 'pass' }, env);
+  writeRating({ job: 'recent', grade: 'fail' }, env);
+  overCap(ratingsFile(env));
+  writeRating({ job: 'new', grade: 'pass' }, env);
+  assert.deepEqual(readRatings(env).map((r) => r.job), ['old', 'recent', 'new']);
+});
+
+test('records keep the newest half by replacing the capped file', (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'mc-record-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const env = { MULTICLAUDE_SHADOW_DIR: dir };
+  writeRecord({ pair: 'old' }, env);
+  writeRecord({ pair: 'recent' }, env);
+  const file = recordsFile(env);
+  overCap(file);
+  const original = path.join(dir, 'original');
+  linkSync(file, original);
+  writeRecord({ pair: 'new' }, env);
+  assert.deepEqual(readRecords(env).map((r) => r.pair), ['recent', 'new']);
+  assert.match(readFileSync(original, 'utf8').slice(0, 100), /"pair":"old"/);
+});
+
 test('parseVerdicts reads the VERDICT lines of a review answer, however they are decorated', () => {
   const v = parseVerdicts(['Here is my review.', 'VERDICT agent-42 rework — missed the empty case', '- **VERDICT** jabc123: fail', '> VERDICT `live1ref` pass - same findings',
     'VERDICT agent-42 pass — on second thought', 'VERDICT x maybe — no', 'the VERDICT y pass is not at the line start', 'VERDICT z passable'].join('\n'));
-  assert.deepEqual(v, [{ pair: 'agent-42', grade: 'pass', cause: null, kind: null, note: 'on second thought' }, { pair: 'live1ref', grade: 'pass', cause: null, kind: null, note: 'same findings' }]);
+  assert.deepEqual(v, [
+    { pair: 'agent-42', grade: 'pass', cause: null, kind: null, note: 'on second thought' },
+    { pair: 'jabc123', grade: 'fail', cause: null, kind: null, note: '' },
+    { pair: 'live1ref', grade: 'pass', cause: null, kind: null, note: 'same findings' },
+  ]);
+  assert.deepEqual(parseVerdicts('- __VERDICT__ **agent_42_**: `rework` — missed a case'), [
+    { pair: 'agent_42_', grade: 'rework', cause: null, kind: null, note: 'missed a case' },
+  ]);
 });
 
 test('parseVerdicts: cause and kind words before the separator, either order; a word in the reason is no cause', () => {
@@ -367,6 +405,13 @@ test('the judge: its one line parsed however it is decorated; an unknown cause i
   assert.ok(JUDGE_STOP_CAUSES.every((c) => c in CAUSES), 'every stop cause is a rating cause');
 });
 
+test('the judge takes the last matching line, with bullets, bold and backticks', () => {
+  assert.deepEqual(parseJudge('JUDGE EXTEND — first guess\n- **JUDGE** __STOP__ `env` — missing file\nJUDGE WAIT — invalid'), {
+    verdict: 'STOP', cause: 'env', why: 'missing file',
+  });
+  assert.deepEqual(parseJudge('- JUDGE EXTEND'), { verdict: 'EXTEND', cause: null, why: null });
+});
+
 test('the judge: its prompt shows the run — repeats, edits, the real agent, the newest steps — and asks for one line', () => {
   const p = judgePrompt({
     used: 960, limit: 1200, ceiling: 2400, task: 'Fix the parser.', edit: true, steps: 40, calls: 22, tokens: 90000,
@@ -394,6 +439,19 @@ test('the judge: its prompt shows the pace, failed model calls, and says env ear
   assert.match(p, /Cause env early: the run has no ssh, no logins and no live hosts/);
   assert.match(p, /the model server failing \(cause infra\)/);
   assert.doesNotMatch(judgePrompt({ used: 1, limit: 600, ceiling: 2400, modelErrors: { n: 0, streak: 0 } }), /Model calls:/);
+});
+
+test('the judge scrubs credentials in the task, repeats, last text and last model error', () => {
+  const secrets = ['sk-task1234567890123456', 'sk-repeat1234567890123456', 'sk-reply1234567890123456', 'sk-error1234567890123456'];
+  const p = judgePrompt({
+    task: `Task key ${secrets[0]}`, repeats: [{ n: 2, call: `read ${secrets[1]}` }],
+    lastText: `Reply key ${secrets[2]}`, modelErrors: { n: 1, streak: 1, last: `Error key ${secrets[3]}` },
+  });
+  assert.match(p, /Task key \[redacted key\]/);
+  assert.match(p, /2× read \[redacted key\]/);
+  assert.match(p, /Reply key \[redacted key\]/);
+  assert.match(p, /Error key \[redacted key\]/);
+  for (const secret of secrets) assert.ok(!p.includes(secret));
 });
 
 test('the judge is on unless switched off; its ceiling is 40 min unless set', () => {
@@ -435,8 +493,9 @@ const out = (o) => console.log(JSON.stringify(o));
 // The runner's salvage: the saved session resumed with no tools, the wrap-up on stdin, one text reply.
 if (opt('--session') && argv.includes('--no-tools')) {
   let wrap = '';
-  process.stdin.on('data', (d) => { wrap += d; }).on('end', () => {
+  process.stdin.on('data', (d) => { wrap += d; }).on('end', async () => {
     if (process.env.FAKE_PI_ARGV) fs.writeFileSync(process.env.FAKE_PI_ARGV + '.salvage', JSON.stringify({ argv, wrap, session: fs.existsSync(opt('--session')) }));
+    if (process.env.FAKE_PI_REPORT_DELAY) await new Promise((r) => setTimeout(r, +process.env.FAKE_PI_REPORT_DELAY));
     const report = process.env.FAKE_PI_REPORT || 'Final report: read a.txt twice, it says one; the edit is not done.';
     if (report !== 'none') {
       out({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: report } });
@@ -945,7 +1004,9 @@ test('the judge stops a shadow that is going nowhere: CANCELLED, a fail rating w
   const s = sandbox(t);
   repo(s.work);
   const prompt = path.join(s.home, 'judge-prompt.txt');
-  const r = s.run('slow', ['--shadow-of', 'jjudge1', '--timeout', '5', '--no-auto-extend'], { FAKE_JUDGE: 'STOP loop — read a.txt twice, then nothing', FAKE_AGY_PROMPT: prompt, FAKE_PI_SLEEP: '40000' });
+  const r = s.run('slow', ['--shadow-of', 'jjudge1', '--timeout', '5', '--no-auto-extend'], {
+    FAKE_JUDGE: 'STOP loop — read a.txt twice, then nothing', FAKE_AGY_PROMPT: prompt, FAKE_PI_SLEEP: '40000', FAKE_PI_REPORT_DELAY: '3500',
+  });
   assert.equal(r.status, 130, r.stderr);
   assert.match(r.stderr, /asking the judge whether more time helps \(ceiling 2400s\)/);
   assert.match(r.stderr, /⚖ judge \(gemini-3\.8-flash-\w+\): stop \(loop\) — read a\.txt twice/);
@@ -993,6 +1054,37 @@ test('a shadow stopped by its time limit writes its final report afterwards from
   assert.equal(run.tokens, 120 + 960, 'the report\'s tokens count with the run');
 });
 
+test('bwrap: salvage uses the main shadow mounts and saved session', { skip: process.platform !== 'linux' }, (t) => {
+  const s = sandbox(t);
+  repo(s.work);
+  const log = path.join(s.home, 'bwrap.jsonl');
+  const bwrap = path.join(s.home, 'bin', 'bwrap');
+  // Capture the sandbox arguments without needing user namespaces on the test host.
+  writeFileSync(bwrap, `#!/usr/bin/env node
+const argv = process.argv.slice(2);
+const i = argv.indexOf('--');
+if (i === -1) process.exit(0);
+require('node:fs').appendFileSync(${JSON.stringify(log)}, JSON.stringify(argv) + '\\n');
+const child = require('node:child_process').spawn(process.execPath, argv.slice(i + 1), { stdio: 'inherit' });
+process.on('SIGTERM', () => child.kill('SIGTERM'));
+child.on('close', (code) => process.exit(code ?? 1));
+`, { mode: 0o755 });
+  const r = s.run('slow', ['--shadow-of', 'jboxsalv', '--timeout', '2', '--no-auto-extend'], {
+    MULTICLAUDE_SHADOW_SHELL: 'sandbox', MULTICLAUDE_SHADOW_JUDGE: 'off',
+    MULTICLAUDE_SANDBOX_ENV: 'FAKE_PI,FAKE_PI_ARGV,FAKE_PI_SLEEP', FAKE_PI_SLEEP: '40000',
+  });
+  assert.equal(r.status, 124, r.stderr);
+  assert.match(proofOf(r), /salvaged=yes/);
+  const runs = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(runs.length, 2);
+  const [main, salvage] = runs;
+  assert.deepEqual(salvage.slice(0, salvage.indexOf('--')), main.slice(0, main.indexOf('--')));
+  const sessionDir = main[main.indexOf('--session-dir') + 1];
+  assert.ok(main.some((v, i) => v === '--bind' && main[i + 1] === sessionDir && main[i + 2] === sessionDir));
+  assert.equal(path.dirname(salvage[salvage.indexOf('--session') + 1]), sessionDir);
+  assert.ok(salvage.includes('--no-tools'));
+});
+
 test('no report: a STOP for the model server asks for none; a report that does not come leaves the narration', { skip: !unix }, (t) => {
   const s = sandbox(t);
   repo(s.work);
@@ -1010,10 +1102,17 @@ test('no report: a STOP for the model server asks for none; a report that does n
   assert.doesNotMatch(none.stdout, /final report written after/);
 });
 
-test('the judge extends a shadow that is working, up to the ceiling', { skip: !unix }, (t) => {
+test('the judge sees the finished reference duration and extends the shadow up to the ceiling', { skip: !unix }, (t) => {
   const s = sandbox(t);
   repo(s.work);
-  const r = s.run('slow', ['--shadow-of', 'jjudge2', '--timeout', '5', '--no-auto-extend'], { FAKE_JUDGE: 'EXTEND — still reading the parser', FAKE_PI_SLEEP: '9000', MULTICLAUDE_SHADOW_CEILING: '300' });
+  const jobs = path.join(s.home, 'cache', 'multiclaude', 'jobs');
+  mkdirSync(jobs, { recursive: true });
+  const now = Date.now();
+  writeFileSync(path.join(jobs, 'jjudge2.json'), JSON.stringify({ status: 'done', startedAt: now - 600_000, endedAt: now - 540_000 }));
+  const prompt = path.join(s.home, 'judge-prompt.txt');
+  const r = s.run('slow', ['--shadow-of', 'jjudge2', '--timeout', '5', '--no-auto-extend'], {
+    FAKE_JUDGE: 'EXTEND — still reading the parser', FAKE_PI_SLEEP: '9000', MULTICLAUDE_SHADOW_CEILING: '300', FAKE_AGY_PROMPT: prompt,
+  });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stderr, /⚖ judge \(gemini-3\.8-flash-\w+\): extend \+295s — now 300s — still reading the parser/);
   assert.match(proofOf(r), /status=SUCCESS/);
@@ -1021,6 +1120,7 @@ test('the judge extends a shadow that is working, up to the ceiling', { skip: !u
   assert.deepEqual(rec.judge.map((j) => j.verdict), ['EXTEND']);
   assert.equal(s.ratings().length, 0);
   assert.equal(s.jobs().find((j) => j.shadowOf === 'jjudge2').timeout, 300);
+  assert.match(readFileSync(prompt, 'utf8'), /The real agent ended done after 60 s\./);
 });
 
 test('shadow.mjs judge: no AGY answer → one headless Claude call; on / off / status', { skip: !unix }, (t) => {

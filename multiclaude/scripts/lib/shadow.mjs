@@ -14,7 +14,7 @@
 // every judgement of a pi run goes to ratings.jsonl beside it: the orchestrator's
 // grade, a verdict of the pairs review, a rating typed by hand. A rating is only
 // worth keeping with the run it judges and the rules version that run got.
-import { readFileSync, writeFileSync, appendFileSync, mkdirSync, copyFileSync, unlinkSync, statSync, chmodSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, appendFileSync, mkdirSync, copyFileSync, unlinkSync, statSync, chmodSync, existsSync, renameSync, rmdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
@@ -235,19 +235,48 @@ export function buildRecord(r) {
     ...(trace ? { trace: trace.length > CAPS.trace ? [...trace.slice(0, CAPS.trace / 2), { k: 'cut', n: trace.length - CAPS.trace }, ...trace.slice(-CAPS.trace / 2)] : trace } : {}),
   };
 }
-// One line appended to a 0600 file under the records dir; the newest half is kept once it outgrows the cap.
-function appendLine(file, rec) {
+// Hold the lock through the append, so a compaction cannot replace a file another runner just wrote to.
+const waitWord = new Int32Array(new SharedArrayBuffer(4));
+function lockRecords(dir) {
+  const until = Date.now() + 5000;
+  for (;;) {
+    try { mkdirSync(dir, { mode: 0o700 }); return () => rmdirSync(dir); }
+    catch (e) { if (e.code !== 'EEXIST' || Date.now() >= until) throw e; }
+    try {
+      if (Date.now() - statSync(dir).mtimeMs > 120_000) {
+        const takeover = dir + '.takeover';
+        try {
+          mkdirSync(takeover, { mode: 0o700 });
+          try { if (Date.now() - statSync(dir).mtimeMs > 120_000) rmdirSync(dir); }
+          finally { rmdirSync(takeover); }
+        } catch {
+          if (Date.now() - statSync(takeover).mtimeMs > 5000) rmdirSync(takeover);
+        }
+      }
+    } catch { /* gone or another runner is taking it over */ }
+    Atomics.wait(waitWord, 0, 0, 25);
+  }
+}
+// One line appended to a 0600 file under the records dir.
+function appendLine(file, rec, { capped = true } = {}) {
   try {
     mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-    try {   // keep the newest half once the file outgrows its cap
-      if (statSync(file).size > RECORDS_MAX_BYTES) {
-        const l = readFileSync(file, 'utf8').split('\n').filter(Boolean);
-        writeFileSync(file, l.slice(Math.floor(l.length / 2)).join('\n') + '\n', { mode: 0o600 });
+    const unlock = capped ? lockRecords(file + '.lock') : null;
+    try {
+      if (capped && (statSync(file, { throwIfNoEntry: false })?.size ?? 0) > RECORDS_MAX_BYTES) {
+        const tmp = file + '.tmp';
+        try {
+          const l = readFileSync(file, 'utf8').split('\n').filter(Boolean);
+          writeFileSync(tmp, l.slice(Math.floor(l.length / 2)).join('\n') + '\n', { mode: 0o600 });
+          chmodSync(tmp, 0o600);
+          renameSync(tmp, file);
+        } catch { /* keep the original */ }
+        finally { try { unlinkSync(tmp); } catch { /* renamed or unwritten */ } }
       }
-    } catch { /* no file yet */ }
-    appendFileSync(file, JSON.stringify(rec) + '\n', { mode: 0o600 });
-    try { chmodSync(file, 0o600); } catch { /* Windows */ }
-    return rec;
+      appendFileSync(file, JSON.stringify(rec) + '\n', { mode: 0o600 });
+      try { chmodSync(file, 0o600); } catch { /* Windows */ }
+      return rec;
+    } finally { unlock?.(); }
   } catch { return null; }   // never fail a run over its record
 }
 export function writeRecord(r, env = process.env) {
@@ -292,7 +321,7 @@ export function writeRating(r, env = process.env) {
     rules: r.rules || null, grade: r.grade, by: clean(r.by, 80) || 'orchestrator', note: clean(r.note, 2000), gates: clean(r.gates, 2000),
     vs: r.vs || null, kind: kindOf(r.kind) || clean(r.kind, 40), cause: causeOf(r.cause), label: clean(r.label, 120), task: r.task || null, status: r.status || null,
     tokens: fig(r.tokens), dur: fig(r.dur), steps: fig(r.steps), cost: fig(r.cost),
-  });
+  }, { capped: false });
 }
 export function readRatings(env = process.env) {
   try {
@@ -304,15 +333,16 @@ export function readRatings(env = process.env) {
 // (the last line per pair). The cause and kind words are read only before the separator, in either order.
 export function parseVerdicts(text) {
   const out = new Map();
-  for (const m of String(text || '').matchAll(/^[\s>*`-]*VERDICT\s+`?([A-Za-z0-9_.:-]*[A-Za-z0-9_])`?\s*[:—–-]?\s*`?(pass|rework|fail)`?(?![A-Za-z])(.*)$/gim)) {
-    let rest = m[3], cause = null, kind = null;
+  for (const m of String(text || '').matchAll(/^[ \t>*_`-]*VERDICT[*_`]*[ \t]+(?:(\*{1,3}|_{1,3}|`+)([A-Za-z0-9_.:-]*[A-Za-z0-9_])\1|([A-Za-z0-9_.:-]*[A-Za-z0-9_]))[ \t]*[:—–-]?[ \t]*[*_`]*(pass|rework|fail)(?![A-Za-z])[*_`]*(.*)$/gim)) {
+    const pair = m[2] ?? m[3];
+    let rest = m[5], cause = null, kind = null;
     for (let t; (t = /^[\s`*,|/]+([A-Za-z][A-Za-z-]*)`?/.exec(rest));) {
       if (!cause && causeOf(t[1])) cause = causeOf(t[1]);
       else if (!kind && kindOf(t[1])) kind = kindOf(t[1]);
       else break;
       rest = rest.slice(t[0].length);
     }
-    out.set(m[1], { pair: m[1], grade: m[2].toLowerCase(), cause, kind, note: rest.replace(/^[\s:—–-]+/, '').replace(/[`*\s]+$/, '') });
+    out.set(pair, { pair, grade: m[4].toLowerCase(), cause, kind, note: rest.replace(/^[\s:—–-]+/, '').replace(/[`*_\s]+$/, '') });
   }
   return [...out.values()];
 }
@@ -435,11 +465,12 @@ export const judgeCeiling = (env = process.env) => { const n = +env.MULTICLAUDE_
 export const JUDGE_STOP_CAUSES = ['loop', 'misread', 'knowledge', 'broke', 'unfinished', 'gave-up', 'tooling', 'infra', 'env'];
 // `JUDGE EXTEND — why` / `JUDGE STOP <cause> — why` → { verdict, cause, why } | null.
 export function parseJudge(text) {
-  const m = /^\s*[`*]*JUDGE\s+(EXTEND|STOP)\b(?:\s+([a-z-]+))?\s*(?:[—–:-]+\s*(.*))?$/mi.exec(String(text || ''));
+  let m = null;
+  for (const line of String(text || '').matchAll(/^[ \t>*_`-]*JUDGE[*_`]*[ \t]+[*_`]*(EXTEND|STOP)[*_`]*(?:[ \t]+[*_`]*([a-z][a-z-]*)[*_`]*)?[ \t]*(?:[—–:-]+[ \t]*(.*))?$/gim)) m = line;
   if (!m) return null;
   const verdict = m[1].toUpperCase();
   const cause = verdict === 'STOP' && JUDGE_STOP_CAUSES.includes(word(m[2])) ? word(m[2]) : null;
-  const why = String(m[3] || '').replace(/[`*]+$/, '').trim() || null;
+  const why = String(m[3] || '').replace(/[`*_\s]+$/, '').trim() || null;
   return { verdict, cause, why };
 }
 // Is the run moving: tool steps lately, time since the last one, the model calls' pace and failures.
@@ -454,7 +485,7 @@ function judgePace(c) {
   if (secs.length) pace.push(`last model calls took ${secs.join(' / ')} s`);
   if (pace.length) out.push(`Pace: ${pace.join(' · ')}`);
   const me = c.modelErrors;
-  if (me && me.n) out.push(`Model calls: ${me.n} failed so far, ${me.streak} in a row now${me.last ? ` — last error: ${String(me.last).replace(/\s+/g, ' ').slice(0, 200)}` : ''}`);
+  if (me && me.n) out.push(`Model calls: ${me.n} failed so far, ${me.streak} in a row now${me.last ? ` — last error: ${scrub(String(me.last)).replace(/\s+/g, ' ').slice(0, 200)}` : ''}`);
   return out;
 }
 // The judge's prompt from what the runner knows of the run (dispatch.mjs builds `ctx`).
@@ -479,18 +510,18 @@ export function judgePrompt(ctx) {
     `\`JUDGE STOP <cause> — <why, one sentence>\`, cause one of: ${JUDGE_STOP_CAUSES.map((k) => `${k} (${CAUSES[k]})`).join('; ')}`,
     '',
     `## The task${c.edit ? ' (it may edit files)' : ' (read-only)'}`,
-    head(c.task, 6000),
+    head(scrub(String(c.task || '')), 6000),
     '',
     '## The run so far',
     `${c.steps ?? tools.length} tool steps · ${c.calls ?? '?'} model calls · ${c.tokens ?? '?'} tokens · ${errors} tool errors in the last ${tools.length} steps`,
     ...judgePace(c),
     `Files edited: ${Array.isArray(c.touched) && c.touched.length ? c.touched.slice(-20).join(', ') : 'none'}`,
-    ...(Array.isArray(c.repeats) && c.repeats.length ? [`Calls made more than once: ${c.repeats.slice(0, 8).map((r) => `${r.n}× ${String(r.call).slice(0, 120)}`).join(' · ')}`] : []),
+    ...(Array.isArray(c.repeats) && c.repeats.length ? [`Calls made more than once: ${c.repeats.slice(0, 8).map((r) => `${r.n}× ${scrub(String(r.call)).slice(0, 120)}`).join(' · ')}`] : []),
     ref,
     '',
     '## Its newest steps (oldest first)',
     ...traceLines(trace, 60),
-    ...(c.lastText ? ['', '## What it said last', head(c.lastText, 1500)] : []),
+    ...(c.lastText ? ['', '## What it said last', head(scrub(String(c.lastText)), 1500)] : []),
   ].join('\n');
 }
 

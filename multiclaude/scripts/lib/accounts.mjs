@@ -493,11 +493,12 @@ export function modelFamily(s) {
   return m ? m[1] : null;
 }
 export function noteModelsInUse(models, now = Date.now()) {
-  const cur = readJson(P.inUse, {}) || {};
-  for (const m of models) { const f = modelFamily(m); if (f) cur[f] = now; }
-  for (const [f, t] of Object.entries(cur)) if (!(now - t < 24 * 3600_000)) delete cur[f];
-  ensureDir(STORE);
-  writeJson(P.inUse, cur);
+  return withLocks([STORE_LOCK()], () => {
+    const cur = readJson(P.inUse, {}) || {};
+    for (const m of models) { const f = modelFamily(m); if (f) cur[f] = Math.max(cur[f] ?? now, now); }
+    for (const [f, t] of Object.entries(cur)) if (!(now - t < 24 * 3600_000)) delete cur[f];
+    writeJson(P.inUse, cur);
+  });
 }
 export function modelsInUse(now = Date.now()) {
   const cur = readJson(P.inUse, {}) || {};
@@ -532,7 +533,7 @@ export function pool(accounts) {
 // negative = quota that is lost at the reset if nobody uses it, positive = an
 // account that runs dry before its week is over. A week that has not begun (no
 // reset time yet) has 0 % gone. With `model` / `models`, those models' weekly
-// windows count too and the one further ahead decides.
+// windows count once they start, and the one further ahead decides.
 const WEEK_MS = 7 * 86400_000;
 export function weeklyPace(usage, { model = null, models = [], now = Date.now() } = {}) {
   const want = new Set([model, ...models].map(modelFamily).filter(Boolean));
@@ -543,7 +544,11 @@ export function weeklyPace(usage, { model = null, models = [], now = Date.now() 
     return { used, gone, ahead: used - gone, resetsAt: w.resetsAt || null };
   };
   const all = [one(usage?.sevenDay)];
-  for (const s of usage?.scoped || []) if (want.has(modelFamily(s.name))) { const p = one(s); if (p) all.push({ ...p, name: s.name }); }
+  for (const s of usage?.scoped || []) {
+    if (!want.has(modelFamily(s.name)) || (s.pct === 0 && !s.resetsAt)) continue;
+    const p = one(s);
+    if (p) all.push({ ...p, name: s.name });
+  }
   return all.filter(Boolean).sort((p, q) => q.ahead - p.ahead)[0] || null;
 }
 
@@ -616,7 +621,7 @@ export function decide(snap, cfgOverride = {}, now = Date.now()) {
 }
 
 export async function autoOnce({ dryRun = false, cfgOverride = {}, using = [] } = {}) {
-  if (using.length) { try { noteModelsInUse(using); } catch { /* best effort */ } }
+  if (using.length && !dryRun) { try { await noteModelsInUse(using); } catch { /* best effort */ } }
   const cfg = { ...loadConfig().auto, ...cfgOverride };
   const ix = loadIndex();
   const usable = nums(ix).filter((n) => !ix.accounts[n].disabled && !ix.accounts[n].dead);
@@ -624,7 +629,9 @@ export async function autoOnce({ dryRun = false, cfgOverride = {}, using = [] } 
   const since = Date.now() - (ix.lastSwitchAt || 0);
   if (since < cfg.cooldownSec * 1000) return { action: 'hold', reason: `cooldown (${Math.round((cfg.cooldownSec * 1000 - since) / 1000)}s left)` };
   await refreshUsage();
-  const d = decide(snapshot(), cfgOverride);
+  const snap = snapshot();
+  if (dryRun) snap.inUse = [...new Set([...snap.inUse, ...using.map(modelFamily).filter(Boolean)])];
+  const d = decide(snap, cfgOverride);
   if (d.action !== 'switch' || dryRun) return { ...d, dryRun: dryRun || undefined };
   const r = await switchTo(d.to, { reason: `auto: ${d.reason}` });
   if (r.raced) return { action: 'hold', reason: 'another session just switched' };
