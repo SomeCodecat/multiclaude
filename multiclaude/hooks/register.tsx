@@ -216,12 +216,18 @@ const reviewJobs = new Set<string>()
 // The automatic review of the unrated shadow pairs (shadow.mjs auto): asked every 10 min while shadows are
 // on; the script decides whether one is due (6 unrated pairs, at most hourly) and holds a machine-wide lock.
 let autoReviewBusy = false
-async function autoReview($: EngineInterface) {
+// `/multiclaude:shadow auto --force` hands its run to the tick: a process started from a command hook
+// ends with that hook, and a review takes minutes.
+let autoReviewAsked: string[] | null = null
+async function autoReview($: EngineInterface, args: string[] = ['auto']) {
   if (autoReviewBusy) return
   autoReviewBusy = true
   try {
     const env = { ...(mySession ? { MC_SESSION_ID: mySession } : {}), ...(myProject ? { MC_PROJECT_DIR: myProject } : {}) }
-    await $.process.run(['node', `${$.plugin.root}/scripts/shadow.mjs`, 'auto'], { timeoutMs: 30 * 60_000, ...(Object.keys(env).length ? { env } : {}) })
+    // A spawn, not process.run: a review takes up to ~20 min (one AGY job, then headless Claude) and
+    // process.run takes no limit above 10 min — it refused the call, so no review ever started.
+    const child = $.process.spawn({ argv: ['node', `${$.plugin.root}/scripts/shadow.mjs`, ...args], ...(Object.keys(env).length ? { env } : {}) })
+    for await (const _ of child) { /* the script writes its own state; nothing to read here */ }
   } catch { /* the next round asks again */ } finally { autoReviewBusy = false }
 }
 let shadowLive = 0
@@ -512,17 +518,18 @@ async function reconcileAgents($: EngineInterface) {
   if (!list.some(isAgentRow)) return
   const infos = new Map((await $.agent.list()).map(a => [a.id, a] as const))
   const now = Date.now()
-  let changed = false
-  const next = list.map((j): Job => {
+  // Applied to the list as it is when the update runs, not as it was before the await above:
+  // a job added or changed meanwhile (a dispatch, a scan, a turn) is kept.
+  const fix = (j: Job): Job => {
     if (!isAgentRow(j)) return j
     const a = infos.get(j.id)
     if (!a) return j
     const end = agentEnd(a.status)
-    if (end && isLive(j)) { changed = true; return { ...j, status: end, endedAt: now } }
-    if (!end && !isLive(j) && (a.status === 'running' || a.status === 'pending')) { changed = true; return { ...j, status: 'running', endedAt: undefined } }
+    if (end && isLive(j)) return { ...j, status: end, endedAt: now }
+    if (!end && !isLive(j) && (a.status === 'running' || a.status === 'pending')) return { ...j, status: 'running', endedAt: undefined }
     return j
-  })
-  if (changed) await update($, jobs, () => next)
+  }
+  if (list.some(j => fix(j) !== j)) await update($, jobs, cur => cur.map(fix))
 }
 
 // ── the runner (timer context: outlives every dispatch) ──
@@ -1479,7 +1486,7 @@ const HELP_COMMANDS: HelpRow[] = [
   { name: '/multiclaude:usage', args: '[today | 7d | 30d | all]', what: 'Tokens and ≈ API $ per wallet, account and model.' },
   { name: '/multiclaude:failures', args: '[N] [--since 7d] | review', what: 'Failed delegate runs and what to change; review asks AGY to propose prompt fixes.' },
   { name: '/multiclaude:scorecard', args: '[7d | 30d | all] [--delegate pi]', what: 'How each delegate × model does: runner outcomes, the orchestrator\'s grades, bake-offs, and the verdict on a trial delegate (pi).' },
-  { name: '/multiclaude:shadow', args: '[7d | 30d | all] | on | off | parallel [N] | slots [N] | pair <id> | rate <id> <grade> [--cause c] [--kind k] | auto [on | off] | judge [on | off] | rules | review [N]', what: 'Shadow runs: with it on, every Codex / AGY job (dispatch tool, Bash runner, forwarder) and every Claude subagent also runs once on pi, for the record only. Shows how pi did per rules version beside the real agents, with every rating and where pi fell short (cause, task kind); rate records yours; auto shows whether the automatic review (AGY, while shadows are on) is due, auto on|off switches it; judge on|off the judge that extends or stops a shadow at its time limit; review asks AGY for verdicts and changes to the pi working rules.' },
+  { name: '/multiclaude:shadow', args: '[7d | 30d | all] | on | off | parallel [N] | slots [N] | pair <id> | rate <id> <grade> [--cause c] [--kind k] | auto [on | off | --force] | judge [on | off] | rules | review [N]', what: 'Shadow runs: with it on, every Codex / AGY job (dispatch tool, Bash runner, forwarder) and every Claude subagent also runs once on pi, for the record only. Shows how pi did per rules version beside the real agents, with every rating and where pi fell short (cause, task kind); rate records yours; auto shows whether the automatic review (AGY, while shadows are on) is due, auto on|off switches it; judge on|off the judge that extends or stops a shadow at its time limit; review asks AGY for verdicts and changes to the pi working rules.' },
   { name: '/multiclaude:accounts', args: 'list | add | switch [id] | auto --once | config …', what: 'Several Claude logins pooled as one wallet: add, switch, auto-switch (off by default; it balances the accounts\' weekly usage and leaves an account at its 5h or weekly line).' },
   { name: '/delegates', args: '[settings]', what: 'Pane: live Codex / AGY / pi dispatches and Claude subagents.' },
   { name: '/wallets', what: 'Pane: usage bars per wallet and account, pi (∞) with its spend, token usage and ≈ API spend.' },
@@ -1629,7 +1636,8 @@ export const register: Register = on => {
       if (tick % 5 === 2) void reconcileAgents($).catch(() => undefined)
       if (tick % 5 === 3) void syncSettings($).catch(() => undefined)
       if (cfg.shadow && piReady === false && Date.now() >= piCheckAt) { piCheckAt = Date.now() + 300_000; void checkPi($) }
-      if (cfg.shadow && cfg.shadowAutoReview !== false && tick % 600 === 120) void autoReview($)
+      if (autoReviewAsked && !autoReviewBusy) { const a = autoReviewAsked; autoReviewAsked = null; void autoReview($, a) }
+      else if (cfg.shadow && cfg.shadowAutoReview !== false && tick % 600 === 120) void autoReview($)
       if (inHerdr && Date.now() >= mascotsCheckAt) void checkMascots($)
       if (mascotsOn) void publishMascots($, tick % 2 === 0).catch(() => undefined)
       if (inboxOn) void publishInbox($).catch(() => undefined)
@@ -1760,7 +1768,7 @@ export const register: Register = on => {
   }).catch(($, e, next) => next(e))
   // /multiclaude:shadow [7d|30d|all] — the shadow pairs: how pi did beside the real agents, per rules version (no model turn).
   // /multiclaude:shadow on|off — setting 8. /multiclaude:shadow auto on|off — the automatic review of the
-  // unrated pairs (on by default while shadows are on; bare `auto` asks the script whether one is due).
+  // unrated pairs (on by default while shadows are on; bare `auto` asks the script whether one is due — --dry —, `auto --force` runs one in the background).
   // /multiclaude:shadow review [N] — one AGY job reads the newest pairs and
   // proposes changes to the pi working rules; its answer wakes the chat.
   on('command.run', { command: 'multiclaude:shadow' }, async ($, e) => {
@@ -1775,8 +1783,16 @@ export const register: Register = on => {
     if (args[0] === 'auto' && (args[1] === 'on' || args[1] === 'off') && args.length === 2) {
       await saveSettings($, { shadowAutoReview: args[1] === 'on' })
       return { text: args[1] === 'on'
-        ? 'Automatic review on: while shadows are on, the unrated pairs (the shadow and the agent it ran beside) go to one AGY job when 6 wait, at most hourly — or one has waited a day — and its verdicts (grade, cause, task kind) are recorded as ratings by review:<model>. Task text, both answers and the shadow\'s steps go to that provider. /multiclaude:shadow auto shows whether one is due.'
+        ? 'Automatic review on: while shadows are on, the unrated pairs (the shadow and the agent it ran beside) go to one AGY job when 6 wait, at most hourly — or one has waited a day — and its verdicts (grade, cause, task kind) are recorded as ratings by review:<model>. Task text, both answers and the shadow\'s steps go to that provider. /multiclaude:shadow auto shows whether one is due; auto --force runs one now.'
         : 'Automatic review off: unrated pairs wait for /multiclaude:shadow review or a rating by hand.' }
+    }
+    // Bare `auto` (any flags but --force) only asks whether a review is due (--dry). A run is long — one
+    // AGY job, then headless Claude — so `auto --force` hands it to the tick (autoReviewAsked), which runs it in the background.
+    if (args[0] === 'auto') {
+      if (!args.includes('--force')) return shown($, await runScript($, 'scripts/shadow.mjs', [...args.filter(a => a !== '--dry'), '--dry'], 'reading the shadow records…', 60_000))
+      if (autoReviewBusy || autoReviewAsked) return { text: 'An automatic review is already running in this chat.' }
+      autoReviewAsked = args
+      return { text: 'Shadow review started in the background: the unrated pairs (task, both answers, the shadow\'s steps) go to one AGY job, else headless Claude; its verdicts are recorded as ratings. /multiclaude:shadow shows them when it ends.' }
     }
     if (args[0] === 'on' || args[0] === 'off') {
       await saveSettings($, { shadow: args[0] === 'on' })

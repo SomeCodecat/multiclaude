@@ -1170,6 +1170,7 @@ test('a chat that was already open follows the switch another chat stored: shado
 test('a Claude subagent gets a shadow and, when it answers, the reference record; drivers and web agents get none', async ($, on) => {
   const { spawned, ran } = SHADOW_ENGINE(on, { stored: { settings: { shadow: true } } })
   on('process.spawn', async function* (_, e) {
+    if (e.argv.some(a => a.endsWith('shadow.mjs'))) return { value: { code: 0, signal: null } }   // the periodic review of an earlier test's tick
     spawned.push([...e.argv])
     yield { stream: 'stderr' as const, text: '[dispatch pi model=local-lo status=SUCCESS tokens=900 dur=5.0s steps=3 calls=4]\n' }
     return { value: { code: 0, signal: null } }
@@ -1256,7 +1257,9 @@ test('/multiclaude:shadow: pi missing → on says nothing starts; the report is 
 
 test('/multiclaude:shadow auto on|off is the automatic review setting; a bare auto goes to the script', async ($, on) => {
   const stored: Record<string, unknown> = {}
-  const { ran } = SHADOW_ENGINE(on, { stored })
+  const { ran, spawned } = SHADOW_ENGINE(on, { stored, clock: true })
+  const clock = mock.clock(on, { now: 1_000 })
+  on('process.spawn', async function* (_, e) { spawned.push([...e.argv]); return { value: { code: 0, signal: null } } })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   expect((await $.command.run({ command: 'multiclaude:shadow', args: 'auto off' })).text).toMatch(/^Automatic review off/)
   expect((stored.settings as { shadowAutoReview?: boolean }).shadowAutoReview).toBe(false)
@@ -1265,6 +1268,17 @@ test('/multiclaude:shadow auto on|off is the automatic review setting; a bare au
   expect(ran.some(x => x.argv[2] === 'auto')).toBe(false)
   await $.command.run({ command: 'multiclaude:shadow', args: 'auto --dry' })
   expect(ran.find(x => x.argv[2] === 'auto')?.argv.slice(2)).toEqual(['auto', '--dry'])
+  // bare auto only asks whether a review is due; it never runs one
+  ran.length = 0
+  await $.command.run({ command: 'multiclaude:shadow', args: 'auto' })
+  expect(ran.filter(x => x.argv[2] === 'auto').map(x => x.argv.slice(2))).toEqual([['auto', '--dry']])
+  // --force runs one, in the background, and says so
+  ran.length = 0
+  expect((await $.command.run({ command: 'multiclaude:shadow', args: 'auto --force' })).text).toMatch(/^Shadow review started in the background/)
+  expect(spawned.some(x => x[2] === 'auto')).toBe(false)   // the tick starts it
+  await clock.advance(1_000)
+  await until(() => spawned.some(x => x[2] === 'auto'))
+  expect(spawned.filter(x => x[2] === 'auto').map(x => x.slice(2))).toEqual([['auto', '--force']])
 })
 
 test('dispatch_grade: cause and kind are fixed words, passed to the scorecard', async ($, on) => {
