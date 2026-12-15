@@ -13,7 +13,7 @@ show the person the reference below, as is.
 
 | Command | Arguments | What it does |
 |---|---|---|
-| `/multiclaude:orchestrate` | `[task]` | Route work to Codex / AGY first. Bare: arms the rules for this chat and prints the probe. |
+| `/multiclaude:orchestrate` | `[task]` | Route work to Codex / AGY first. Without a task, show a status card and turn on delegation for this chat from your next message, with no model turn spent. |
 | `/multiclaude:setup` | `[companions \| apply [--dry-run \| --companions \| --preferences \| --full \| --no-statusline \| --ccstatusline]]` | Check the environment (read-only), or add what is missing: plugin wiring and the status line. Add-only, with a backup. `companions` opens a pane to install / remove the optional companions. |
 | `/multiclaude:probe` | `[--smoke]` | Which delegates are up, and the model id each band maps to today. |
 | `/multiclaude:quota` | | Used % and resets per wallet: Codex, Claude (each account), AGY pools; pi (no quota: ∞) with its spend today and over 7 days. |
@@ -28,7 +28,7 @@ show the person the reference below, as is.
 
 ## Pane hotkeys
 
-- **Delegates:** `1`–`9` open a job · `b` back · `x` cancel · `e` +5 min · `s` settings (open on orchestrate / on dispatch, idle close, jobs listed, live lines, Claude subagents, `7` wallet rows in the status line, `8` shadow every agent with pi, `9` parallel shadows) · `t` scorecard (`p` period) · `c` clear finished · `h` help
+- **Delegates:** `1`–`9` open a job · `b` back · `x` cancel · `e` +5 min · `s` settings (open on orchestrate / on dispatch, idle close, jobs listed, live lines, Claude subagents, `7` wallet rows in the status line, `8` shadow every agent with pi, `9` parallel shadows, `0` subagent steering) · `t` scorecard (`p` period) · `c` clear finished · `h` help
 - **Wallets:** `r` refresh · `1`–`9` switch Claude account · `p` period · `i` in / out split · `h` help
 - **Setup:** `1`–`6` install / remove a companion (superpowers, claude-mem, codex and agy plugins, ccstatusline; under **herdr**: herdr-mascots) · `r` refresh · `h` help
 - **Help:** `d` Delegates · `w` Wallets
@@ -43,6 +43,7 @@ show the person the reference below, as is.
 
 ## Good to know
 
+- **Subagent steering** (setting `0`) cycles `off` → `advise` → `enforce`. Advise (default) suggests cheaper models for Agent, Task and Workflow. Enforce also chooses a model when a Fable, Mythos or Opus chat leaves it out. Explore, Plan and mythos-review get Haiku, other agents get Sonnet. Explicit choices and mc-* forwarders stay unchanged. Job details show each change.
 - **Status line:** `Model: … | Ctx: … | branch | (+ins,-del)`, then the wallets with usage bars stretched to the width — Claude 5h / wk (+ account pool) and Codex on one row, the Antigravity pools below (one row per provider when narrow), pi ∞ with its spend today · 7d at the end of the last row when it fits. Every % is USED: green, yellow from 60, red from 85; 5h windows count down, weekly ones show the weekday and hour they reset. Installed by `/multiclaude:setup apply`; `apply --ccstatusline` puts ccstatusline's configurable session line on top instead. Inside herdr (it draws its own status bar) the wallet rows hide themselves; `MULTICLAUDE_WALLET_ROWS=on` shows them, `=off` hides them anywhere.
 - **herdr:** inside herdr (its own panels show the jobs and wallets) multiclaude steps aside: no pane opens by itself — `/delegates` and `/wallets` still open one — and the status line has no wallet rows. `MULTICLAUDE_HERDR=0` turns this off, `=1` forces it. The optional **herdr-mascots** companion (`/multiclaude:setup companions`, herdr section) publishes what the chat, each subagent and each Codex / AGY / pi job is doing as the herdr-core document `mc-activity-<terminal>`; a herdr-app mod draws an animated mascot per agent (contract: `docs/herdr-mascots.md` in the repo). Inside herdr every chat also publishes its **inbox** card `mc-inbox-<terminal>` — the last prompt, what the last turn answered, and what it waits on from you (a question, a permission, a plan) — for herdr's Inbox window; on by default (it draws nothing itself), `MULTICLAUDE_INBOX=0` turns it off (contract: `docs/herdr-inbox.md`). **WSL under a Windows herdr:** Claude Code there only knows it is inside herdr when `WSLENV` forwards `HC_TERMINAL_SOCKET/u:HC_TERMINAL_ID/u:HC_SCOPE/u`. `/multiclaude:setup` flags it, and `setup apply` on Windows adds them to the user `WSLENV` (restart herdr). In WSL, herdr-mascots and the inbox reach herdr through `hc.exe` (WSL interop).
 - **Bands:** codex `mech` · `std` · `hard` · `max`; agy `opus` · `sonnet` · `gem-top` · `gem-alt` · `gem-hi` · `gem-med` · `gem-lo`; pi `lo` · `med` · `hi`. `/multiclaude:probe` shows today's ids.

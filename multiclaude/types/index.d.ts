@@ -25,6 +25,8 @@ export type Job = {
   parent?: string
   /** On a Claude subagent row: its subagent type (general-purpose, Explore, a plugin agent …). */
   agentType?: string
+  /** Parent family → chosen model when steering changed the spawn. */
+  steered?: string
   /** Where the delegate works, set only when that is not this chat's project directory (a `cwd` given to dispatch, a runner's `--cd`). The job is this chat's all the same; the pane shows the directory as a detail. */
   cwd?: string
   /** On a shadow run (a pi run of a task another agent is doing for real; recorded, never used): the id of the job or Claude subagent it runs beside. The pane folds it under that row. */
@@ -51,6 +53,8 @@ export type Settings = {
   shadow?: boolean
   /** Concurrent shadows per chat, clamped to 1–8; absent = 1. */
   shadowParallel?: number
+  /** Subagents without an explicit model get cost advice by default. Enforce also chooses a model under a top-tier parent. */
+  steer: 'off' | 'advise' | 'enforce'
   /** While shadows are on, rate the unrated pairs with one AGY job when enough wait (shadow.mjs auto); absent = on. */
   shadowAutoReview?: boolean
 }

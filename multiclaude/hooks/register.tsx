@@ -36,12 +36,12 @@ const TAIL_LINES = 15
 // Change the tag when a job's fields change: it declines what an earlier
 // version stored, which outlives a reload.
 const jobs = atom({ plugin: 'multiclaude', key: 'jobs' } as const, [] as Job[], {
-  shape: 'jobs-3',
+  shape: 'jobs-4',
 })
 // Pane settings ($.store 'settings' across sessions; this atom is what the pane draws from).
 const SETTINGS_KEY = 'settings'
-const DEFAULT_SETTINGS: Settings = { openOnOrchestrate: true, openOnDispatch: true, autoClose: 0, show: 'all', tail: 2 }
-const settings = atom({ plugin: 'multiclaude', key: 'settings' } as const, DEFAULT_SETTINGS, { shape: 'settings-1' })
+const DEFAULT_SETTINGS: Settings = { openOnOrchestrate: true, openOnDispatch: true, autoClose: 0, show: 'all', tail: 2, steer: 'advise' }
+const settings = atom({ plugin: 'multiclaude', key: 'settings' } as const, DEFAULT_SETTINGS, { shape: 'settings-2' })
 const view = atom({ plugin: 'multiclaude', key: 'view' } as const, { mode: 'list' } as View, { shape: 'view-1' })
 // When "clear finished" was last pressed: the scan no longer folds in a job file
 // that had ended by then (the files stay on disk for dispatch_status).
@@ -69,6 +69,7 @@ const saveSettings = async ($: EngineInterface, patch: Partial<Settings>) => {
     await $.store.set(SETTINGS_KEY, cfg).catch(() => undefined)
   } finally { settingsSaving-- }
   if ('statusline' in patch) await syncWalletRows($)
+  if ('steer' in patch) await syncSteer($)
   if (patch.shadow) { piReady = null; void checkPi($) }
 }
 // Each session holds its own copy of the settings and the store is the one thing they share, so the
@@ -92,6 +93,10 @@ async function syncSettings($: EngineInterface) {
 // widgets see the switch on their next redraw. The script owns the file.
 const syncWalletRows = async ($: EngineInterface) => {
   try { await $.process.run(['node', `${$.plugin.root}/scripts/usage-snapshot.mjs`, '--wallet-rows', cfg.statusline === false ? 'off' : 'on'], { timeoutMs: 15_000 }) } catch { /* next save */ }
+}
+// The PreToolUse command hook cannot read $.store. Keep its cache file in sync even for the default.
+const syncSteer = async ($: EngineInterface) => {
+  try { await $.process.run(['node', `${$.plugin.root}/scripts/usage-snapshot.mjs`, '--steer', cfg.steer], { timeoutMs: 15_000 }) } catch { /* next save */ }
 }
 const openPane = async ($: EngineInterface, v?: View) => {
   if (v) await update($, view, () => v).catch(() => undefined)
@@ -439,7 +444,13 @@ function orchestrateAsked($: EngineInterface) {
 // ── Claude subagents (Agent tool) as rows beside the delegates ──
 // The mc-agy / mc-codex / mc-pi forwarders are skipped: their runner job is already the row.
 // A subagent that calls dispatch (a workflow node / driver) folds into that job's row.
-const FORWARDER = /^multiclaude:mc-(agy|codex|pi)$/
+const FORWARDER = /^(?:multiclaude:)?mc-(agy|codex|pi)$/
+const topFamily = (parent: string | null | undefined) =>
+  /(?:^|\bclaude[- ](?:\d+[- ])*)(fable|mythos|opus)\b/i.exec(parent?.trim() ?? '')?.[1]?.toLowerCase()
+export function steerModel(parent: string | null | undefined, asked: string | null | undefined, type: string | null | undefined, mode: Settings['steer']) {
+  if (mode !== 'enforce' || asked || FORWARDER.test(type ?? '') || !topFamily(parent)) return null
+  return READ_ONLY_AGENT.test(type ?? '') ? 'haiku' : 'sonnet'
+}
 const isAgentRow = (j: Job) => j.source === 'agent'
 const rowTag = (j: Job) => (j.shadowOf ? ' ·shadow' : j.source === 'runner' ? ' ·bash' : isAgentRow(j) ? ` ·${j.agentType ?? 'agent'}` : '')
 const agentRows = new Set<string>()          // agentIds this module instance tracks
@@ -1310,20 +1321,13 @@ async function runScript($: EngineInterface, rel: string, args: string[], busy: 
   }
 }
 
-// After a bare /multiclaude:orchestrate in a chat with work under way: ask
-// whether to split that work across the delegates now; a yes submits the
-// request as the person's own prompt.
-const SPLIT_YES = 'Split it now'
-const SPLIT_PROMPT =
-  'Split the work currently being planned in this conversation across the delegates now, following the orchestrate rules: ' +
-  'break it into independent tasks, pick a band for each (§1–§2), dispatch the non-overlapping ones in parallel with the dispatch tool, ' +
-  'and keep only classification, verification and synthesis here.'
-async function offerSplit($: EngineInterface) {
-  const a = await $.ui.ask('Orchestration is on. Split the work currently being planned across the delegates now?', {
-    header: 'Orchestrate',
-    options: [SPLIT_YES, 'Not yet'],
-  })
-  if (a === SPLIT_YES) await $.prompt.submit({ text: SPLIT_PROMPT, asUser: true })
+// The card is optional. Older probes ignore --card and print the model's full block.
+async function probeCard($: EngineInterface) {
+  try {
+    const r = await $.process.run(['node', `${$.plugin.root}/scripts/probe.mjs`, '--card'], { timeoutMs: 120_000 })
+    if (r.exitCode !== 0 || /^\[multiclaude probe @ [^\]]+\]\s+orchestrate: (ON|OFF)\b/.test(r.stdout)) return ''
+    return r.stdout.trimEnd()
+  } catch { return '' }
 }
 
 // Queue one dispatch job (the dispatch tool's body; /multiclaude:failures review uses it too).
@@ -1468,7 +1472,7 @@ async function autoSwitchTick($: EngineInterface) {
 const HELP = 'multiclaude-help'
 type HelpRow = { name: string, args?: string, what: string }
 const HELP_COMMANDS: HelpRow[] = [
-  { name: '/multiclaude:orchestrate', args: '[task]', what: 'Route work to Codex / AGY first. Bare: arms it for this chat with no model turn and prints the probe.' },
+  { name: '/multiclaude:orchestrate', args: '[task]', what: 'Route work to Codex / AGY first. Without a task, show a status card and turn on delegation for this chat from your next message, with no model turn spent.' },
   { name: '/multiclaude:setup', args: '[companions | apply [--dry-run | --companions | --preferences | --full | --no-statusline | --ccstatusline]]', what: 'Check the environment (read-only), or add what is missing: plugin wiring and the status line. Add-only, with a backup. "companions" opens a pane to install / remove the optional companions.' },
   { name: '/multiclaude:probe', args: '[--smoke]', what: 'Which delegates are up, and the model id each band maps to today.' },
   { name: '/multiclaude:quota', what: 'Used % and resets per wallet: Codex, Claude (each account), AGY pools; pi (no quota: ∞) with its spend today and over 7 days.' },
@@ -1482,7 +1486,7 @@ const HELP_COMMANDS: HelpRow[] = [
   { name: '/multiclaude:help', what: 'This help.' },
 ]
 const HELP_KEYS: HelpRow[] = [
-  { name: 'Delegates', what: '1–9 open a job · b back · x cancel · e +5 min · s settings (… 7 wallet rows in the status line on/off · 8 shadow every agent with pi · 9 parallel shadows) · t scorecard (p period) · c clear finished · h help' },
+  { name: 'Delegates', what: '1–9 open a job · b back · x cancel · e +5 min · s settings (… 7 wallet rows in the status line on/off · 8 shadow every agent with pi · 9 parallel shadows · 0 subagent steering) · t scorecard (p period) · c clear finished · h help' },
   { name: 'Wallets', what: 'r refresh · 1–9 switch Claude account · p period · i in / out split · h help' },
   { name: 'Setup', what: '1–6 install / remove a companion (superpowers, claude-mem, codex and agy plugins, ccstatusline; herdr: herdr-mascots) · r refresh · h help' },
   { name: 'Help', what: 'd Delegates · w Wallets' },
@@ -1495,6 +1499,7 @@ const HELP_TOOLS: HelpRow[] = [
   { name: 'dispatch_grade', what: 'the orchestrator\'s verdict on a finished job after its gates: pass · rework · fail, with the cause of a rework / fail and the task kind (required for every pi job; feeds the scorecard)' },
 ]
 const HELP_NOTES: HelpRow[] = [
+  { name: 'subagent steering', what: 'Setting 0 cycles off → advise → enforce. Advise (default) suggests cheaper models for Agent, Task and Workflow. Enforce also chooses a model when a Fable, Mythos or Opus chat leaves it out. Explore, Plan and mythos-review get Haiku, other agents get Sonnet. Explicit choices and mc-* forwarders stay unchanged. Job details show each change.' },
   { name: 'status line', what: 'Model | Ctx | git branch | (+ins,-del), then the wallets as usage bars stretched to the width: Claude 5h / wk (+ account pool) and Codex on one row, the Antigravity pools below (one row per provider when narrow), pi ∞ with its spend today · 7d at the end of the last row when it fits. Every % is USED, green → yellow (60) → red (85); 5h windows count down, weekly ones show weekday + hour. Installed by /multiclaude:setup apply; apply --ccstatusline puts ccstatusline\'s configurable session line on top. Inside herdr the wallet rows hide themselves (MULTICLAUDE_WALLET_ROWS=on shows them).' },
   { name: 'herdr', what: 'Inside herdr (HC_TERMINAL_SOCKET names a herdr socket) multiclaude steps aside: herdr\'s panels show the jobs and wallets, so no pane opens by itself (/delegates, /wallets still open one) and the status line has no wallet rows. MULTICLAUDE_HERDR=0|1 forces it off / on. The herdr-mascots companion (Setup pane, herdr section) publishes what the chat, each subagent and each Codex / AGY / pi job is doing as the herdr-core document mc-activity-<terminal>; a herdr-app mod draws a mascot per agent (docs/herdr-mascots.md). Inside herdr every chat also publishes its inbox card, mc-inbox-<terminal>: the last prompt, what the last turn answered and what it waits on from you (a question, a permission, a plan) — on by default, it draws nothing here; MULTICLAUDE_INBOX=0 turns it off (docs/herdr-inbox.md). Claude Code in WSL under a Windows herdr only knows it is inside herdr when WSLENV forwards HC_TERMINAL_SOCKET/u:HC_TERMINAL_ID/u:HC_SCOPE/u: /multiclaude:setup flags it, setup apply on Windows adds them to the user WSLENV (restart herdr). In WSL, herdr-mascots and the inbox reach herdr through hc.exe (WSL interop).' },
   { name: 'bands', what: 'codex mech · std · hard · max — agy opus · sonnet · gem-top · gem-alt · gem-hi · gem-med · gem-lo — pi lo · med · hi (ids: /multiclaude:probe)' },
@@ -1601,6 +1606,7 @@ export const register: Register = on => {
     if (inHerdr) void checkMascots($)
     if (inHerdr) void checkInbox($, e.cwd ?? '')
     if (cfg.statusline === false) void syncWalletRows($)   // the flag file follows the saved setting (a cleared cache dir, another machine)
+    void syncSteer($)
     // Onboarding: until the person has run /multiclaude:setup once, say plainly
     // that nothing in their setup was changed and where to look first.
     const onboarded = await $.store.get(ONBOARDED).catch(() => true)
@@ -1713,31 +1719,30 @@ export const register: Register = on => {
     await $.store.set(ONBOARDED, Date.now()).catch(() => undefined)
     return shown($, r)
   }).catch(($, e, next) => next(e))
-  // /multiclaude:orchestrate typed with no task: arm orchestration without a model
-  // turn. The module runs the probe (§0.1), prints it, and hands the model the
-  // rules + that probe block as hidden context for its next turn. With a task
-  // after the name, the skill runs as usual (the model has work to do anyway).
+  // A bare command shows a short card without a model turn. Only the next turn
+  // gets the full probe and the rules. With a task the skill runs as usual.
   on('command.run', { command: 'multiclaude:orchestrate' }, async ($, e, next) => {
     orchestrateAsked($)
     if ((e.args ?? '').trim()) return next(e)
     const root = $.plugin.root
-    const probe = (await runScript($, 'scripts/probe.mjs', [], 'probing delegates…', 120_000)).text.replaceAll('${CLAUDE_PLUGIN_ROOT}', root)
+    const [full, card] = await Promise.all([
+      runScript($, 'scripts/probe.mjs', [], 'probing delegates…', 120_000),
+      probeCard($),
+    ])
+    const probe = full.text.replaceAll('${CLAUDE_PLUGIN_ROOT}', root)
     const skill = (await $.fs.read(`${root}/skills/orchestrate/SKILL.md`))
       .replace(/^---\n[\s\S]*?\n---\n/, '')
       .replaceAll('${CLAUDE_PLUGIN_ROOT}', root)
       .trim()
-    // Work already under way in this chat: offer to split it now. The dialog is
-    // the engine's own (no model turn); only a yes starts one.
     let underWay = false
     try { const m = await $.session.messages(); underWay = Array.isArray(m) && m.some(x => x.role === 'assistant') } catch { /* no transcript to read */ }
-    if (underWay) void offerSplit($).catch(() => undefined)
+    const intro = 'The person switched orchestration on with /multiclaude:orchestrate. From now on, for the rest of this session, follow the orchestrate rules below. ' +
+      'Delegating is the default and needs no confirmation: do not ask whether to delegate, which delegate to use or whether to split — classify, dispatch and report (§1–§2). ' +
+      "Only the Workflow fan-out question of §2 is still asked. §0.1 is already done: the probe block below is this session's result — do not run the probe again; act on it per §0.2." +
+      (underWay ? " This covers the work already under way in this conversation: when the person's next message continues it, split what is left across the delegates and dispatch it without asking first." : '')
     return shown($, {
-      text: `${probe}\n\nOrchestration is armed for this chat (no model turn spent). Your next task is routed through dispatch.`,
-      context: [
-        'The person armed orchestration with /multiclaude:orchestrate (no task yet). Follow the orchestrate rules below for the rest of this session. ' +
-        '§0.1 is already done: the probe block below is this session\'s result — do not run the probe again; act on it per §0.2 when the next task arrives.\n\n' +
-        `${probe}\n\n${skill}`,
-      ],
+      text: `${card ? card + '\n\n' : ''}Orchestration is on for this chat (no model turn spent): your next message is routed to the delegates.`,
+      context: [`${intro}\n\n${probe}\n\n${skill}`],
     })
   }).catch(($, e, next) => next(e))
   // /multiclaude:failures [N] [--since 7d] — the runner's failure log, why each
@@ -1808,14 +1813,16 @@ export const register: Register = on => {
 
   // ── Claude subagents: a row per spawn, its tool calls as live steps, ended by its last turn ──
   on('agent.spawn', async ($, e, next) => {
-    const r = await next(e)
+    const model = steerModel(e.parentModel, e.model, e.subagentType, cfg.steer)
+    const r = await next(model ? { ...e, model } : e)
     if (r.deny !== undefined || !r.agentId || FORWARDER.test(e.subagentType ?? '')) return r
     const id = r.agentId
     agentRows.add(id)
+    const steered = model ? `${topFamily(e.parentModel)} → ${model}` : undefined
     const row: Job = {
-      id, delegate: 'claude', model: r.model || e.model || e.parentModel || 'claude', label: (e.description || e.subagentType || 'subagent').slice(0, 60),
+      id, delegate: 'claude', model: r.model || model || e.model || e.parentModel || 'claude', label: (e.description || e.subagentType || 'subagent').slice(0, 60),
       brief: briefOf(e.prompt ?? ''), agentType: e.subagentType || 'general-purpose',
-      startedAt: Date.now(), status: 'running', step: 'started', proof: '', source: 'agent',
+      startedAt: Date.now(), status: 'running', steered, step: steered ? `started · steered ${steered}` : 'started', proof: '', source: 'agent',
     }
     void update($, jobs, list => [...list.filter(j => j.id !== id), row].slice(-60)).catch(() => undefined)
     setActor(id, { kind: 'subagent', parent: actorOf((e as { agentId?: string }).agentId) ?? 'main', label: row.label, model: row.model, state: 'thinking', detail: row.brief ?? '', ended: null }, $)
@@ -2079,6 +2086,8 @@ export const register: Register = on => {
           {cycle('7', 'Wallet rows in the status line', s.statusline === false ? 'off' : 'on', onOff, x => ({ statusline: x === 'on' }))}
           {cycle('8', 'Shadow every agent with pi', s.shadow ? 'on' : 'off', onOff, x => ({ shadow: x === 'on' }))}
           {cycle('9', 'Parallel shadows', String(shadowParallel(s.shadowParallel)), ['1', '2', '4', '8'].map(n => ({ value: n, label: n })), x => ({ shadowParallel: Number(x) }))}
+          {cycle('0', 'Subagent steering', s.steer, ['off', 'advise', 'enforce'].map(value => ({ value, label: value })), x => ({ steer: x as Settings['steer'] }))}
+          <Text dimColor wrap="wrap">Advise suggests models. Under Fable / Mythos / Opus, enforce defaults to Haiku for read-only agents and Sonnet otherwise.</Text>
           {s.shadow ? <Text color={piReady === false ? 'error' : PI} wrap="wrap">{piReady === false
             ? 'Shadows are on, but pi is not installed or lists no model (pi --list-models): nothing is started.'
             : 'Shadows: every Codex / AGY job (dispatch tool, Bash runner, forwarder) and every Claude subagent also runs once on pi — 1–8 at once per chat (default 1; /multiclaude:shadow parallel N), max(12, 6 × parallel) waiting, a shell in a sandbox (bubblewrap on Linux, or your own sandbox command from pi.json) or, as the weaker fallback, behind the guard (no OS sandbox: logins, pushes, deploys and writes outside the worktree refused), edits only in a throwaway worktree — and both results are recorded. Each shadow is a paid pi run on the self-hosted model. /multiclaude:shadow shows the pairs.'}</Text> : null}
@@ -2143,6 +2152,7 @@ export const register: Register = on => {
             {live && !isAgentRow(job) && <Button key="extend" hotkey="e" label="+5 min" plain onPress={() => toast(extendJob($, job.id, 300))} />}
           </Box>
           {modelText(job)}
+          {job.steered && <Text dimColor>{`steered ${job.steered}`}</Text>}
           {job.brief && <Text dimColor italic>{job.brief}</Text>}
           {job.cwd && <Text dimColor wrap="truncate-end">{`cwd: ${dirShort(job.cwd)}`}</Text>}
           <Text dimColor>{`${job.id} · ${/status=LOOP\b/.test(job.proof) ? 'loop' : job.status} · started ${new Date(job.startedAt).toLocaleTimeString()}`}</Text>
