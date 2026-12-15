@@ -164,7 +164,10 @@ async function main() {
       const o = autoOverrides();
       const step = async () => {
         const cfg = A.loadConfig().auto;
-        if (!cfg.enabled && !dryRun) { if (using.length) A.noteModelsInUse(using); return { action: 'hold', reason: 'auto-switch disabled (accounts config set auto.enabled true)' }; }
+        if (!cfg.enabled && !dryRun) {
+          if (using.length) { try { await A.noteModelsInUse(using); } catch { /* best effort */ } }
+          return { action: 'hold', reason: 'auto-switch disabled (accounts config set auto.enabled true)' };
+        }
         return A.autoOnce({ dryRun, cfgOverride: o, using });
       };
       const show = (r) => out({ at: new Date().toISOString(), ...r }, `${new Date().toLocaleTimeString()} ${r.action}${r.to ? ` → #${r.to}` : ''}${r.dryRun ? ' (dry run)' : ''}: ${r.reason}`);
