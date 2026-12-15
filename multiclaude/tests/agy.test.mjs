@@ -129,6 +129,29 @@ test('resolveAgyTiers: gem-top by effort ceiling, the other families of that gen
   assert.deepEqual(solo.gemalt, []);
   // no generation above Flash: no gem-top
   assert.equal(resolveAgyTiers(fam('gemini-3.8-flash', ['high'])).gemtop, null);
+  // no Flash at all (Gemini 4 catalog): the first family in catalog order is the everyday one; no other
+  // family goes higher, so there is no gem-top — its own xhigh id is gemhiTop, the rest are gem-alt
+  const g4 = resolveAgyTiers([...fam('gemini-4-neon', ['high', 'xhigh', 'medium', 'low']), ...fam('gemini-4-carbon', ['medium', 'high', 'low']),
+    ...fam('gemini-4-hydrogen', ['high', 'xhigh', 'medium', 'low']), row('gemini-pro-orchestrator-neon'), ...fam('claude-opus-5-5', ['high'])]);
+  assert.deepEqual([g4.gemhi, g4.gemmed, g4.gemlo], ['gemini-4-neon-high', 'gemini-4-neon-medium', 'gemini-4-neon-low']);
+  assert.deepEqual([g4.gemtop, g4.gemtopEfforts, g4.gemhiTop, g4.flash], [null, [], 'gemini-4-neon-xhigh', false]);
+  assert.deepEqual(g4.gemalt.map((a) => a.id), ['gemini-4-hydrogen-high', 'gemini-4-carbon-high']);
+  assert.deepEqual([g4.prohi, g4.opus], [null, 'claude-opus-5-5-high']);
+  // catalog order decides the everyday family, not the effort ceiling: carbon first stays the everyday
+  // one, and neon — which goes higher — is gem-top at high
+  const c1 = resolveAgyTiers([...fam('gemini-4-carbon', ['low', 'medium', 'high']), ...fam('gemini-4-neon', ['low', 'medium', 'high', 'xhigh']), ...fam('gemini-4-hydrogen', ['high'])]);
+  assert.deepEqual([c1.gemhi, c1.gemmed, c1.gemtop, c1.gemhiTop], ['gemini-4-carbon-high', 'gemini-4-carbon-medium', 'gemini-4-neon-high', null]);
+  assert.deepEqual(c1.gemtopEfforts, ['low', 'medium', 'high', 'xhigh']);
+  assert.deepEqual(c1.gemalt.map((a) => a.id), ['gemini-4-hydrogen-high']);
+  // two families that both stop at high: no gem-top, the second is gem-alt
+  const flat = resolveAgyTiers([...fam('gemini-4-carbon', ['medium', 'high']), ...fam('gemini-4-argon', ['medium', 'high'])]);
+  assert.deepEqual([flat.gemhi, flat.gemtop, flat.gemhiTop, flat.gemalt.map((a) => a.id)], ['gemini-4-carbon-high', null, null, ['gemini-4-argon-high']]);
+  // an older generation beside it is left alone; a family that only comes as xhigh is not its own top
+  const old = resolveAgyTiers([...fam('gemini-3.5-ultra', ['high', 'xhigh']), ...fam('gemini-4-carbon', ['medium', 'high'])]);
+  assert.deepEqual([old.gemhi, old.gemtop, old.gemalt], ['gemini-4-carbon-high', null, []]);
+  assert.equal(resolveAgyTiers(fam('gemini-4-neon', ['xhigh'])).gemhiTop, null);
+  // with Flash the flag is set and nothing else changes
+  assert.equal(solo.flash, true);
 });
 
 test('a runner job started outside the tool asks for a shadow; the claimed one writes its reference record', { skip: !unix }, (t) => {
@@ -250,4 +273,17 @@ test('shadow.mjs auto: no AGY quota → one headless Claude call (haiku, sonnet 
   assert.equal(seen.hc, null);
   assert.equal(seen.cwd, dir);
   assert.ok(!existsSync(path.join(dir, 'auto-review.lock')));
+});
+
+test('probe --card: a short card for a person, no dispatch syntax', { skip: !unix }, () => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'mc-card-'));
+  const env = { ...process.env, PATH: '/nonexistent', HOME: home, XDG_CACHE_HOME: path.join(home, 'cache'), XDG_CONFIG_HOME: path.join(home, 'config'), CLAUDE_PROJECT_DIR: home };
+  const r = spawnSync(process.execPath, [path.join(path.dirname(RUNNER), 'probe.mjs'), '--card'], { encoding: 'utf8', timeout: 120_000, cwd: home, env });
+  rmSync(home, { recursive: true, force: true });
+  assert.equal(r.status, 0, r.stderr);
+  const lines = r.stdout.trim().split('\n');
+  assert.match(lines[0], /^multiclaude — /);
+  assert.ok(lines.length <= 12, r.stdout);
+  assert.match(r.stdout, /Codex +not installed/);
+  assert.doesNotMatch(r.stdout, /dispatch\.mjs|CLAUDE_PLUGIN_ROOT|--model/);
 });

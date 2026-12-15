@@ -13,9 +13,11 @@
 //   codex:std   "workhorse"                    @ high     everyday implementation
 //   codex:hard  "frontier / most demanding"    @ xhigh    hard refactors, tricky bugs
 //   codex:max   = hard model at its top effort            escalation only
-//   agy:gemmed/gemhi/gemlo   newest Gemini *Flash* family @ medium/high/low
-//   agy:gemtop               newest Gemini family of any kind @ high (today Argon —
-//                            note it has its OWN quota bucket on paid plans)
+//   agy:gemmed/gemhi/gemlo   the everyday Gemini family @ medium/high/low: the newest *Flash*
+//                            family, else the newest generation's first family (Gemini 4: no Flash)
+//   agy:gemtop               another family of the newest generation that goes higher, @ high
+//                            (none when the everyday family is already it); the rest: gem-alt.
+//                            Argon has its OWN quota bucket on paid plans.
 //   agy:prohi                newest Gemini Pro family @ high (none today)
 //   agy:sonnet / agy:opus    newest Claude Sonnet / Opus @ high
 //   pi:lo/med/hi             the pi default model's family (settings.json) by its
@@ -190,34 +192,47 @@ export function resolveAgyTiers(rows) {
     return v ? { id: v.id, name: v.name || v.id } : null;
   };
   const gemAny = newest((f) => f.vendor === 'gemini');
-  const flash = newest((f) => f.vendor === 'gemini' && /flash/i.test(f.kind)) || gemAny;
+  const realFlash = newest((f) => f.vendor === 'gemini' && /flash/i.test(f.kind));
+  // The everyday family (gem-hi / gem-med / gem-lo): Flash while the catalog has one, else the newest
+  // generation's first family in catalog order (Gemini 4 came without a Flash).
+  const flash = realFlash || gemAny;
   // A Gemini generation can bring several families at once (Gemini 4: Argon, Hydrogen, Neon …), and the
   // catalog says nothing about which is the stronger one. gem-top is the one that goes highest (an
   // `xhigh` variant beats a family that stops at `high`), ties in catalog order; the others of that
   // generation are gem-alt, each with its own ids — one may draw on a quota bucket of its own.
+  // gem-top is always another family than the everyday one, at `high`: when the everyday family is of
+  // the newest generation itself, only a family that goes higher than it is gem-top, else there is none
+  // and its own top effort id is `gemhiTop`.
   const ceiling = (f) => Math.max(...f.variants.map((v) => EFFORT_ORDER.indexOf(v.effort || 'medium')));
-  const topGen = gemAny && gemAny !== flash
+  const others = gemAny
     ? fams.filter((f) => f.vendor === 'gemini' && f !== flash && !/flash/i.test(f.kind) && cmpVerDesc(f.version, gemAny.version) === 0)
-      .map((f, i) => ({ f, i })).sort((a, b) => ceiling(b.f) - ceiling(a.f) || a.i - b.i).map((x) => x.f)
+      .map((f, i) => ({ f, i })).sort((x, y) => ceiling(y.f) - ceiling(x.f) || x.i - y.i).map((x) => x.f)
     : [];
+  const top = realFlash ? (gemAny !== realFlash ? others[0] || null : null)
+    : (others[0] && ceiling(others[0]) > ceiling(flash) ? others[0] : null);
+  const alts = realFlash ? (gemAny !== realFlash ? others.slice(1) : []) : others.filter((f) => f !== top);
   const pro = newest((f) => f.vendor === 'gemini' && /pro/i.test(f.kind));
   const opus = newest((f) => f.vendor === 'claude' && f.kind === 'opus');
   const sonnet = newest((f) => f.vendor === 'claude' && f.kind === 'sonnet');
   const t = {
     opus: pick(opus, 'high'), sonnet: pick(sonnet, 'high'),
     gemhi: pick(flash, 'high'), gemmed: pick(flash, 'medium'), gemlo: pick(flash, 'low'),
-    gemtop: topGen.length ? pick(topGen[0], 'high') : null,
+    gemtop: top ? pick(top, 'high') : null,
     prohi: pick(pro, 'high'),
   };
   const out = { ok: fams.length > 0, names: {}, families: fams.map((f) => ({ family: f.family, vendor: f.vendor, ids: f.variants.map((v) => v.id) })) };
   for (const [k, v] of Object.entries(t)) { out[k] = v ? v.id : null; if (v) out.names[k] = v.name; }
   const efforts = (f) => f.variants.map((x) => x.effort).filter(Boolean)
     .sort((a, b) => EFFORT_ORDER.indexOf(a) - EFFORT_ORDER.indexOf(b));
-  out.gemalt = topGen.slice(1).map((f) => {
+  out.gemalt = alts.map((f) => {
     const v = pick(f, 'high');
     return { id: v.id, name: v.name, family: f.family, efforts: efforts(f) };
   });
-  out.gemtopEfforts = topGen.length ? efforts(topGen[0]) : [];
+  out.gemtopEfforts = top ? efforts(top) : [];
+  // The everyday family's own id above `high` (Neon's xhigh), when no other family is gem-top.
+  const hiTop = !top && flash ? flash.variants.find((v) => EFFORT_ORDER.indexOf(v.effort || 'medium') === ceiling(flash)) : null;
+  out.gemhiTop = hiTop && EFFORT_ORDER.indexOf(hiTop.effort || 'medium') > EFFORT_ORDER.indexOf('high') && hiTop.id !== out.gemhi ? hiTop.id : null;
+  out.flash = !!realFlash;
   return out;
 }
 // Exact id, or a family prefix (agy accepts `--model gemini-4-argon --effort high`).

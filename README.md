@@ -675,7 +675,7 @@ each source degrades on its own.
   and cost / tokens / burn / projection from `ccusage`. Offline or with an
   expired token it falls back to a clearly labelled elapsed-time bar.
 - **Antigravity**: real per-pool quota from the CLI's own `/usage` command
-  (zero token cost): the **gemini** pool (Flash + Pro), the **claude** pool
+  (zero token cost): the **gemini** pool (the Gemini families), the **claude** pool
   (Opus / Sonnet + GPT-OSS) and, on paid plans, the **argon** bucket, each
   with 5-hour and weekly bars, reset times and the resolved model tiers. If
   the CLI is offline it falls back to the reactive 429-log status.

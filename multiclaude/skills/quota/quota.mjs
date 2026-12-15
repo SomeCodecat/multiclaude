@@ -94,7 +94,7 @@ try {
 // ── AGY ──
 // Proactive since agy 1.4: `agy -p /usage --output-format json` returns each
 // pool's weekly + 5-hour remaining fraction at zero token cost. Pools: gemini
-// (Flash + Pro), claude (Claude Opus/Sonnet + GPT-OSS), argon (Gemini 4 Argon —
+// (the Gemini families), claude (Claude Opus/Sonnet + GPT-OSS), argon (Gemini 4 Argon —
 // its own bucket on paid plans). Falls back to the reactive 429-log scan.
 p(); p('▌ AGY  (Antigravity — gemini / claude / argon pools, separate wallet)');
 const ag = agyUsage();

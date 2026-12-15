@@ -64,14 +64,17 @@ the AI work this plugin pushes into code.
      recall one from memory — use the probe's.**
    - **AGY tiers** — `opus` / `sonnet` / `gem-top` / `gem-hi` / `gem-med` /
      `gem-lo` as **bare model ids** (e.g. `claude-sonnet-5-5-high`,
-     `gemini-3.8-flash-medium`), resolved by family + version + effort off `agy
+     `gemini-4-neon-medium`), resolved by family + version + effort off `agy
      models`. The display name after `//` is for attribution only. A tier shown
-     as `none` carries its step-down. A Gemini generation can bring several
-     families at once; `gem-top` is the one that goes highest (the line lists
-     the efforts its ids come in — AGY ids carry the effort, so the `xhigh`
-     id, same family, is for the hardest task only), and each
-     other family of that generation prints as a `gem-alt` line with the
-     pool it draws on.
+     as `none` carries its step-down. `gem-hi` / `gem-med` / `gem-lo` are the
+     **everyday Gemini family**: the newest Flash while the catalog has one,
+     else the newest generation's first family. A Gemini generation can bring
+     several families at once: `gem-top` is another family of it that goes
+     higher than the everyday one (at `high`; often `none`), and every other
+     family of it prints as a `gem-alt` line with the efforts its ids come in
+     and the pool it draws on. AGY ids carry the effort: an id one step above
+     `high` (`…-xhigh`; the `gem-hi` line names the everyday family's own) is
+     for the hardest task only.
 
    Add `--smoke` to also round-trip each CLI through the runner (`reply with
    exactly: OK`) for a HEALTHY/DEGRADED verdict — install ≠ authenticated ≠
@@ -108,7 +111,7 @@ the AI work this plugin pushes into code.
    - **Claude (own)** — official 5h + weekly utilization %, weekly by model,
      block cost and burn rate.
    - **AGY** — **real per-pool quota** from `agy -p /usage`: `gemini`
-     (Flash + Pro), `claude` (Claude Opus/Sonnet + GPT-OSS) and, on paid plans,
+     (the Gemini families), `claude` (Claude Opus/Sonnet + GPT-OSS) and, on paid plans,
      a separate `argon` bucket (Gemini 4 Argon). Each pool has a 5h and a weekly
      window.
 
@@ -188,17 +191,18 @@ When unsure between two bands, pick the lower and escalate one band only if a
 §3 gate fails. If the `hard` model is rejected (account gating, old CLI), use
 the probe's `hard-fallback`; the mechanical and standard bands are unaffected.
 
-**Flash tiers and cross-cutting fixes.** The Gemini Flash tiers (`gem-hi` /
-`gem-med` / `gem-lo`) are reliable on single-file or well-bounded fixes and
+**Everyday Gemini tiers and cross-cutting fixes.** The everyday Gemini tiers
+(`gem-hi` / `gem-med` / `gem-lo`; observed on Flash) are reliable on single-file or well-bounded fixes and
 on exploration-heavy work (they found 12 real bugs with exact causes across
 ~8M tokens), but on fixes that cut across modules they have ignored project
 rules the brief repeated (i18n, "this config is private") and added a
-circular import. Route cross-cutting fixes to Codex `std`/`hard` or `gem-top`;
-if a Flash tier does one anyway, review its diff for convention breaks,
+circular import. Route cross-cutting fixes to Codex `std`/`hard` or `gem-top` (when the probe
+names one);
+if an everyday Gemini tier does one anyway, review its diff for convention breaks,
 leaked private data and new import cycles before accepting it.
 The newest Gemini generation draws on two pools: Gemini 4 Argon on its **own**
 `argon` bucket (paid plans), the other families (Neon, Hydrogen — the catalog
-changes) on the main `gemini` pool, like Flash. The probe names the pool on the `gem-top` and
+changes) on the main `gemini` pool. The probe names the pool on the `gem-top` and
 `gem-alt` lines: an Argon tier is a cheap way to keep the `gemini` pool free,
 and a bucket to avoid once the hook line shows it near its cap.
 
@@ -563,7 +567,7 @@ fits is still fine.
   `cat` whole files drained its full 5h window (and half the weekly one) in
   150 s, and both died with nothing to show. Run at most one long Claude-pool
   edit job at a time, inline the ground truth so it reads less, and pass
-  `fallback: <gem-top or gem-hi id>`. The runner checks the pool before
+  `fallback: <gem-hi id>`. The runner checks the pool before
   starting (`agy /usage`, cached 60 s), stops a run at its token budget, and
   prepends read-discipline rules to every agy prompt (`--no-preamble` skips
   them). The `dispatch` tool and the proof line (`shared-pool=`) tell you

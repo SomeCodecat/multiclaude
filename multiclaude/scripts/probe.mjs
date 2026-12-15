@@ -13,8 +13,14 @@
 //   0.2 health       — round-trip each CLI through dispatch.mjs; ONLY with
 //                      --smoke (costs a little external quota, so off by default)
 //
+// --card prints a short status card for a person instead (the bare
+// /multiclaude:orchestrate command shows it): which delegates are ready, the
+// models behind the bands today, how full the wallets are. The block above is
+// written for the model.
+//
 // Pure Node, cross-platform, no python3. Re-run per session; cache in context.
 import { readFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HOME, which, run, stamp } from './lib/mc.mjs';
@@ -24,9 +30,35 @@ import { codexState } from './lib/wallets.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const smoke = process.argv.slice(2).includes('--smoke');
+const card = process.argv.slice(2).includes('--card');
 const out = [];
 const p = (s) => out.push(s);
-const done = () => { console.log(out.join('\n')); process.exit(0); };
+const done = () => { console.log((card ? cardLines() : out).join('\n')); process.exit(0); };
+
+// The card: plain lines for a person, built from what the sections below found.
+const seen = { codex: null, agy: null, pi: null };
+const bare = (id) => String(id || '').replace(/-(low|medium|high|xhigh|max|ultra)$/, '');
+function walletLine() {
+  try {
+    const f = JSON.parse(readFileSync(path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'multiclaude', 'usage.json'), 'utf8'));
+    const pct = (n) => (typeof n === 'number' ? `${Math.round(n)}%` : '?');
+    const parts = [];
+    if (f.codex) parts.push(f.codex.exhausted ? 'Codex out of quota' : `Codex ${(f.codex.windows || []).map((w) => `${w.label} ${pct(w.pct)}`).join(' · ') || '?'}`);
+    if (f.claude) parts.push(`Claude 5h ${pct(f.claude.fiveHour)} · wk ${pct(f.claude.sevenDay)}${f.claude.pool > 1 ? ` (${f.claude.pool} accounts)` : ''}`);
+    if (f.agy) parts.push(`AGY ${Object.entries(f.agy).map(([k, v]) => (v.exhausted ? `${k} out` : `${k} 5h ${pct(v.fiveHour)} · wk ${pct(v.weekly)}`)).join(', ')}`);
+    return parts.length ? parts.join('  |  ') : null;
+  } catch { return null; }
+}
+function cardLines() {
+  const l = ['multiclaude — who does the work in this chat'];
+  l.push(`  Codex   ${seen.codex || 'not checked'}`);
+  l.push(`  AGY     ${seen.agy || 'not checked'}`);
+  if (seen.pi) l.push(`  pi      ${seen.pi}`);
+  const w = walletLine();
+  if (w) l.push(`  Used    ${w}`);
+  l.push('  More    /delegates (jobs)  ·  /wallets (limits)  ·  /multiclaude:probe (every band and its model)');
+  return l;
+}
 
 p(`[multiclaude probe @ ${stamp()}]`);
 
@@ -38,6 +70,7 @@ for (const f of candidates) {
   try { if (/^\s*orchestrate:\s*off(\s|$)/im.test(readFileSync(f, 'utf8'))) optout = true; } catch { /* ignore */ }
 }
 if (optout) {
+  if (card) { console.log('multiclaude — orchestration is switched off for this project (CLAUDE.md: "orchestrate: off").'); process.exit(0); }
   p('  orchestrate: OFF — project opted out via CLAUDE.md; tell the user once, work normally (skip §1–§10).');
   done();
 }
@@ -105,9 +138,11 @@ if (agyOk) {
     row('opus   ', 'opus', 'sonnet', '(hardest reasoning — would use own Opus)');
     row('sonnet ', 'sonnet', 'gem-hi', '(heavy reasoning — would use own Sonnet)');
     const poolNote = (id) => (/argon/i.test(id) ? 'own argon bucket on paid plans' : 'gemini pool');
-    row('gem-top', 'gemtop', 'gem-hi', tiers.gemtop ? `(newest Gemini generation, the family that goes highest: ${tiers.gemtopEfforts.join('|')}; ${poolNote(tiers.gemtop)})` : '');
-    for (const a of tiers.gemalt || []) p(`    gem-alt = ${a.id}   // ${a.name}   (same generation as gem-top: ${a.efforts.join('|')}; ${poolNote(a.id)})`);
-    row('gem-hi ', 'gemhi', 'gem-med', '(hard review / research / architecture)');
+    const effs = (list) => (list && list.length ? `its ids come as ${list.join('|')}; ` : '');
+    if (tiers.gemtop) row('gem-top', 'gemtop', 'gem-hi', `(another family of the newest Gemini generation that goes higher than gem-hi; ${effs(tiers.gemtopEfforts)}${poolNote(tiers.gemtop)})`);
+    else p(`    gem-top = — none (${tiers.flash ? 'no generation above gem-hi' : 'gem-hi is already the newest Gemini generation'}; use gem-hi)`);
+    for (const a of tiers.gemalt || []) p(`    gem-alt = ${a.id}${a.name && a.name !== a.id ? '   // ' + a.name : ''}   (another family of the newest Gemini generation; ${effs(a.efforts)}${poolNote(a.id)})`);
+    row('gem-hi ', 'gemhi', 'gem-med', `(hard review / research / architecture${tiers.gemhiTop ? `; the same family one effort up is ${tiers.gemhiTop} — for the hardest task only` : ''})`);
     row('gem-med', 'gemmed', 'gem-lo', '(review, research, analysis, docs — the default)');
     row('gem-lo ', 'gemlo', '', '(mechanical scans, summaries)');
     if (tiers.prohi) row('pro-hi ', 'prohi', '', '');
@@ -148,6 +183,15 @@ if (piOk) {
     } catch { /* no scorecard data */ }
   }
 }
+
+seen.codex = !codexOk ? 'not installed — /multiclaude:setup shows the install command'
+  : codexOut ? `out of quota${untilTxt(codexOut.until)} — its work goes to AGY`
+    : cb.ok ? `ready · everyday ${cb.std ? cb.std.model : '?'}${cb.hard && (!cb.std || cb.hard.model !== cb.std.model) ? ` · hard tasks ${cb.hard.model}` : ''}` : 'installed, but its model list could not be read';
+seen.agy = !agyOk ? 'not installed — /multiclaude:setup shows the install command'
+  : !tiers.ok ? agyDownText()
+    : `ready · Gemini ${bare(tiers.gemmed || tiers.gemhi) || '—'}${(tiers.gemalt || []).length ? ` (also ${tiers.gemalt.map((a) => bare(a.id).replace(/^gemini-[\d.]+-/, '')).join(', ')})` : ''} · Claude ${[tiers.opus, tiers.sonnet].filter(Boolean).map(bare).join(', ') || '—'}`;
+if (piOk) seen.pi = pb.ok ? `trial · ${pb.med}` : 'installed, but it lists no model';
+if (card) done();
 
 // ── 0.2 health smoke test (opt-in: --smoke) ──
 // install ≠ authenticated ≠ working: a CLI can pass the availability check and
