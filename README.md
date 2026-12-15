@@ -69,7 +69,7 @@ All of these print their output directly, with no model turn.
 
 | Command | What it does |
 |---|---|
-| `/multiclaude:orchestrate [task]` | Loads the routing rules and runs the probe. Bare, it arms the rules for the next turn (and, in a chat with work under way, asks whether to split that work across the delegates now); with a task, it starts orchestrating. |
+| `/multiclaude:orchestrate [task]` | With a task, starts orchestrating immediately. Without a task, shows a short status card and turns on delegation for this chat without spending a model turn. Your next message can continue work already under way. Claude asks only before a Workflow fan-out. |
 | `/delegates [settings]` | The Delegates pane: every dispatched job, live. |
 | `/wallets` | The Wallets pane: every wallet's usage, refreshed while open. |
 | `/multiclaude:quota` | One section per wallet: Codex, Claude, Antigravity. |
@@ -624,7 +624,17 @@ when finished.
   10 min), all jobs or only recent ones, live lines per running job, show
   Claude subagents, wallet rows in the status line (on / off; the status
   line follows at its next redraw), shadow every agent with pi (off by
-  default; see Shadow runs), parallel shadows (key `9`: 1 → 2 → 4 → 8 → 1)
+  default; see Shadow runs), parallel shadows (key `9`: 1 → 2 → 4 → 8 → 1),
+  and subagent steering (key `0` cycles `off` → `advise` → `enforce`)
+
+**Subagent steering** helps control the cost of inheriting the chat's model.
+The default, `advise`, suggests cheaper models before Agent or Task calls that
+leave the model out and before Workflow calls. In `enforce` mode, a Fable,
+Mythos or Opus parent also sends subagents without a specified model to
+Haiku for Explore, Plan and mythos-review, and to Sonnet for other work.
+This includes Workflow nodes. Explicit model choices and the `mc-*` forwarders
+stay unchanged. The starting step and job details show each change, such as
+`steered fable → haiku`. Choose `off` to disable both advice and steering.
 
 Finished rows end with their dollar figure (`$` billed, `≈$` at API list
 price), and the pane sums the rows it lists.

@@ -29,6 +29,7 @@ const cacheFile = path.join(cacheDir, 'usage.txt');
 const lockDir = path.join(cacheDir, 'refresh.lock');
 const factsFile = path.join(cacheDir, 'usage.json');   // raw figures for --statusline
 const rowsOffFile = path.join(cacheDir, 'statusline.off');   // present = the wallet rows are switched off (/delegates settings 7)
+const steerFile = path.join(cacheDir, 'steer');   // /delegates settings 0, absent = advise
 const facts = {};
 try { mkdirSync(cacheDir, { recursive: true }); } catch { /* ignore */ }
 
@@ -51,6 +52,36 @@ if (wr >= 0) {
   try { if (on) rmSync(rowsOffFile, { force: true }); else writeFileSync(rowsOffFile, new Date().toISOString() + '\n'); } catch { /* ignore */ }
   console.log(on ? 'wallet rows on' : 'wallet rows off');
   process.exit(0);
+}
+
+// The module mirrors its setting here so the command hook can read it without $.store.
+const steer = args.indexOf('--steer');
+if (steer >= 0) {
+  const mode = args[steer + 1];
+  if (!['off', 'advise', 'enforce'].includes(mode)) {
+    console.error('usage: usage-snapshot.mjs --steer off|advise|enforce');
+    process.exit(2);
+  }
+  writeFileSync(steerFile, mode + '\n');
+  process.exit(0);
+}
+
+function subagentAdvice() {
+  let input;
+  try {
+    if (process.stdin.isTTY) return '';
+    input = JSON.parse(readFileSync(0, 'utf8'));
+  } catch { return ''; }
+  const tool = input?.tool_name;
+  const unnamedAgent = (tool === 'Agent' || tool === 'Task') && !input.tool_input?.model;
+  if (!unnamedAgent && tool !== 'Workflow') return '';
+  let mode = 'advise';
+  try { mode = readFileSync(steerFile, 'utf8').trim(); } catch { /* default */ }
+  if (mode === 'off') return '';
+  if (tool === 'Workflow') return "Subagent cost: a workflow node that names no model runs on this chat's model. Give nodes that look up, forward or do mechanical work model: 'haiku', ordinary nodes 'sonnet'.";
+  return mode === 'enforce'
+    ? 'Subagent cost: this subagent names no model; from a Fable / Mythos / Opus chat it will run on sonnet (a read-only search agent on haiku). Name a model to choose otherwise.'
+    : `Subagent cost: this subagent names no model, so it runs on this chat's model. Pass model "haiku" for lookups, searches and mechanical edits, "sonnet" for ordinary work; keep this chat's model only for a task that needs it.`;
 }
 
 const reset = (sec) => (sec == null ? '' : sec < 0 ? ' (reset now)' : ` (reset ${fmtDur(sec)})`);
@@ -152,8 +183,10 @@ async function generate(mode) {
 
 function emit(text) {
   if (hookEvent) {
+    // Advice belongs to this call only, independent of the age of the wallet snapshot.
+    const advice = hookEvent === 'PreToolUse' ? subagentAdvice() : '';
     process.stdout.write(JSON.stringify({
-      hookSpecificOutput: { hookEventName: hookEvent, additionalContext: text },
+      hookSpecificOutput: { hookEventName: hookEvent, additionalContext: advice ? text + '\n' + advice : text },
       suppressOutput: true,
     }));
   } else {

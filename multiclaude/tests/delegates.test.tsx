@@ -375,14 +375,19 @@ test('clear finished keeps a runner job file from folding the row back in', asyn
   await ui.unmount()
 })
 
-test('/multiclaude:orchestrate with no task arms the rules + probe as context, no model turn', async ($, on) => {
+const ORCHESTRATE_ON = 'Orchestration is on for this chat (no model turn spent): your next message is routed to the delegates.'
+const ORCHESTRATE_INTRO = "The person switched orchestration on with /multiclaude:orchestrate. From now on, for the rest of this session, follow the orchestrate rules below. Delegating is the default and needs no confirmation: do not ask whether to delegate, which delegate to use or whether to split — classify, dispatch and report (§1–§2). Only the Workflow fan-out question of §2 is still asked. §0.1 is already done: the probe block below is this session's result — do not run the probe again; act on it per §0.2."
+
+test('bare /multiclaude:orchestrate shows the card and keeps the full probe and rules in context', async ($, on) => {
   const opened: string[] = []
   ENGINE(on, opened, {}, true)
   const ran: string[][] = []
   on('process.run', (_, e) => {
     ran.push([...e.argv])
-    return { value: { exitCode: 0, stdout: '[multiclaude probe]\n  run: node "${CLAUDE_PLUGIN_ROOT}/scripts/dispatch.mjs"\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    const stdout = e.argv.includes('--card') ? 'Delegate status\nTwo ready\n' : '[multiclaude probe]\n  run: node "${CLAUDE_PLUGIN_ROOT}/scripts/dispatch.mjs"\n'
+    return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
+  on('session.messages', () => ({ value: [{ role: 'user', text: 'hello', toolUses: [] }] }))
   on('fs.read', (_, e) => ({ value: e.path.endsWith('skills/orchestrate/SKILL.md') ? '---\nname: orchestrate\ndescription: x\n---\n\n# Orchestrate\nrun node "${CLAUDE_PLUGIN_ROOT}/scripts/probe.mjs"\n' : '' }))
   let reachedSkill = 0
   on('command.run', () => { reachedSkill++; return { text: 'skill ran' } })
@@ -390,13 +395,15 @@ test('/multiclaude:orchestrate with no task arms the rules + probe as context, n
 
   const r = await $.command.run({ command: 'multiclaude:orchestrate', args: '' })
   expect(reachedSkill).toBe(0)
-  expect(ran.some(a => /scripts\/probe\.mjs$/.test(a[1] ?? ''))).toBe(true)
-  expect(r.text).toContain('[multiclaude probe]')
-  expect(r.text).toContain('armed')
+  const probes = () => ran.filter(a => /scripts\/probe\.mjs$/.test(a[1] ?? '')).map(a => a.slice(2))
+  expect(probes()).toEqual([[], ['--card']])
+  expect(r.text).toBe('Delegate status\nTwo ready\n\n' + ORCHESTRATE_ON)
   expect(r.context?.length).toBe(1)
   const ctx = r.context?.[0] ?? ''
-  expect(ctx).toContain('# Orchestrate')
-  expect(ctx).toContain('do not run the probe again')
+  expect(ctx.split('\n')[0]).toBe(ORCHESTRATE_INTRO)
+  expect(ctx).toContain('[multiclaude probe]')
+  expect(ctx).toContain('/scripts/dispatch.mjs"\n\n# Orchestrate')
+  expect(ctx).not.toContain('Delegate status')
   expect(ctx).not.toContain('name: orchestrate')
   expect(ctx).not.toContain('${CLAUDE_PLUGIN_ROOT}')
   expect(opened).toEqual(['delegates'])
@@ -405,40 +412,44 @@ test('/multiclaude:orchestrate with no task arms the rules + probe as context, n
   const r2 = await $.command.run({ command: 'multiclaude:orchestrate', args: 'fix the login bug' })
   expect(reachedSkill).toBe(1)
   expect(r2.text).toBe('skill ran')
+  expect(probes().length).toBe(2)
 })
 
-test('bare /multiclaude:orchestrate in a chat with work under way offers to split it; a yes submits the request', async ($, on) => {
+test('bare /multiclaude:orchestrate puts ongoing work in the next turn’s instructions without asking or submitting', async ($, on) => {
   ENGINE(on, [], {}, true)
-  on('process.run', () => ({ value: { exitCode: 0, stdout: '[multiclaude probe]\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('process.run', (_, e) => ({ value: { exitCode: 0, stdout: e.argv.includes('--card') ? 'Ready\n' : '[multiclaude probe]\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
   on('fs.read', () => ({ value: '---\nname: orchestrate\n---\n# Orchestrate\n' }))
   on('session.messages', () => ({ value: [{ role: 'user', text: 'plan the auth rewrite', toolUses: [] }, { role: 'assistant', text: 'Plan: 1. … 2. …', toolUses: [] }] }))
-  const asked: string[] = []
-  on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
-    const q = (e as unknown as { questions: { question: string }[] }).questions[0]!.question
-    asked.push(q)
-    return { result: { questions: [], answers: { [q]: 'Split it now' } } } as never
-  })
+  let asked = 0
+  on('tool.call', { tool: 'AskUserQuestion' }, () => { asked++; return { result: {} } as never })
   const submitted: string[] = []
   on('prompt.submit', (_, e) => { submitted.push(e.text); return { text: e.text } })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
-  await $.command.run({ command: 'multiclaude:orchestrate', args: '' })
-  for (let i = 0; i < 50 && !submitted.length; i++) await new Promise(r => setTimeout(r, 5))
-  expect(asked[0]).toMatch(/Split the work currently being planned/)
-  expect(submitted[0]).toMatch(/^Split the work currently being planned in this conversation across the delegates/)
+  const r = await $.command.run({ command: 'multiclaude:orchestrate', args: '  ' })
+  expect(r.text).toBe('Ready\n\n' + ORCHESTRATE_ON)
+  expect(r.context).toEqual([ORCHESTRATE_INTRO + " This covers the work already under way in this conversation: when the person's next message continues it, split what is left across the delegates and dispatch it without asking first.\n\n[multiclaude probe]\n\n# Orchestrate"])
+  expect(asked).toBe(0)
+  expect(submitted).toEqual([])
 })
 
-test('bare /multiclaude:orchestrate in a fresh chat asks nothing', async ($, on) => {
+test('an empty, failed or unsupported --card leaves only the confirmation', async ($, on) => {
   ENGINE(on, [], {}, true)
-  on('process.run', () => ({ value: { exitCode: 0, stdout: '[multiclaude probe]\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  let exitCode = 0, stdout = ''
+  on('process.run', (_, e) => {
+    const card = e.argv.includes('--card')
+    return { value: { exitCode: card ? exitCode : 0, stdout: card ? stdout : 'full probe', stderr: 'error', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
   on('fs.read', () => ({ value: '# Orchestrate\n' }))
   on('session.messages', () => ({ value: [] }))
-  let asked = 0
-  on('tool.call', { tool: 'AskUserQuestion' }, () => { asked++; return { result: {} } as never })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  await $.command.run({ command: 'multiclaude:orchestrate', args: '' })
-  await new Promise(r => setTimeout(r, 30))
-  expect(asked).toBe(0)
+  for (const [code, out] of [[0, '  \n'], [1, 'partial output'], [0, '[multiclaude probe @ now]\n  orchestrate: ON\n  bands…']] as const) {
+    exitCode = code
+    stdout = out
+    const r = await $.command.run({ command: 'multiclaude:orchestrate' })
+    expect(r.text).toBe(ORCHESTRATE_ON)
+    expect(r.context).toEqual([ORCHESTRATE_INTRO + '\n\nfull probe\n\n# Orchestrate'])
+  }
 })
 
 test('/multiclaude:failures prints the log summary; review queues one AGY job with the review prompt', async ($, on) => {
@@ -462,6 +473,94 @@ test('/multiclaude:failures prints the log summary; review queues one AGY job wi
   expect(r2.text).toMatch(/queued on AGY .* as job \S+/)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: /failure log review/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('settings key 0 cycles steering, mirrors it for PreToolUse and changes only enforce spawns', async ($, on) => {
+  const stored: Record<string, unknown> = { settings: { tail: 3 } }
+  ENGINE(on, [], stored, true)
+  const flags: string[] = []
+  on('process.run', (_, e) => {
+    if (e.argv[1]?.endsWith('/usage-snapshot.mjs') && e.argv[2] === '--steer') flags.push(e.argv[3]!)
+    return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  const models: (string | null)[] = []
+  on('agent.spawn', (_, e) => {
+    models.push(e.model ?? null)
+    return { model: e.model || e.parentModel, agentId: e.description }
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.command.run({ command: 'delegates', args: 'settings' })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const spawn = () => $.agent.spawn({ tool_use_id: 't', provider: 'core', parentModel: 'claude-opus-5-5', description: 'lookup', prompt: 'find it', subagentType: 'Explore' } as never)
+  expect(await ui.find({ type: 'Text', text: /^advise$/ })).toBeDefined()
+  await spawn()
+  for (const steer of ['enforce', 'off', 'advise']) {
+    await ui.press({ key: 'set-0' })
+    await until(() => flags.at(-1) === steer)
+    expect(stored.settings).toMatchObject({ steer, tail: 3 })
+    await spawn()
+  }
+  expect(flags).toEqual(['advise', 'enforce', 'off', 'advise'])
+  expect(models).toEqual([null, 'haiku', null, null])
+  await ui.unmount()
+})
+
+test('steering decision respects the parent family, read-only types, explicit models and mc-* forwarders', async ($, on) => {
+  ENGINE(on, [], { settings: { steer: 'enforce' } })
+  const passed: (string | null)[] = []
+  on('agent.spawn', (_, e) => {
+    passed.push(e.model ?? null)
+    return { model: e.model || e.parentModel, agentId: e.description }
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  for (const [parentModel, model, subagentType, expected] of [
+    ['claude-fable-5-2[1m]', null, 'Explore', 'haiku'],
+    ['mythos', '', 'Plan', 'haiku'],
+    ['Opus', null, 'mythos-review', 'haiku'],
+    ['claude-3-opus', null, 'general-purpose', 'sonnet'],
+    ['claude-mythos-5', null, 'plugin:custom', 'sonnet'],
+    ['claude-opus-5-5', 'opus', 'Explore', 'opus'],
+    ['fable', 'inherit', 'general-purpose', 'inherit'],
+    ['claude-sonnet-5-5', null, 'Explore', null],
+    ['haiku', null, 'general-purpose', null],
+    ['unknown', null, 'general-purpose', null],
+    ['opus', null, 'multiclaude:mc-codex', null],
+    ['opus', null, 'multiclaude:mc-agy', null],
+    ['opus', null, 'multiclaude:mc-pi', null],
+    ['fable', null, 'mc-codex', null],
+  ] as const) {
+    await $.agent.spawn({ tool_use_id: 't', provider: 'core', parentModel, model, description: `agent-${passed.length}`, prompt: 'test', subagentType } as never)
+    expect(passed.at(-1)).toBe(expected)
+  }
+})
+
+test('agent.spawn passes the steered model to the engine and keeps the resolved id and steering in Delegates', async ($, on) => {
+  ENGINE(on, [], { settings: { steer: 'enforce' } }, true)
+  const flags: string[] = []
+  on('process.run', (_, e) => {
+    if (e.argv.includes('--steer')) flags.push(e.argv.at(-1)!)
+    return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  const passed: unknown[] = []
+  on('agent.spawn', (_, e) => {
+    passed.push(e)
+    return { model: 'claude-haiku-5-5', agentId: 'search' }
+  })
+  on('tool.call', () => ({ result: 'ok' }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  expect(flags).toEqual(['enforce'])
+  const request = { tool_use_id: 't', provider: 'core', model: null, parentModel: 'claude-fable-5-2', description: 'search', prompt: 'find the entry point', subagentType: 'Explore' }
+  await $.agent.spawn(request as never)
+  expect(passed.length).toBe(1)
+  expect(passed[0]).toMatchObject({ ...request, model: 'haiku' })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /claude-haiku-5-5/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /started · steered fable → haiku/ })).toBeDefined()
+  await $.tool.call({ tool: 'Grep', pattern: 'main', agentId: 'search' } as never)
+  expect(await ui.find({ type: 'Text', text: /Grep main/ })).toBeDefined()
+  await ui.press({ key: 'open-search' })
+  expect(await ui.find({ type: 'Text', text: /^steered fable → haiku$/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -560,6 +659,9 @@ test('/multiclaude:help prints the help as text where no pane can be placed', as
   expect(r.text).toMatch(/^\[multiclaude help\]/)
   expect(r.text).toMatch(/\/multiclaude:accounts/)
   expect(r.text).toMatch(/Pane hotkeys/)
+  expect(r.text).toContain('status card')
+  expect(r.text).toContain('0 subagent steering')
+  expect(r.text).toContain('off → advise → enforce')
 })
 
 test('/multiclaude:setup companions opens the Setup pane; a key installs or removes one through setup.mjs', async ($, on) => {
