@@ -249,6 +249,8 @@ wallet, never one per family or per model.** Keys of `vibe`:
 | `reset` | number \| null | ms epoch the monthly budget resets; `null` when the account names no date; absent when `pct` is `null` |
 | `payg` | boolean | pay-as-you-go is on; absent when `pct` is `null` |
 | `exhausted` | boolean | `pct` ≥ 100 with `payg` off, so the runner refuses runs; absent when `pct` is `null` |
+| `used`, `amount` | number | money used of the monthly budget and the budget itself, in `currency`; absent when `pct` is `null`. A fresh budget sits near 0 %, so draw the amount beside the bar |
+| `currency` | string | ISO code such as `EUR`; may be absent |
 | `plan` | string \| null | the subscription's plan name, `null` when it has none; absent when `pct` is `null` |
 | `today`, `d7` | spend | the runner's Vibe runs, all tiers together (the activity figures). Always present |
 

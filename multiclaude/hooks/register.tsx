@@ -2477,7 +2477,7 @@ export const register: Register = on => {
             {head(w.vibe.name || 'Mistral Vibe', VIBE, w.vibe.pct == null ? 'budget unknown' : `monthly${w.vibe.payg ? ' · PAYG on' : ''}${w.vibe.exhausted ? ' · exhausted' : ''}`)}
             {w.vibe.pct == null
               ? <Text wrap="wrap">{` today ${w.vibe.today.runs} runs · ${tok(w.vibe.today.tokens)} tok / 7d ${w.vibe.d7.runs} runs · ${tok(w.vibe.d7.tokens)} tok`}</Text>
-              : <Box flexDirection="row">{label(' all models', VIBE)}{cell(w.vibe.pct, null, VIBE)}<Text dimColor>{w.vibe.reset ? 'reset ' + new Date(w.vibe.reset).toISOString().slice(0, 10) : ''}</Text></Box>}
+              : <Box flexDirection="row">{label(' all models', VIBE)}{cell(w.vibe.pct, null, VIBE)}<Text dimColor>{(w.vibe.used != null && w.vibe.amount ? `${w.vibe.currency === 'EUR' ? '€' : w.vibe.currency === 'USD' ? '$' : (w.vibe.currency ?? '') + ' '}${w.vibe.used.toFixed(2)} of ${Math.round(w.vibe.amount)} · ` : '') + (w.vibe.reset ? 'reset ' + new Date(w.vibe.reset).toISOString().slice(0, 10) : '')}</Text></Box>}
           </Box>
         ) : null}
         {w.pi ? (

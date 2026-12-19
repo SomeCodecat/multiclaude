@@ -154,7 +154,11 @@ print(json.dumps(asyncio.run(main())))`;
     const date = v.reset_at ?? v.windows?.find((w) => w.name === 'month')?.resets_at;
     const reset = date == null ? null : Date.parse(date);
     if (date != null && (typeof date !== 'string' || !Number.isFinite(reset))) return {};
-    return { signedIn: true, budget: { pct, reset, payg, exhausted: pct >= 100 && !payg, plan: sub.plan_name || null } };
+    // The money behind the %: a monthly budget of a few hundred is at 0% for days, so the amount is what shows use.
+    const amount = +v.initial_budget, month = v.windows?.find((w) => w.name === 'month');
+    const used = Number.isFinite(month?.used) ? +month.used : amount * pct / 100;
+    return { signedIn: true, budget: { pct, reset, payg, exhausted: pct >= 100 && !payg, plan: sub.plan_name || null,
+      used: +used.toFixed(4), amount, ...(typeof v.currency === 'string' ? { currency: v.currency } : {}) } };
   } catch { return {}; }
 }
 export const vibeDate = (ms) => ms ? new Date(ms).toISOString().slice(0, 10) : '?';

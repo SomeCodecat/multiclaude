@@ -7,7 +7,7 @@
 // Every wallet renders the SAME skeleton (label · bar · pct · status + detail) so
 // they read alike. Cross-platform.
 import { bar, fmtDur, barLine, dateStamp, nfmt, EMPTY, FULL } from '../../scripts/lib/mc.mjs';
-import { codexUsage, claudeUsage, claudeLimits, agyUsage, agyPoolState, vibeUsage, vibeSummary, piUsage, usdShort } from '../../scripts/lib/wallets.mjs';
+import { codexUsage, claudeUsage, claudeLimits, agyUsage, agyPoolState, vibeUsage, vibeSummary, vibeMoney, piUsage, usdShort } from '../../scripts/lib/wallets.mjs';
 import { refreshUsage as accountsRefresh, snapshot as accountsSnapshot } from '../../scripts/lib/accounts.mjs';
 import { resolveVibeTiers, vibeDate } from '../../scripts/lib/vibe.mjs';
 import { codexCatalog, resolveCodexBands, agyModels, resolveAgyTiers, piModels, resolvePiBands } from '../../scripts/lib/models.mjs';
@@ -142,7 +142,7 @@ if (vu) {
   p(); p('▌ VIBE  (Mistral Vibe — one monthly wallet for all models)');
   if (vu.pct == null) p(barLine('monthly', EMPTY, 'n/a', vibeSummary(vu)));
   else {
-    p(barLine('monthly', bar(vu.pct), `${vu.pct.toFixed(1)}%`, `${vu.exhausted ? 'EXHAUSTED · ' : ''}reset ${vibeDate(vu.reset)} · PAYG ${vu.payg ? 'on' : 'off'}`));
+    p(barLine('monthly', bar(vu.pct), `${vu.pct.toFixed(1)}%`, `${vu.exhausted ? 'EXHAUSTED · ' : ''}${vibeMoney(vu) ? vibeMoney(vu) + ' · ' : ''}reset ${vibeDate(vu.reset)} · PAYG ${vu.payg ? 'on' : 'off'}`));
     if (vu.plan) p(`    plan ${vu.plan}`);
   }
   let family;

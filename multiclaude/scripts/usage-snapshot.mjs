@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
 import { stamp, fmtDur, inHerdr } from './lib/mc.mjs';
-import { codexUsage, codexState, claudeUsage, claudeLimits, agyUsage, agyPoolState, vibeUsage, vibeSummary, piUsage, usdShort } from './lib/wallets.mjs';
+import { codexUsage, codexState, claudeUsage, claudeLimits, agyUsage, agyPoolState, vibeUsage, vibeSummary, vibePct, vibeMoney, piUsage, usdShort } from './lib/wallets.mjs';
 import { refreshPrices } from './lib/prices.mjs';
 import { refreshUsage as accountsRefresh, snapshot as accountsSnapshot } from './lib/accounts.mjs';
 
@@ -288,11 +288,11 @@ if (isStatusline) {
   const at = (ms) => { const d = new Date(ms); return `${d.toLocaleDateString('en', { weekday: 'short' })} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
   const when = (name, ms) => (!ms || ms <= Date.now() ? '' : dim(' ' + (/h$/.test(name) ? fmtDur((ms - Date.now()) / 1000) : at(ms))));
   // One metric = name + bar + % (+ timer). The bar width is chosen per row so that the row fills W.
-  const metric = (bw, color, name, v, { out = false, after = '' } = {}) => {
+  const metric = (bw, color, name, v, { out = false, after = '', text = null } = {}) => {
     if (v == null && !out) return `${c(color, name)} ${dim('–')}${after}`;
     const p = out ? 100 : Math.max(0, Math.min(100, v)), n = Math.round((p / 100) * bw);
     const bar = bw > 0 ? c(color, '█'.repeat(n)) + dim('░'.repeat(bw - n)) + ' ' : '';   // the bar in the name's colour, the % in the usage tone
-    return `${c(color, name)} ${bar}${c(tone(p), out ? 'out' : `${Math.round(p)}%`)}${after}`;
+    return `${c(color, name)} ${bar}${c(tone(p), out ? 'out' : text ?? `${Math.round(p)}%`)}${after}`;
   };
   // Each segment: { build(bw) → text, bars } — the bar count sizes the row.
   const segs = {};
@@ -314,8 +314,8 @@ if (isStatusline) {
   }
   const v = f?.vibe;
   if (v?.pct != null) {
-    const date = v.reset ? dim(' ' + new Date(v.reset).toISOString().slice(5, 10)) : '';
-    segs.vibe = { bars: 1, build: (bw) => metric(bw, NAME.vibe, 'Vibe mo', v.pct, { out: v.exhausted, after: date }) };
+    const date = (vibeMoney(v, true) ? dim(' ' + vibeMoney(v, true)) : '') + (v.reset ? dim(' ' + new Date(v.reset).toISOString().slice(5, 10)) : '');
+    segs.vibe = { bars: 1, build: (bw) => metric(bw, NAME.vibe, 'Vibe mo', v.pct, { out: v.exhausted, after: date, text: `${vibePct(v.pct)}%` }) };
   } else if (v?.today && v.d7) {
     const count = (b) => `${b.runs}/${b.tokens} tok`;
     segs.vibe = { bars: 0, build: () => `${c(NAME.vibe, 'Vibe ?')} ${count(v.today)} today · ${count(v.d7)} 7d` };

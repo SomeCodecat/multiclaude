@@ -289,8 +289,15 @@ export async function vibeUsage({ cached, ...opts } = {}) {
   if (!runs.installed && !runs.d7.runs && !budget) return null;
   return { ...budget, ...runs, pct: budget?.pct ?? null };
 }
+// One decimal below 10 %: a fresh monthly budget would read 0% for days.
+export const vibePct = (p) => (p > 0 && p < 9.95 ? p.toFixed(1) : String(Math.round(p)));
+const CUR = { EUR: '€', USD: '$', GBP: '£' };
+const money = (n, cur) => `${CUR[cur] ?? (cur ? cur + ' ' : '')}${n >= 100 || Number.isInteger(n) ? Math.round(n) : n.toFixed(2)}`;
+// "€0.45 of €255" (short: "€0.45") — '' when the account gave no amounts.
+export const vibeMoney = (v, short = false) => (Number.isFinite(v?.used) && v.amount > 0
+  ? money(v.used, v.currency) + (short ? '' : ` of ${money(v.amount, v.currency)}`) : '');
 export function vibeSummary(v) {
-  if (v.pct != null) return `mo ${Math.round(v.pct)}% (reset ${vibeDate(v.reset)})${v.exhausted ? ' EXHAUSTED' : v.payg ? ' · PAYG on' : ''}`;
+  if (v.pct != null) return `mo ${vibePct(v.pct)}%${vibeMoney(v) ? ` · ${vibeMoney(v)}` : ''} (reset ${vibeDate(v.reset)})${v.exhausted ? ' EXHAUSTED' : v.payg ? ' · PAYG on' : ''}`;
   const count = (b) => `${b.runs} run${b.runs === 1 ? '' : 's'} / ${b.tokens} tok`;
   return `budget unknown · ${count(v.today)} today · ${count(v.d7)} 7d`;
 }
