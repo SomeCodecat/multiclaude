@@ -161,6 +161,7 @@ const preambleFor = (cli, model, edit, dir, pi = []) => [
   `- You are running as model \`${model}\` via the ${cli} CLI. Wherever the task asks for your model id (e.g. an \`Implemented-by:\` trailer), write exactly \`${model}\` — not a display name or product name. (Also in $MC_MODEL_ID.)`,
   '- Never edit .env* files or local config to make something pass. If config blocks you, stop and report it. Name every change outside the task\'s stated scope in your final report.',
   '- Only your LAST message is returned to the caller: end with a self-contained final report (what changed, file paths, test results, open issues). Progress chatter before it is discarded.',
+  ...(cli === 'codex' || cli === 'vibe' ? [`- If a command cannot find \`node\` (your shell may be a login shell without it), it is in \`${path.dirname(process.execPath)}\`: put that directory first on PATH and run the command again. A tool missing from PATH is something to work around, never a reason to stop.`] : []),
   ...(cli === 'agy' ? READ_RULES : []),
   ...(cli === 'agy' && !edit ? noEditRules(dir) : []),
   ...(cli === 'vibe' && !edit ? ['- Reading files and read-only shell commands work. Writes are refused. Do not retry a refused call.'] : []),

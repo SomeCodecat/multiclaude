@@ -203,6 +203,19 @@ test('Vibe: committed answer, progress, export totals, one standalone record, ca
   assert.match(s.invoke('scorecard.mjs', ['grade', 'jtest', 'pass']).stdout, /information only/);
 });
 
+// The dispatcher header for CLIs that run shell commands (codex, vibe): a login shell can lack
+// node, so the prompt names the directory of the node running the dispatcher. (No fake codex
+// harness captures the prompt; the vibe fake CLI records it in called.json.)
+test('Vibe: the prompt header says where node is when a command cannot find it', { skip: !unix }, (t) => {
+  const s = sandbox(t);
+  const r = s.go('ok', '--model', 'tree');
+  assert.equal(r.status, 0, r.stderr);
+  const { prompt } = s.read(s.called);
+  assert.ok(prompt.includes('put that directory first on PATH'), prompt);
+  assert.ok(prompt.includes(path.dirname(process.execPath)), prompt);
+  assert.match(prompt, /never a reason to stop/);
+});
+
 test('Vibe: a busy standalone run auto-extends and its proof identifies the job for grading', { skip: !unix }, (t) => {
   const s = sandbox(t);
   const r = s.invoke('dispatch.mjs', ['vibe', '--timeout', '1', '--model', 'elm', '--effort', 'none'], 'extend');

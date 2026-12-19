@@ -386,9 +386,12 @@ and wrong. Two defenses, both required:
   finished in seconds). For multi-file synthesis, inline the content and run
   single-shot.
 - **Anti-fabrication clause, verbatim in every prompt:** *"Ground every factual
-  claim in files you actually read. If a file read or command fails, output the
-  exact error and STOP — do not invent or guess file contents, signatures,
-  schema, routes, or names. If unsure, say so explicitly."*
+  claim in files you actually read. If you cannot read a file or get a command's
+  output that your answer depends on, say so with the exact error and do not
+  fill the gap — never invent or guess file contents, signatures, schema,
+  routes, or names. A tool missing from PATH or a failing environment command
+  is something to work around or report, not a reason to stop. If unsure, say
+  so explicitly."*
 
 ### Workflow fan-out (many offload nodes)
 

@@ -116,7 +116,7 @@ if (review) {
     '3. Rule edits: exact proposed changes to the §2 text below (quote the line to replace and its replacement). Propose an edit only where a pattern repeats; say "none" otherwise.',
     'Keep it under 600 words. Do not run commands or edit files.',
     '',
-    'Ground every factual claim in files you actually read. If a file read or command fails, output the exact error and STOP — do not invent or guess file contents, signatures, schema, routes, or names. If unsure, say so explicitly.',
+    'Ground every factual claim in files you actually read. If you cannot read a file or get a command\'s output that your answer depends on, say so with the exact error and do not fill the gap — never invent or guess file contents, signatures, schema, routes, or names. A tool missing from PATH or a failing environment command is something to work around or report, not a reason to stop. If unsure, say so explicitly.',
     '',
     '## Failed runs', '', incidents, '', '## Current orchestrate §2 (routing + prompt rules)', '', rules.trim() || '(not available)', '',
   ].join('\n'));
