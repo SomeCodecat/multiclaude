@@ -6,6 +6,10 @@ export type Job = {
   /** 'pi' = the pi harness on a self-hosted model (a trial delegate: checkpoints, graded runs). */
   delegate: 'agy' | 'codex' | 'pi' | 'vibe' | 'claude'
   model: string
+  /** Vibe's runner resolves a tier or alias to the canonical model id. */
+  tier?: string
+  family?: string
+  publisher?: string
   effort?: string
   label: string
   /** One line from the prompt saying what the delegate was asked (the pane shows it under the label). */
@@ -78,7 +82,7 @@ export type Wallets = {
   codexOut?: { until: number | null } | null
   agy: { pool: string; fiveHour: number | null; weekly: number | null; exhausted: boolean }[]
   /** Vibe has one monthly pool. Unknown budget → local run totals. */
-  vibe?: { pct: number | null; reset?: number | null; payg?: boolean; exhausted?: boolean; today: { runs: number; tokens: number }; d7: { runs: number; tokens: number } } | null
+  vibe?: { name: string; installed: boolean; pct: number | null; reset?: number | null; payg?: boolean; exhausted?: boolean; plan?: string | null; today: PiSpend; d7: PiSpend } | null
   /** pi has no quota (an unlimited wallet): its spend instead. Absent / null when pi is not installed and has not run this week. */
   pi?: { installed: boolean; today: PiSpend; d7: PiSpend } | null
 }
@@ -99,7 +103,7 @@ export type Usage = {
   wallets: (UsageRow & { wallet: string })[]
   accounts: (UsageRow & { wallet: string; label: string })[]
   /** Top models by spend (at most 12). */
-  models: (UsageRow & { wallet: string; model: string; priced: boolean })[]
+  models: (UsageRow & { wallet: string; model: string; tier?: string; family?: string; priced: boolean })[]
   modelCount: number
   error?: string
 }

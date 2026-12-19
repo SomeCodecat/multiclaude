@@ -7,7 +7,7 @@
 //
 //   node dispatch.mjs agy   --model <id> [--effort e] [--edit] [--timeout S] [--out F] [--cd D] [--quiet]
 //   node dispatch.mjs codex --model <id> [--effort e] [--sandbox M] [--timeout S] [--out F] [--cd D] [--quiet]
-//   node dispatch.mjs vibe [--model <id>] [--effort e] [--edit] [--max-tokens N] [--timeout S] …
+//   node dispatch.mjs vibe [--model <tier|id>] [--effort e] [--edit] [--max-tokens N] [--timeout S] …
 //   node dispatch.mjs pi    --model <id> [--edit] [--max-steps N] [--checkpoint N] [--max-tokens N] [--timeout S] …
 //
 //   pi (TRIAL delegate — a self-hosted model through the pi harness, e.g. a local
@@ -76,7 +76,7 @@
 //   --reference : this run is the real agent of a shadow pair: its prompt,
 //             answer and the patch it made go to the shadow records too.
 //   --no-shell : pi with --edit, but without the bash tool.
-//   --band lo|med|hi : pi / vibe without --model — that band of today's catalog.
+//   --band lo|med|hi : pi without --model — that band of today's catalog.
 //   --effort e : pi — the thinking level (`pi --thinking`) for a model whose id
 //             names no effort and that pi lists as a thinking model: low | medium |
 //             high | xhigh | max (ultra = max), off (= none), minimal. Not given →
@@ -114,7 +114,7 @@ import { which, nfmt } from './lib/mc.mjs';
 import { spawnable } from './lib/spawn.mjs';
 import { codexCatalog, isCodexModel, resolveCodexBands, agyModels, agyModelsFailure, agyDownText, isAgyModel, resolveAgyTiers, piModels, findPiModel, resolvePiBands, piExtensionArgs, piTakesEffort, piThinking, PI_THINKING, EFFORT_ORDER } from './lib/models.mjs';
 import { agyUsage, agyPoolState, codexState } from './lib/wallets.mjs';
-import { vibeCatalog, findVibeModel, resolveVibeBands, vibeEffort, vibeAccount, vibeDownText } from './lib/vibe.mjs';
+import { findVibeModel, resolveVibeTiers, vibeEffort, vibeAccount, vibeDownText } from './lib/vibe.mjs';
 import { loadPrices, runCost } from './lib/prices.mjs';
 import { writeRecord, writeRating, treeSnap, snapCommit, patchBetween, piRules, rulesHash, SNAP_SUBJECT, judgeOn, judgeCeiling } from './lib/shadow.mjs';
 import { acquireSlot } from './lib/pislots.mjs';
@@ -298,32 +298,31 @@ if (o.shadowOf != null) {
   o.tier = o.noShell ? null : shellTier(piConfig());
   o.noShell = !o.tier; o.reference = false;
 }
+if (o.band && which_ === 'vibe') { err('dispatch: use --model <tier or id> for Vibe (run probe.mjs)'); process.exit(2); }
 if (o.band && !['lo', 'med', 'hi'].includes(o.band)) { err('dispatch: --band must be one of lo|med|hi'); process.exit(2); }
 {
   const efforts = which_ === 'pi' ? [...new Set([...EFFORT_ORDER, ...PI_THINKING, 'none'])] : EFFORT_ORDER;
   if (which_ !== 'vibe' && o.effort && !efforts.includes(o.effort)) { err(`dispatch: --effort must be one of ${efforts.join('|')}`); process.exit(2); }
 }
-// No --model → the band the orchestrate skill calls the default for that
-// delegate (codex:std / agy:gem-med / pi:med / vibe:med), resolved from the live catalog — never the
-// CLI's own config default, which is the user's interactive setting.
-let vibeModel = null, vibeDir = null;
+// No --model → the skill's default from the live catalog (codex:std /
+// agy:gem-med / pi:med / Vibe's flagship).
+let vibeFields, vibeDir = null;
 if (which_ === 'vibe') {
   o.reference = o.shadowRequest = false;   // recorded on its own, never paired with pi
-  const cat = vibeCatalog(), bands = resolveVibeBands(cat);
-  const band = !o.model && bands.ok ? bands[o.band || 'med'] : null;
-  vibeModel = findVibeModel(cat.models, o.model || band?.model);
-  if (!vibeModel) {
-    if (!bands.ok) err('dispatch: no Vibe catalog — run vibe --setup, start vibe once and re-run probe.mjs');
-    else err(`dispatch: unknown vibe model '${o.model}'. Available: ${cat.models.map((m) => m.id).join(', ')} — re-run probe.mjs`);
+  const tiers = resolveVibeTiers();
+  const m = o.model ? findVibeModel(tiers, o.model) : tiers[0];
+  if (!m) {
+    if (!tiers.length) err('dispatch: no Vibe catalog — run vibe --setup, start vibe once and re-run probe.mjs');
+    else err(`dispatch: unknown vibe model '${o.model}'. Available: ${tiers.map((t) => `${t.tier} (${t.id})`).join(', ')} — re-run probe.mjs`);
     process.exit(2);
   }
-  o.model = vibeModel.id;
-  const want = o.effort || band?.effort || 'medium';
-  const effort = vibeEffort(vibeModel, want);
-  if (effort === undefined) { err(`dispatch: unknown vibe effort '${want}' — re-run probe.mjs`); process.exit(2); }
-  if (o.effort && effort !== o.effort) err(`dispatch: ${o.model} — --effort ${want} → ${effort || 'no thinking level'} (catalog)`);
+  const effort = o.effort ? vibeEffort(m, o.effort) : m.effort;
+  if (effort === undefined) { err(`dispatch: unknown vibe effort '${o.effort}' — re-run probe.mjs`); process.exit(2); }
+  if (o.effort && effort !== o.effort) err(`dispatch: ${m.id} — --effort ${o.effort} → ${effort || 'no thinking level'} (catalog)`);
+  if (!o.model) err(`dispatch: no --model given — using the default tier: ${m.tier} (${m.id})`);
+  o.model = m.id;
   o.effort = effort;
-  if (band) err(`dispatch: no --model given — using the ${o.band || 'med'} band: ${o.model}${effort ? ' @ ' + effort : ''}`);
+  vibeFields = { tier: m.tier, family: m.family, publisher: m.publisher };
 }
 if (!o.model) {
   if (which_ === 'codex') {
@@ -451,7 +450,7 @@ if (o.job) {
   pruneJobs();
   jobFiles = { id, json: path.join(JOBS_DIR, `${id}.json`), log: path.join(JOBS_DIR, `${id}.log`), md: path.join(JOBS_DIR, `${id}.md`) };
   try { writeFileSync(jobFiles.log, ''); } catch { /* ignore */ }
-  jobMeta = { id, delegate: which_, model: o.model, effort: o.effort, label: (o.label || prompt.replace(/\s+/g, ' ').slice(0, 60)).slice(0, 60), status: 'running', startedAt: start, pid: process.pid, session: process.env.MC_SESSION_ID || process.env.CLAUDE_CODE_SESSION_ID || null, project, cwd, timeout: timeoutSec, step: 'starting…', proof: '', ...(o.shadowOf ? { shadowOf: o.shadowOf } : {}), ...(o.reference ? { reference: true } : {}), ...(o.background ? { background: o.background } : {}), ...(snapError ? { snapError } : {}), ...(o.asOf ? { asOf: o.asOf } : {}) };
+  jobMeta = { id, delegate: which_, model: o.model, ...vibeFields, effort: o.effort, label: (o.label || prompt.replace(/\s+/g, ' ').slice(0, 60)).slice(0, 60), status: 'running', startedAt: start, pid: process.pid, session: process.env.MC_SESSION_ID || process.env.CLAUDE_CODE_SESSION_ID || null, project, cwd, timeout: timeoutSec, step: 'starting…', proof: '', ...(o.shadowOf ? { shadowOf: o.shadowOf } : {}), ...(o.reference ? { reference: true } : {}), ...(o.background ? { background: o.background } : {}), ...(snapError ? { snapError } : {}), ...(o.asOf ? { asOf: o.asOf } : {}) };
   jobWrite();
   if (o.job === 'auto') process.stderr.write(`dispatch: job id ${id} (files under ${JOBS_DIR})\n`);
 }
@@ -496,7 +495,7 @@ function shadowRecord({ answer, status, code, tokens, dur, steps, calls, usage, 
   } catch { /* a record without a patch is still a record */ }
   const u = usage || {};
   writeRecord({
-    pair: pairId, role: o.shadowOf ? 'shadow' : trialRecord ? 'trial' : 'reference', job: jobFiles ? jobFiles.id : runId, delegate: which_, model: o.model, effort: o.effort || null,
+    pair: pairId, role: o.shadowOf ? 'shadow' : trialRecord ? 'trial' : 'reference', job: jobFiles ? jobFiles.id : runId, delegate: which_, model: o.model, ...vibeFields, effort: o.effort || null,
     label: o.label || null, cwd: worktreeRoot || cwd, edit: which_ === 'codex' ? o.sandbox !== 'read-only' : !!o.edit, shell: which_ === 'pi' ? !!o.tier || (!!o.edit && !o.noShell) : true, sandbox: o.tier,
     rules: piRulesId, status, exitCode: code, dur: dur != null && dur !== '' ? +dur : null, tokens: tokens ?? null,
     in: u.input_tokens ?? null, out: u.output_tokens ?? null, think: u.thinking_tokens ?? null, cached: u.cache_read_tokens ?? u.cached_input_tokens ?? null,
@@ -631,7 +630,7 @@ function finish({ answer, status, tokens, dur, turns, steps, calls, usage, cost,
     const kv = (k) => { const m = new RegExp(`\\b${k}=(?:"([^"]*)"|(\\S+))`).exec(extra || ''); return m ? (m[1] ?? m[2]) : undefined; };
     logFailure({
       ts: new Date().toISOString(), session: process.env.MC_SESSION_ID || process.env.CLAUDE_CODE_SESSION_ID || null,
-      job: jobFiles ? jobFiles.id : which_ === 'vibe' ? runId : null, delegate: which_, model: o.model, effort: o.effort || null, edit: !!o.edit,
+      job: jobFiles ? jobFiles.id : which_ === 'vibe' ? runId : null, delegate: which_, model: o.model, ...vibeFields, effort: o.effort || null, edit: !!o.edit,
       label: o.label || null, cwd, status, exitCode: code, hint: kv('hint') || kv('reroute') || null, denied: kv('denied') || null,
       error: kv('error') || null, tokens: tokens ?? null, dur: dur != null && dur !== "" ? +dur : null, promptChars: (typeof taskPrompt === 'string' ? taskPrompt.length : null),
       prompt: typeof taskPrompt === 'string' ? taskPrompt.slice(0, 2000) : null, answerTail: answer ? String(answer).slice(-800) : null,
@@ -641,7 +640,7 @@ function finish({ answer, status, tokens, dur, turns, steps, calls, usage, cost,
     const u = usage || {};
     appendCapped(RUNS_LOG, {
       ts: new Date().toISOString(), session: process.env.MC_SESSION_ID || process.env.CLAUDE_CODE_SESSION_ID || null,
-      job: jobFiles ? jobFiles.id : which_ === 'vibe' ? runId : null, delegate: which_, model: o.model, effort: o.effort || null, edit: !!o.edit,
+      job: jobFiles ? jobFiles.id : which_ === 'vibe' ? runId : null, delegate: which_, model: o.model, ...vibeFields, effort: o.effort || null, edit: !!o.edit,
       label: o.label || null, cwd, status, exitCode: code, tokens: tokens ?? null,
       // the same task text on two models pairs them as a bake-off in the scorecard
       task: typeof taskPrompt === 'string' && taskPrompt ? createHash('sha1').update(taskPrompt).digest('hex').slice(0, 10) : null,
@@ -1033,7 +1032,10 @@ if (which_ === 'vibe') {
   const bin = which('vibe');
   if (!bin) { err('dispatch: `vibe` CLI not found on PATH (run /multiclaude:setup)'); process.exit(127); }
   if (!jobFiles) proofNotes.push(`job=${runId}`);   // a standalone run can be graded too
-  if (vibeModel.publisher) proofNotes.push(`publisher=${vibeModel.publisher}`);
+  const { tier, family, publisher } = vibeFields;
+  proofNotes.push(`tier=${tier}`, `family=${family}`);
+  if (publisher) proofNotes.push(`publisher=${publisher}`);
+  progress(`▸ vibe ${tier} (${o.model})${o.effort ? ' @ ' + o.effort : ''}${publisher ? ' · publisher=' + publisher : ''} · ${o.edit ? 'edit (unsandboxed)' : 'no-edit'} · "${preview(prompt, 70)}"`);
   if (o.preflight) {
     const { budget } = await vibeAccount();
     if (budget?.exhausted) {
@@ -1056,7 +1058,6 @@ if (which_ === 'vibe') {
   if (o.maxTokens > 0) args.push('--max-tokens', String(o.maxTokens));
   if (o.edit) args.push('--auto-approve');
   else args.push('--approval-policy', 'ask');
-  progress(`▸ vibe ${o.model}${o.effort ? ' @ ' + o.effort : ''} · ${o.edit ? 'edit (unsandboxed)' : 'no-edit'} · "${preview(prompt, 70)}"`);
   if (o.preamble) prompt = preambleFor('vibe', o.model, o.edit, cwd) + prompt;
   const { child, isTimedOut } = runChild(bin, args, { stdin: prompt });
   const messages = [], errors = [];

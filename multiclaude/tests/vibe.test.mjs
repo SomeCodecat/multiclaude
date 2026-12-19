@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
-import { vibeCatalog, findVibeModel, resolveVibeBands, vibeEffort } from '../scripts/lib/vibe.mjs';
+import { vibeCatalog, findVibeModel, resolveVibeTiers, vibeEffort } from '../scripts/lib/vibe.mjs';
 import { pairUp } from '../scripts/lib/shadow.mjs';
 
 const unix = process.platform !== 'win32';
@@ -56,7 +56,7 @@ if (mode === 'extend') {
   if (mode !== 'missing') finish('finished', 0);
 }
 `;
-const row = (id, reasoning, more = {}) => ({ id, publisher: 'mistral', aliases: [], parameters: { reasoning }, capabilities: { function_calling: true }, ...more });
+const row = (id, reasoning, more = {}) => ({ id, publisher: 'forest', aliases: [], parameters: { reasoning }, capabilities: { function_calling: true }, ...more });
 function sandbox(t) {
   const home = mkdtempSync(path.join(os.tmpdir(), 'mc-vibe-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -96,17 +96,40 @@ function sandbox(t) {
 
 test('Vibe catalog: aliases, hidden ids, default distinct / same, recommendation absent, off and nearest effort', (t) => {
   const { vibe } = sandbox(t);
-  const cat = vibeCatalog(vibe), b = resolveVibeBands(cat);
-  assert.deepEqual(cat.models.map((m) => m.id), ['pine', 'fir', 'elm']);
-  assert.equal(findVibeModel(cat.models, 'tree').id, 'pine');
-  assert.deepEqual([b.hi.effort, b.med.effort, b.lo.model, b.lo.effort], ['high', 'medium', 'fir', 'high']);
-  assert.deepEqual(b.alt.map((m) => m.publisher), ['forest']);
-  assert.equal(vibeEffort(b.alt[0], 'none'), 'off');
-  assert.equal(vibeEffort(b.alt[0], 'medium'), 'high');
-  assert.equal(resolveVibeBands({ ...cat, defaultModel: 'pine' }).lo.effort, 'low');
+  const cat = vibeCatalog(vibe), tiers = resolveVibeTiers(cat);
+  assert.deepEqual(tiers.map((m) => [m.tier, m.role, m.effort]), [
+    ['pine', 'default', 'medium'], ['fir', 'everyday', 'high'], ['elm', null, 'high'],
+  ]);
+  assert.equal(findVibeModel(tiers, 'tree').id, 'pine');
+  assert.deepEqual(tiers[2].efforts, ['off', 'high']);
+  assert.equal(vibeEffort(tiers[2], 'none'), 'off');
+  assert.equal(vibeEffort(tiers[2], 'medium'), 'high');
+  assert.deepEqual(resolveVibeTiers({ ...cat, defaultModel: 'pine' }).map((m) => m.role), ['default', null, null]);
   cat.models[0].recommended = false;
-  assert.equal(resolveVibeBands(cat).med.model, 'fir');
-  assert.equal(resolveVibeBands({ models: cat.models }).med.model, 'pine');
+  assert.equal(resolveVibeTiers(cat)[0].id, 'fir');
+  assert.equal(resolveVibeTiers({ models: cat.models })[0].id, 'pine');
+});
+
+test('Vibe tiers group families in catalog order, drop hosting prefixes and keep versions on both clashes', (t) => {
+  const { vibe, write } = sandbox(t);
+  const models = [
+    row('host-ash-5-3', ['max', 'low', 'minimal'], { publisher: 'host', label: 'ASH 5.3' }),
+    row('forest-v2-sapling-preview', ['high', 'low'], { label: 'Forest Sapling', aliases: ['small'] }),
+    row('oak-latest', ['ultra', 'max'], { label: 'Oak' }),
+    row('host-ash-5-4', ['none', 'minimal'], { publisher: 'host', label: 'ASH 5.4' }),
+    row('forest-5-canopy', ['high', 'medium'], { label: 'Forest Canopy', recommended: true, description: 'For coding.' }),
+    row('host-ash-v5-fast-1017', [], { publisher: 'host', label: 'ASH Fast' }),
+  ];
+  write(path.join(vibe, 'model_catalog_cache.json'), { sample: { payload: { models } } });
+  const tiers = resolveVibeTiers(vibeCatalog(vibe));
+  assert.deepEqual(tiers.map((m) => [m.tier, m.family, m.familyName, m.effort]), [
+    ['forest-canopy', 'forest', 'Forest', 'medium'], ['forest-sapling', 'forest', 'Forest', 'high'],
+    ['ash-5-3', 'ash', 'ASH', 'low'], ['ash-5-4', 'ash', 'ASH', 'minimal'], ['ash-fast', 'ash', 'ASH', null],
+    ['oak', 'oak', 'Oak', 'ultra'],
+  ]);
+  assert.equal(tiers[0].description, 'For coding.');
+  assert.equal(tiers[1].role, 'everyday');
+  assert.equal(findVibeModel(tiers, 'ash-5-3').id, 'host-ash-5-3');
 });
 
 test('Vibe applies catalog visibility, ordering and per-model thinking settings by alias', (t) => {
@@ -121,8 +144,34 @@ test('Vibe applies catalog visibility, ordering and per-model thinking settings 
   write(feature, filters);
   const cat = vibeCatalog(vibe);
   assert.deepEqual(cat.models.map((m) => m.id), ['elm', 'fir']);
-  assert.deepEqual(cat.models[1].levels, ['off', 'medium']);
-  assert.equal(resolveVibeBands(cat).med.model, 'elm');
+  assert.deepEqual(cat.models[1].efforts, ['off', 'medium']);
+  assert.equal(resolveVibeTiers(cat)[0].id, 'elm');
+});
+
+test('Vibe dispatch by tier keeps the canonical id on every surface, with id and alias taking precedence', { skip: !unix }, (t) => {
+  const s = sandbox(t);
+  const models = [
+    row('host-larch-5-rapid', ['low', 'high'], { publisher: 'host', label: 'Larch Rapid', recommended: true, description: 'Fast.' }),
+    row('host-birch-5', ['low'], { publisher: 'host', label: 'Birch' }),
+    row('birch', ['high'], { aliases: ['larch-rapid-alias'] }),
+    row('larch-rapid-alias-v3', ['medium']),
+  ];
+  s.write(path.join(s.vibe, 'model_catalog_cache.json'), { sample: { payload: { models } } });
+  const r = s.go('ok', '--model', 'larch-rapid');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /▸ vibe larch-rapid \(host-larch-5-rapid\) @ high/);
+  assert.match(r.stderr, /dispatch vibe model=host-larch-5-rapid effort=high status=SUCCESS.*tier=larch-rapid family=larch publisher=host/);
+  for (const file of [s.job(), path.join(s.cache, 'runs.jsonl'), s.records]) {
+    const { model, tier, family, publisher } = s.read(file);
+    assert.deepEqual([model, tier, family, publisher], ['host-larch-5-rapid', 'larch-rapid', 'larch', 'host']);
+  }
+  assert.equal(s.read(s.called).model, 'host-larch-5-rapid');
+  const usage = JSON.parse(s.invoke('tracker.mjs', ['--json']).stdout);
+  assert.deepEqual(usage.wallets.map((w) => w.wallet), ['vibe']);
+  assert.deepEqual(usage.models.map((m) => [m.model, m.tier, m.family]), [['host-larch-5-rapid', 'larch-rapid', 'larch']]);
+  assert.match(s.invoke('tracker.mjs', ['--no-scan']).stdout, /vibe larch-rapid/);
+  assert.match(s.go('ok', '--model', 'birch').stderr, /dispatch vibe model=birch /);
+  assert.match(s.go('ok', '--model', 'larch-rapid-alias').stderr, /dispatch vibe model=birch /);
 });
 
 test('Vibe: committed answer, progress, export totals, one standalone record, cached tokens priced and tracked once', { skip: !unix }, (t) => {
@@ -166,7 +215,7 @@ test('Vibe: a busy standalone run auto-extends and its proof identifies the job 
   assert.match(s.invoke('scorecard.mjs', ['grade', id, 'pass']).stdout, /information only/);
 });
 
-test('Vibe: defaults to med, edit auto-approves, record opt-out and no price', { skip: !unix }, (t) => {
+test('Vibe: defaults to the flagship, edit auto-approves, record opt-out and no price', { skip: !unix }, (t) => {
   const s = sandbox(t);
   s.env.MULTICLAUDE_VIBE_RECORD = 'off';
   const r = s.go('ok', '--edit', '--max-tokens', '123');
@@ -183,7 +232,7 @@ test('Vibe: unknown locally and a stale model refused by the CLI both re-probe',
   const s = sandbox(t);
   const bad = s.go('ok', '--model', 'retired');
   assert.equal(bad.status, 2);
-  assert.match(bad.stderr, /unknown vibe model.*probe.mjs/);
+  assert.match(bad.stderr, /unknown vibe model.*pine \(pine\), fir \(fir\), elm \(elm\).*probe.mjs/);
   assert.ok(!existsSync(s.called));
   const r = s.go('unknown');
   assert.equal(r.status, 2);
@@ -193,7 +242,7 @@ test('Vibe: unknown locally and a stale model refused by the CLI both re-probe',
 
 test('Vibe denials: callbacks, failed effects and warnings count once, the run still succeeds', { skip: !unix }, (t) => {
   const s = sandbox(t);
-  const r = s.go('denied', '--band', 'lo');
+  const r = s.go('denied', '--model', 'fir');
   assert.equal(r.status, 0);
   assert.match(r.stderr, /✗ file_system.bash Attempt/);
   assert.match(r.stderr, /model=fir effort=high status=SUCCESS.*denied=2/);
@@ -227,19 +276,25 @@ test('Vibe monthly budget: hook, JSON, card, quota preflight, PAYG, bypass and m
   const snap = (...args) => s.invoke('usage-snapshot.mjs', args).stdout;
   const facts = JSON.parse(snap('--json', '--force'));
   assert.equal(facts.vibe.pct, 100);
+  assert.equal(facts.vibe.name, 'Mistral Vibe');
+  assert.equal(JSON.parse(snap('--json')).vibe.name, 'Mistral Vibe');
   assert.match(snap('--hook', 'SessionStart'), /VIBE mo 100% \(reset 2099-01-03\) EXHAUSTED/);
-  assert.match(s.invoke('probe.mjs', ['--card']).stdout, /Vibe +QUOTA EXHAUSTED/);
+  assert.match(s.invoke('probe.mjs', ['--card']).stdout, /Vibe +QUOTA EXHAUSTED.*default pine · everyday fir · \+1 more/);
+  assert.match(s.invoke('probe.mjs', []).stdout, /pine = pine @ medium +\/\/ pine · forest · levels low\|medium\|high\|max .*\(default/);
   assert.match(s.invoke('../skills/quota/quota.mjs', []).stdout, /VIBE[\s\S]*monthly.*100.0%.*EXHAUSTED/);
   const r = s.go('ok');
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /status=QUOTA.*preflight pool=vibe until=2099-01-03/);
+  assert.match(r.stderr, /status=QUOTA.*preflight pool=vibe until=2099-01-03.*tier=pine family=pine/);
   assert.ok(!existsSync(s.called));
   assert.equal(s.go('ok', '--no-preflight').status, 0);
   s.budget(101, true);
   assert.equal(s.go('ok').status, 0);
   s.budget('unexpected');
   assert.equal(s.go('ok').status, 0);
-  assert.equal(JSON.parse(snap('--json', '--force')).vibe.pct, null);
+  const unknown = JSON.parse(snap('--json', '--force')).vibe;
+  assert.deepEqual(Object.keys(unknown).sort(), ['d7', 'installed', 'name', 'pct', 'today']);
+  assert.equal(unknown.pct, null);
+  assert.deepEqual(unknown.today, { runs: 4, tokens: 3735, usd: 0, approx: false });
   assert.match(snap(), /VIBE budget unknown · 4 runs \/ 3735 tok today/);
   s.write(s.env.MULTICLAUDE_VIBE_BUDGET_FAKE, { 'billing/budget': { status: 401 } });
   assert.match(s.invoke('probe.mjs', []).stdout, /vibe is not signed in.*vibe --setup/);

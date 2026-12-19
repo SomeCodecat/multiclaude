@@ -19,6 +19,7 @@ import { readFileSync, writeFileSync, mkdirSync, readdirSync, lstatSync, statSyn
 import path from 'node:path';
 import os from 'node:os';
 import { activeSlot, paths as acctPaths } from './accounts.mjs';
+import { vibeLabels } from './vibe.mjs';
 import { loadPrices, costOf } from './prices.mjs';
 
 const HOME = os.homedir();
@@ -273,6 +274,7 @@ export function report(state, { since = '7d' } = {}) {
     .map(([slot, a]) => [slot, a.alias || a.email || `#${slot}`]));
   const byModel = new Map(), byAccount = new Map(), byWallet = new Map(), byDay = new Map();
   const totals = {};
+  const vibe = vibeLabels();
   for (const [day, buckets] of Object.entries(state.days || {})) {
     if (day < from) continue;
     for (const [key, b] of Object.entries(buckets)) {
@@ -303,7 +305,7 @@ export function report(state, { since = '7d' } = {}) {
     totals: shape({ usd: 0, unpriced: 0, ...totals }),
     wallets: [...byWallet.values()].map(shape).sort(order),
     accounts: [...byAccount.values()].map(shape).sort(order),
-    models: [...byModel.values()].map(shape).sort(order),
+    models: [...byModel.values()].map((m) => shape(m.wallet === 'vibe' ? { ...m, ...vibe(m) } : m)).sort(order),
     days: [...byDay.values()].map(shape).sort((a, b) => a.day.localeCompare(b.day)),
   };
 }

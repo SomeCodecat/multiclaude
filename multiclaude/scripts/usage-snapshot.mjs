@@ -255,6 +255,7 @@ if (isJson) {
   let f = null;
   try { f = JSON.parse(readFileSync(factsFile, 'utf8')); } catch { /* cold */ }
   const fAge = f ? Math.round((Date.now() - f.at) / 1000) : null;
+  if (f?.vibe) f.vibe.name = 'Mistral Vibe';   // also for caches written before the wallet had a name
   console.log(JSON.stringify({ ...(f || {}), ageSec: fAge, ttlSec: TTL }));
   if (!isForce && (!f || age > TTL || fAge > TTL)) startRefresh();
   process.exit(0);

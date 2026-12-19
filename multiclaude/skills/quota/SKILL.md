@@ -20,7 +20,8 @@ node "${CLAUDE_PLUGIN_ROOT}/skills/quota/quota.mjs"
 
 (Pure Node — runs the same on Linux, macOS, and Windows; no bash/python3.)
 
-Vibe shares one monthly allowance across all publishers. Its own interpreter
+The Mistral Vibe wallet is one monthly allowance shared by every tier and
+family; the section lists the tiers by family beneath the bar. Its own interpreter
 reads the budget and pay-as-you-go flag. If the budget is unknown or
 `MULTICLAUDE_VIBE_BUDGET=off`, use the runs and tokens today and over 7 days
 as activity only. At 100% with pay-as-you-go off, switch wallets until reset.

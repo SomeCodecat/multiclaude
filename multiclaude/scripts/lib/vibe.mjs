@@ -12,7 +12,8 @@ const order = ['off', 'minimal', ...EFFORT_ORDER];
 export function findVibeModel(rows, id) {
   if (!id) return null;
   const aliases = rows.filter((m) => Array.isArray(m.aliases) && m.aliases.includes(id));
-  return rows.find((m) => m.id === id) || (aliases.length === 1 ? aliases[0] : null);
+  return rows.find((m) => m.id === id) || (aliases.length === 1 ? aliases[0] : null)
+    || rows.find((m) => m.tier === id) || null;
 }
 export function vibeCatalog(home = process.env.VIBE_HOME || path.join(HOME, '.vibe')) {
   const entries = Object.entries(read(path.join(home, 'model_catalog_cache.json')) || {})
@@ -37,7 +38,8 @@ export function vibeCatalog(home = process.env.VIBE_HOME || path.join(HOME, '.vi
   const models = [...new Set([...ordered, ...kept])].map((m) => {
     const levels = settings.get(m.id)?.thinking_levels ?? m.parameters?.reasoning;
     return { id: m.id, aliases: Array.isArray(m.aliases) ? m.aliases : [], publisher: m.publisher, recommended: m.id === rec,
-      levels: Array.isArray(levels) ? levels.filter((l) => typeof l === 'string' && l.trim()).map(level) : [] };
+      label: m.label, description: m.description,
+      efforts: Array.isArray(levels) ? levels.filter((l) => typeof l === 'string' && l.trim()).map(level) : [] };
   });
   const def = resolve(filter.default);
   return { models, defaultModel: models.find((m) => m.id === def)?.id };
@@ -46,24 +48,56 @@ export function vibeCatalog(home = process.env.VIBE_HOME || path.join(HOME, '.vi
 // Nearest level, preferring the lower one on a tie. A model's own level
 // outside the common scale can still be selected verbatim.
 export function vibeEffort(row, want) {
-  const levels = row.levels, target = level(want);
+  const levels = row.efforts, target = level(want);
   if (levels.includes(target)) return target;
   if (!order.includes(target)) return undefined;
   const dist = (l) => Math.abs(order.indexOf(l) - order.indexOf(target));
   return order.filter((l) => levels.includes(l)).sort((a, b) => dist(a) - dist(b))[0] ?? levels[0] ?? null;
 }
-export function resolveVibeBands({ models, defaultModel }) {
-  if (!models.length) return { ok: false };
-  const rec = models.find((m) => m.recommended);
-  const def = findVibeModel(models, defaultModel) || rec || models[0];
-  const main = rec || def;
-  const band = (m, effort) => ({ model: m.id, effort, publisher: m.publisher });
-  const hi = order.slice(0, order.indexOf('high') + 1).reverse().find((l) => main.levels.includes(l));
-  const low = order.find((l) => main.levels.includes(l)) ?? main.levels[0] ?? null;
-  return {
-    ok: true, hi: band(main, hi ?? low), med: band(main, vibeEffort(main, 'medium')),
-    lo: band(def, def === main ? low : def.levels.includes('high') ? 'high' : def.levels.at(-1) ?? null),
-    alt: models.filter((m) => m !== main && m !== def),
+
+// One tier per usable id. A publisher that isn't the product's first word
+// is a hosting prefix. Keep version tokens only to disambiguate siblings.
+export function resolveVibeTiers({ models, defaultModel } = vibeCatalog()) {
+  const everyday = findVibeModel(models, defaultModel);
+  const main = models.find((m) => m.recommended) || everyday || models[0];
+  const counts = new Map();
+  const rows = models.map((m) => {
+    const name = String(m.label || '').trim().split(/\s+/)[0];
+    const parts = [], versions = [];
+    for (const token of m.id.split('-')) {
+      if (/^(?:v?\d+|latest|preview)$/i.test(token)) versions.push(token);
+      else if (token) parts.push(token);
+    }
+    if (parts[0] === m.publisher && name && name.toLowerCase() !== m.publisher) parts.shift();
+    const base = parts.join('-') || m.id;
+    counts.set(base, (counts.get(base) || 0) + 1);
+    return { m, name, base, versions };
+  });
+  const families = new Map();
+  // Start with the flagship so its family is first. Map preserves catalog
+  // order both between the remaining families and within each family.
+  for (const { m, name, base, versions } of [...rows.filter((r) => r.m === main), ...rows.filter((r) => r.m !== main)]) {
+    const tier = counts.get(base) > 1 ? [base, ...versions].join('-') : base;
+    const family = tier.split('-')[0];
+    const effort = m.efforts.includes('medium') ? 'medium'
+      : order.findLast((l) => order.indexOf(l) <= order.indexOf('high') && m.efforts.includes(l)) ?? m.efforts[0] ?? null;
+    const role = m === main ? 'default' : m === everyday ? 'everyday' : null;
+    if (!families.has(family)) families.set(family, []);
+    families.get(family).push({ ...m, tier, family, familyName: name || family, effort, role });
+  }
+  return [...families.values()].flat();
+}
+
+// Reports keep their keys and prices tied to real ids. Resolve older entries
+// by id only, so a new alias or tier cannot claim a retired model's history.
+export function vibeLabels() {
+  let tiers;
+  return ({ model, tier, family }) => {
+    if (!tier) {
+      tiers ??= new Map(resolveVibeTiers().map((m) => [m.id, m.tier]));
+      tier = tiers.get(model) || model;
+    }
+    return { tier, family: family || tier?.split('-')[0] };
   };
 }
 

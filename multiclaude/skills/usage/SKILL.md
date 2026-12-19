@@ -16,7 +16,8 @@ and prices them at API list prices:
 - **Codex** — `~/.codex/sessions` token counts (cumulative totals, counted as deltas).
 - **AGY** — the runner's job files (runs made through `dispatch.mjs` only; agy's
   own conversation store is not readable).
-- **Vibe** — runner job files for all publishers, grouped into one wallet.
+- **Vibe** — runner job files for every tier and family, grouped into one
+  wallet; the by-model rows show the tier label.
   Cached tokens are part of input. A zero subscription cost uses list price
   when available.
 - **pi** — runner job files, including the cost reported by pi.

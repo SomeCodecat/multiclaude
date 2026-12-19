@@ -37,9 +37,11 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/scorecard.mjs" 7d --json
 - **Trial verdict** (rows marked ◆): `UNDECIDED` below 5 graded runs; `VIABLE`
   at ≥ 70 % pass with ≤ 15 % stuck; `MARGINAL` at ≥ 70 % pass + rework with
   ≤ 30 % stuck (usable only with every result reviewed); else `NOT VIABLE`.
-- **Vibe** is graded for now, the grades decide later tweaks. Its verdict uses
-  the same thresholds for information only. Route by task and wallet headroom
-  regardless of the verdict.
+- **Vibe** is graded for now, the grades decide later tweaks. Rows and
+  verdicts are per model, shown as `vibe <tier> (<id>)`: one tier's failures
+  say nothing about another. A verdict uses the same thresholds for
+  information only. Route by task and wallet headroom regardless of the
+  verdict.
 - **Bake-offs** pair runs of the same task text on different models (or runs
   linked with `vs`), and count how the trial model did against the others.
 

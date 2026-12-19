@@ -46,13 +46,13 @@ out.push(`  input = fresh + cached (cache reads and writes; "cached" shows that 
 out.push('', head, row('ALL', r.totals), '');
 out.push('By wallet'); for (const w of r.wallets) out.push(row('  ' + w.wallet, w));
 out.push('', 'By account'); for (const a of r.accounts) out.push(row(`  ${a.wallet} ${a.label}`, a));
-out.push('', 'By model'); for (const m of r.models.slice(0, 25)) out.push(row(`  ${m.model}${m.priced ? '' : ' (no price)'}`, m));
+out.push('', 'By model'); for (const m of r.models.slice(0, 25)) out.push(row(`  ${m.tier ? 'vibe ' + m.tier : m.model}${m.priced ? '' : ' (no price)'}`, m));
 if (r.models.length > 25) out.push(`  … ${r.models.length - 25} more (--json)`);
 const unp = r.models.filter(m => !m.priced).map(m => m.model);
 if (unp.length) out.push('', `No price for: ${unp.join(', ')} — add USD per million tokens to ${OVERRIDES}, e.g. {"${unp[0]}": {"in": 1, "out": 5}}`);
 if (!priced.ok) out.push(`(${priced.msg}; using the cached price table)`);
 if (r.accounts.some(a => a.wallet === 'claude' && a.account === '?')) out.push('', 'Claude "unattributed": default-profile history from before the first known switch point; account switches are logged from now on.');
 out.push('AGY counts runs made through dispatch.mjs only.');
-if (r.wallets.some(w => w.wallet === 'vibe')) out.push('Vibe counts runner jobs only. All hosted models share one wallet.');
+if (r.wallets.some(w => w.wallet === 'vibe')) out.push('Mistral Vibe counts runner jobs only. All tiers share one wallet.');
 if (r.wallets.some(w => w.wallet === 'pi')) out.push(`pi counts runs made through dispatch.mjs only; a pi model with no price in ${OVERRIDES} shows the cost its own gateway reported.`);
 process.stdout.write(out.join('\n') + '\n');

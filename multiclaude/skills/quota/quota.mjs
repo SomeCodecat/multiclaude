@@ -9,7 +9,7 @@
 import { bar, fmtDur, barLine, dateStamp, nfmt, EMPTY, FULL } from '../../scripts/lib/mc.mjs';
 import { codexUsage, claudeUsage, claudeLimits, agyUsage, agyPoolState, vibeUsage, vibeSummary, piUsage, usdShort } from '../../scripts/lib/wallets.mjs';
 import { refreshUsage as accountsRefresh, snapshot as accountsSnapshot } from '../../scripts/lib/accounts.mjs';
-import { vibeCatalog, resolveVibeBands, vibeDate } from '../../scripts/lib/vibe.mjs';
+import { resolveVibeTiers, vibeDate } from '../../scripts/lib/vibe.mjs';
 import { codexCatalog, resolveCodexBands, agyModels, resolveAgyTiers, piModels, resolvePiBands } from '../../scripts/lib/models.mjs';
 
 const RULE = '═'.repeat(56);
@@ -139,14 +139,18 @@ if (tiers.ok) {
 // ── VIBE ──
 const vu = await vibeUsage();
 if (vu) {
-  p(); p('▌ VIBE  (Mistral — one monthly wallet for all models)');
+  p(); p('▌ VIBE  (Mistral Vibe — one monthly wallet for all models)');
   if (vu.pct == null) p(barLine('monthly', EMPTY, 'n/a', vibeSummary(vu)));
   else {
     p(barLine('monthly', bar(vu.pct), `${vu.pct.toFixed(1)}%`, `${vu.exhausted ? 'EXHAUSTED · ' : ''}reset ${vibeDate(vu.reset)} · PAYG ${vu.payg ? 'on' : 'off'}`));
     if (vu.plan) p(`    plan ${vu.plan}`);
   }
-  const vb = resolveVibeBands(vibeCatalog());
-  if (vb.ok) for (const k of ['lo', 'med', 'hi']) p(`      ${k.padEnd(4)} ${vb[k].model}${vb[k].effort ? ' @ ' + vb[k].effort : ''}`);
+  let family;
+  for (const m of resolveVibeTiers()) {
+    if (family !== m.family) p(`    ${m.familyName} · ${m.publisher || '—'}`);
+    family = m.family;
+    p(`      ${m.tier} = ${m.id}${m.effort ? ' @ ' + m.effort : ''}${m.role ? ' (' + m.role + ')' : ''}`);
+  }
 }
 
 // ── PI (optional; no quota — the wallet is unlimited, so the figure is spend) ──

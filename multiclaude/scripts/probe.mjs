@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { HOME, which, run, stamp } from './lib/mc.mjs';
 import { codexCatalog, resolveCodexBands, agyModels, agyDownText, resolveAgyTiers, piModels, resolvePiBands } from './lib/models.mjs';
 import { summarize } from './scorecard.mjs';
-import { vibeAccount, vibeCatalog, resolveVibeBands, vibeDownText } from './lib/vibe.mjs';
+import { vibeAccount, resolveVibeTiers, vibeDownText } from './lib/vibe.mjs';
 import { codexState, vibeUsage, vibeSummary } from './lib/wallets.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -60,7 +60,7 @@ function cardLines() {
   if (seen.pi) l.push(`  pi      ${seen.pi}`);
   const w = walletLine();
   if (w) l.push(`  Used    ${w}`);
-  l.push('  More    /delegates (jobs)  ·  /wallets (limits)  ·  /multiclaude:probe (every band and its model)');
+  l.push('  More    /delegates (jobs)  ·  /wallets (limits)  ·  /multiclaude:probe (all bands and tiers)');
   return l;
 }
 
@@ -93,18 +93,20 @@ p(codexOk ? (codexOut ? `  codex: present — QUOTA EXHAUSTED (${codexOut.why}${
 p(agyOk ? '  agy:   present'
   : '  agy:   MISSING — install: curl -fsSL https://antigravity.google/cli/install.sh | bash   then authenticate');
 const vibeOk = !!which('vibe');
-const vb = resolveVibeBands(vibeCatalog());
+const vibeTiers = resolveVibeTiers();
 const va = vibeOk ? await vibeAccount({ local: true }) : {};
 const last = snapshot?.vibe;
 const cached = va.signedIn && last?.pct != null && (!last.reset || last.reset > Date.now()) ? last : null;
 const vu = await vibeUsage({ cached: va.budget ?? cached });
 const vibeState = !vibeOk ? 'MISSING — optional: uv tool install mistral-vibe, then vibe --setup'
   : va.signedIn === false ? vibeDownText
-    : !vb.ok ? 'no catalog — run vibe --setup and start vibe once'
+    : !vibeTiers.length ? 'no catalog — run vibe --setup and start vibe once'
       : vu?.exhausted ? 'QUOTA EXHAUSTED — route elsewhere (§5)'
         : `present${va.signedIn ? ' · signed in' : ' · sign-in unknown'}`;
 p(`  vibe:  ${vibeState}${vu ? ' · ' + vibeSummary(vu) : ''}`);
-seen.vibe = `${vibeState}${vibeOk && vb.ok ? ' · everyday ' + vb.med.model + ' · mechanical ' + vb.lo.model : ''}${vu ? ' · ' + vibeSummary(vu) : ''}`;
+const roles = vibeTiers.filter((m) => m.role).map((m) => `${m.role} ${m.tier}`);
+const more = vibeTiers.length - roles.length;
+seen.vibe = [vibeState, ...(vibeOk ? roles : []), vibeOk && more && `+${more} more`, vu && vibeSummary(vu)].filter(Boolean).join(' · ');
 // pi is optional (a self-hosted model through the pi harness): shown only when installed.
 const piOk = !!which('pi');
 if (piOk) p('  pi:    present — TRIAL delegate (self-hosted model; coding tasks only, every run judged and graded: orchestrate §10)');
@@ -168,14 +170,13 @@ if (agyOk) {
   }
 }
 
-if (vibeOk && vb.ok) {
-  p('  vibe bands — dispatch: node "${CLAUDE_PLUGIN_ROOT}/scripts/dispatch.mjs" vibe --model <id> --effort <level>');
-  p('    Mistral Vibe · graded for now, the grades decide later tweaks. Edit runs are unsandboxed.');
-  for (const [k, note] of [['hi', 'ordinary work when Codex / AGY are tight'], ['med', 'default'], ['lo', 'mechanical edits, scans, summaries']]) {
-    const b = vb[k];
-    p(`    ${k.padEnd(3)} = ${b.model}${b.effort ? ' @ ' + b.effort : ''}   // ${b.publisher || '—'} (${note})`);
+if (vibeOk && vibeTiers.length) {
+  p('  vibe tiers — dispatch: node "${CLAUDE_PLUGIN_ROOT}/scripts/dispatch.mjs" vibe [--model <tier or id>] [--effort <level>]');
+  for (const m of vibeTiers) {
+    const hint = m.role === 'default' ? '   (default · flagship)' : m.role === 'everyday' ? '   (everyday · mechanical work)' : '';
+    p(`    ${m.tier} = ${m.id} @ ${m.effort || '—'}   // ${m.familyName} · ${m.publisher || '—'} · levels ${m.efforts.join('|') || '—'} · ${m.description || '—'}${hint}`);
   }
-  for (const m of vb.alt) p(`    alt = ${m.id}${m.levels.length ? ' @ ' + m.levels.join('|') : ''}   // ${m.publisher || '—'} (explicit id)`);
+  p('    Mistral Vibe · one monthly wallet · grade each model separately for now · edits are unsandboxed.');
   const pending = summarize({ delegate: 'vibe' }).ungraded;
   if (pending.length) p(`    ungraded vibe runs: ${pending.slice(-6).map((u) => u.job).join(', ')} — grade them (dispatch_grade)`);
 }
@@ -240,7 +241,7 @@ if (smoke) {
     sa = healthy(run(process.execPath, [dispatch, 'agy', '--model', tier, '--timeout', '120', '--quiet', '--', 'reply with exactly: OK'], { timeout: 130000 }));
   }
   let sv = '';
-  if (vibeOk && vb.ok && va.signedIn !== false && !vu?.exhausted) sv = ` · vibe=${healthy(run(process.execPath, [dispatch, 'vibe', '--band', 'lo', '--timeout', '120', '--no-auto-extend', '--quiet', '--', 'reply with exactly: OK'], { timeout: 145000 }))}`;
+  if (vibeOk && vibeTiers.length && va.signedIn !== false && !vu?.exhausted) sv = ` · vibe=${healthy(run(process.execPath, [dispatch, 'vibe', '--timeout', '120', '--no-auto-extend', '--quiet', '--', 'reply with exactly: OK'], { timeout: 145000 }))}`;
   let spi = '';
   if (piOk && pb.ok) spi = ` · pi=${healthy(run(process.execPath, [dispatch, 'pi', '--model', pb.lo, ...(pb.efforts ? ['--effort', pb.efforts.lo] : []), '--timeout', '120', '--quiet', '--', 'reply with exactly: OK'], { timeout: 130000 }))}`;
   p(`  health: codex=${sc} · agy=${sa}${sv}${spi}`);

@@ -214,6 +214,7 @@ export function buildRecord(r) {
   return {
     v: 1, ts: r.ts || new Date().toISOString(), pair: String(r.pair || ''), role: r.role === 'reference' || r.role === 'trial' ? r.role : 'shadow',
     job: r.job || null, delegate: r.delegate || null, model: r.model || null, effort: r.effort || null,
+    ...(r.delegate === 'vibe' ? { tier: r.tier, family: r.family, publisher: r.publisher } : {}),
     kind: r.kind || null, label: clean(r.label, 120), cwd: r.cwd || null, edit: !!r.edit, shell: !!r.shell, sandbox: r.sandbox || null,
     // a shadow's start: base 'snapshot' (the real agent's working tree) | 'head' (the last commit, before
     // 2.21 always — uncommitted files the agent relied on were missing); masked: its sandbox showed the

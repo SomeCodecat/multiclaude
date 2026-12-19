@@ -93,7 +93,7 @@ All of these print their output directly, with no model turn.
 | **`multiclaude`** plugin | everything above | marketplace add (quick start) |
 | **`codex` CLI** (≥ 0.166) | the OpenAI delegate | manual (the `codex` plugin is optional) |
 | **`agy` CLI** (≥ 1.4) | the Antigravity delegate | manual (the `agy` plugin is optional; multiclaude talks to the CLI directly) |
-| **`vibe` CLI** | optional Mistral Vibe delegate, one monthly wallet for all models | manual, `uv tool install mistral-vibe` then `vibe --setup` |
+| **`vibe` CLI** | optional Mistral Vibe delegate, one monthly wallet for every tier and family | manual, `uv tool install mistral-vibe` then `vibe --setup` |
 | **`pi` CLI** | optional trial delegate: a self-hosted or gateway model you want to test on coding tasks | manual; multiclaude uses the provider and models pi is already configured with |
 | **`superpowers`** plugin | optional companion: workflow skills (brainstorming, plans, TDD) | `/multiclaude:setup companions` (or `apply --companions`) |
 | **`claude-mem`** plugin | optional companion: cross-session memory | `/multiclaude:setup companions` (or `apply --companions`) |
@@ -204,7 +204,7 @@ and only gains ours; `setup` checks that they are there.
 
 The orchestrate skill names **bands**, not model ids: `codex: mech / std /
 hard / max`, `agy: opus / sonnet / gem-top / gem-alt / gem-hi / gem-med / gem-lo`,
-`vibe: lo / med / hi / alt` and `pi: lo / med / hi`.
+`vibe: one tier per model (labels from the probe)` and `pi: lo / med / hi`.
 `/multiclaude:probe` resolves them to today's ids from the live catalogs, so
 nothing in the plugin names a model version.
 
@@ -269,12 +269,25 @@ the CLI's own error text.
 
 ### Mistral Vibe
 
-Use `lo` for mechanical edits, scans, summaries, docs and small well-specified
-coding tasks. The recommended flagship at `med` (default) or `hi` can also
-handle second opinions and ordinary work when Codex or AGY is short on quota.
-Keep hard tasks, architecture and security-sensitive work elsewhere. The probe
-lists other hosted models as `alt`. Choose one by id and credit its publisher
-along with Vibe, the model and the effort.
+The probe lists one **tier** per usable Vibe model: a label derived from the
+model id (version tokens and a hosting-publisher prefix dropped), its family,
+publisher, reasoning levels, default effort and a role. `default` is the
+catalog's recommended flagship, which an omitted model resolves to;
+`everyday` is the CLI's own default model when that differs. `--model` takes a
+tier label, an id or a catalog alias.
+
+The default tier takes ordinary, clearly specified work when Codex or AGY is
+short on quota, bounded coding tasks, docs and second implementations. The
+everyday tier takes mechanical work (boilerplate, renames, scans, summaries).
+The smallest first-party tier takes classification, extraction and bulk
+summaries. Tiers of other families (third-party models Mistral hosts) are for
+second opinions, bake-offs and explicit requests: credit family and publisher
+along with Vibe, the model and the effort. Keep hard tasks, architecture and
+security-sensitive work elsewhere.
+
+Every tier and family spends **one** monthly Mistral Vibe budget, so switching
+tiers buys no headroom, and a larger tier costs roughly ten times a small one:
+no bulk work on the default tier.
 
 Read-only runs allow reading and safe shell commands. A refused call increments
 `denied=N` and the run can still succeed. **Edit runs are unsandboxed.** With
@@ -283,7 +296,8 @@ Read-only runs allow reading and safe shell commands. A refused call increments
 boundary.
 
 Vibe is **graded for now, the grades decide later tweaks**. Check each result
-with the orchestrate §3 gates and call `dispatch_grade` once. Skip infrastructure
+with the orchestrate §3 gates and call `dispatch_grade` once. Grades are per
+model: one tier's failures say nothing about another. Skip infrastructure
 failures. The verdict never controls routing. Vibe gets no pi checkpoints,
 loop guard, slots or shadows. The runner saves its scrubbed prompt and answer in
 `~/.local/share/multiclaude/shadow/records.jsonl` as a standalone `trial` record.
@@ -640,7 +654,7 @@ Opens by itself when orchestration is asked for (`/multiclaude:orchestrate`,
 or Claude loading the skill) and when a job is dispatched. One row per job, coloured by model family: Codex green, Claude
 orange (mythos red, fable red-orange, opus / sonnet / haiku in lighter
 shades), Gemini blue (pro / flash /
-lite), Argon violet, Vibe amber, pi coral. A row shows the label, model, a one-line prompt summary,
+lite), Argon violet, Vibe by model family (a fixed colour per family), pi coral. A row shows the label, model, a one-line prompt summary,
 then the current step while running or the result and the answer's first line
 when finished.
 
@@ -720,7 +734,7 @@ each source degrades on its own.
   (Opus / Sonnet + GPT-OSS) and, on paid plans, the **argon** bucket, each
   with 5-hour and weekly bars, reset times and the resolved model tiers. If
   the CLI is offline it falls back to the reactive 429-log status.
-- **Vibe** shares one monthly budget across all publishers. Vibe's interpreter
+- **Vibe** shares one monthly budget across every tier and family. Vibe's interpreter
   reads the usage, reset date and pay-as-you-go flag so Vibe owns token refresh.
   When unavailable or disabled (`MULTICLAUDE_VIBE_BUDGET=off`), activity today
   and over 7 days comes from `runs.jsonl`. An unknown budget gives no headroom
@@ -742,7 +756,7 @@ so history from before the plugin was installed counts too:
 - **Codex**: the token counts in `~/.codex/sessions`.
 - **Antigravity**: the runner's job files only (agy's own store is not
   readable), so runs made outside `dispatch.mjs` are missing.
-- **Vibe** uses runner job files. Input includes cached tokens. A reported
+- **Vibe** uses runner job files, shown per tier label. Input includes cached tokens. A reported
   zero on subscription uses list price when known.
 - **pi**: the runner's job files as well, with the cost pi reported for the
   run when the model has no list price.

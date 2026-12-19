@@ -53,8 +53,9 @@ the AI work this plugin pushes into code.
      command), and whether the optional companion plugins (superpowers,
      claude-mem) are enabled — informational only; nothing below needs them.
      The optional `vibe:` line reports Mistral Vibe availability. Skip it
-     when missing or signed out. The probe lists `lo`, `med` (default), `hi`
-     and explicit-id `alt` choices with their publishers and reasoning levels.
+     when missing or signed out. The probe lists one tier per usable Vibe
+     model: its label, family, publisher, reasoning levels, default effort
+     and role (`default`, `everyday`).
      A `pi:` line appears only when the `pi` CLI is installed: a **trial**
      delegate on a self-hosted model, with its own band block (`lo` / `med` /
      `hi`) and its scorecard verdict per model. No `pi:` line → there is no
@@ -180,9 +181,10 @@ resolves them to today's ids. Never type a slug or model id from memory.
 
 | Task type | Delegate | Band / tier (from probe) |
 |---|---|---|
-| Mechanical work otherwise on Codex `mech` or AGY `gem-lo`, small clearly-specced edits, scans, summaries | Vibe | `lo` |
-| Docs, bounded coding tasks and second opinions | Vibe | `med` (default) |
-| Ordinary work when Codex / AGY wallets are tight | Vibe | flagship `med` or `hi` |
+| Ordinary, clearly-specced work when Codex / AGY wallets are tight; bounded coding tasks, docs, second implementations | Vibe | the default tier (an omitted `model` resolves to it) |
+| Mechanical work otherwise on Codex `mech` or AGY `gem-lo`: boilerplate, renames, scans, summaries | Vibe | the everyday tier |
+| Classification, extraction, bulk summaries | Vibe | the smallest first-party tier (its catalog description in the probe says what it is for) |
+| Second opinions, bake-offs, explicit user requests | Vibe | a tier of another family (third-party models Mistral hosts) |
 | Mechanical code: boilerplate, renames, config/doc edits, small clearly-specced fixes, formatting | Codex | `mech` |
 | Standard code: features, ordinary bug fixes, refactors, test writing, everyday implementation | Codex | `std` (the default) |
 | Hard code: complex refactors, tricky bugs, architecture, long agentic runs, security-sensitive | Codex | `hard` |
@@ -194,10 +196,16 @@ resolves them to today's ids. Never type a slug or model id from memory.
 | Implementation rework / Codex fallback | AGY | `sonnet` or `opus`, with `edit: true` |
 
 **Vibe is a normal route.** Keep hard-band tasks, security-sensitive work and
-architecture on Codex / AGY. Use the probe's `alt` models only by explicit
-id, with a listed level. All of them use the same Mistral wallet. Vibe is
-**graded for now, the grades decide later tweaks**. Its scorecard verdict
-never changes routing. No checkpoints, pi slots or shadows apply.
+architecture off every Vibe tier, on Codex / AGY. A tier of another family
+goes to second opinions, bake-offs (`vs` in `dispatch_grade`) and explicit
+user requests only, and its attribution names family and publisher (§9).
+**One wallet:** every tier and family spends the same monthly Mistral Vibe
+budget, so switching tiers buys no headroom. A larger tier costs roughly ten
+times a small one, so no bulk work on the default tier. Edit runs are
+unsandboxed: `worktree: true`. Every Vibe run is gated (§3) and **graded for
+now, the grades decide later tweaks**; **grades are per model** — one tier's
+failures say nothing about another. Its scorecard verdict never changes
+routing. No checkpoints, pi slots or shadows apply.
 
 **pi is not in this table.** It is a trial delegate, not a default route: it
 gets work only under the rules of §10 (small coding tasks, judged and graded).
@@ -231,7 +239,7 @@ and a bucket to avoid once the hook line shows it near its cap.
    ```
    dispatch({ delegate: "agy", model: "<probe id>", label: "review auth middleware",
               prompt: "<grounded task text>" })
-   dispatch({ delegate: "vibe", model: "<probe id>", effort: "<probe level>",
+   dispatch({ delegate: "vibe", model: "<probe tier or id>", effort: "<probe level>",
               label: "summarize the diff", prompt: "<grounded task text>" })
    dispatch({ delegate: "codex", model: "<probe slug>", effort: "high",
               label: "add rate limiter", prompt: "<grounded task text>" })
@@ -316,7 +324,7 @@ and a bucket to avoid once the hook line shows it near its cap.
    ```
 
    (`codex` takes `--model <slug> --effort <e> [--sandbox …]`, `vibe` takes
-   `--model <id> [--effort <level>] [--edit] [--max-tokens N]`, `pi` takes
+   `[--model <tier or id>] [--effort <level>] [--edit] [--max-tokens N]`, `pi` takes
    `--model <id> [--edit] [--max-steps N] [--checkpoint N]`; the prompt rides
    stdin on all four — a quoted heredoc or `< file` — so no shell quoting
    rules apply. `--job auto` registers the run in the Delegates pane and
@@ -449,7 +457,7 @@ small tasks never trigger the question.
 `[dispatch <cli> model=<id> status=<S> tokens=<N> …]`:
 
 - `status=SUCCESS` with a token count → the work ran on the delegate's wallet.
-  Carry the id + tokens into §9 attribution. For Vibe, check `denied=N`.
+  Carry the id + tokens into §9 attribution. For Vibe, check `denied=N`; its proof line carries the real id plus `tier=`, `family=` and `publisher=`.
   Denied calls did not run even when the answer is successful. Verify that
   any remaining claims are supported and run missing checks yourself.
 - `status=QUOTA` → a quota / rate-limit error. Not a quality failure: re-route
@@ -599,7 +607,7 @@ fits is still fine.
 - **Watch your own block.** If the Claude snapshot shows a high burn rate or a
   projection that runs past the block with few minutes left, delegate harder and
   avoid local heavy reasoning — your own window is the scarce, shared one.
-- **Vibe has one monthly window.** All publishers draw on it. Keep long
+- **Vibe has one monthly window.** Every tier and family draws on it. Keep long
   work off it near reset if it might run out. At 100% with pay-as-you-go
   off the runner refuses before starting. An unknown budget allows a run
   but gives no reason to prefer Vibe. With PAYG on, respect spending limits.
@@ -627,7 +635,7 @@ Exhaustion also shows up as `status=QUOTA` on a proof line (or a quota /
 rate-limit error from a CLI). On one:
 
 - **Vibe exhausted:** move edits to Codex `mech` / `std`, scans and docs to
-  AGY `gem-lo` / `gem-med`. Switching Vibe models cannot buy headroom.
+  AGY `gem-lo` / `gem-med`. Switching Vibe tiers cannot buy headroom.
 - **AGY pool exhausted:** step to the other pool first, either direction
   (gemini out → `sonnet`/`opus` or the Argon tier; claude out → `gem-hi`/`gem-top`). Both out →
   use Vibe for suitable small or ordinary work, then Codex where suitable, else local.
@@ -764,9 +772,10 @@ Every delegated task must show who actually ran it — the provider, the
 moment that a non-Claude agent is executing.
 
 For Vibe, name Mistral Vibe, the canonical id and actual effort from the
-proof. For a third-party model hosted by Mistral include its publisher from
-the probe and `publisher=` too, including in the label, subject, synthesis
-and trailer (`Implemented-by: <publisher> via Vibe (<id>, effort <level>)`).
+proof, with the `tier=` and `family=` it carries. For a model of another
+family (third-party, hosted by Mistral) include its family and publisher
+from the probe and `publisher=` too, including in the label, subject,
+synthesis and trailer (`Implemented-by: <publisher> via Vibe (<id>, effort <level>)`).
 
 1. **Live dispatch line.** The `dispatch` tool's `label` and the Delegates
    pane / status line show `<provider> <model> · <elapsed> · <label>` while it
