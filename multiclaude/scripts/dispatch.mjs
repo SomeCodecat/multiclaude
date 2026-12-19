@@ -306,7 +306,7 @@ if (o.band && !['lo', 'med', 'hi'].includes(o.band)) { err('dispatch: --band mus
   if (which_ !== 'vibe' && o.effort && !efforts.includes(o.effort)) { err(`dispatch: --effort must be one of ${efforts.join('|')}`); process.exit(2); }
 }
 // No --model → the skill's default from the live catalog (codex:std /
-// agy:gem-med / pi:med / Vibe's flagship).
+// agy:gem-med / pi:med / Vibe's default tier).
 let vibeFields, vibeDir = null;
 if (which_ === 'vibe') {
   o.reference = o.shadowRequest = false;   // recorded on its own, never paired with pi

@@ -339,7 +339,7 @@ const INPUT_SCHEMA = {
       type: 'string',
       enum: ['agy', 'codex', 'pi', 'vibe'],
       description:
-        'agy = Antigravity (review, research, analysis, heavy reasoning; Gemini + Claude tiers on a separate wallet). codex = OpenAI Codex (implementation, edits, refactors, tests). vibe = Mistral Vibe for small clearly-specced coding tasks, mechanical edits, scans, summaries, docs and second opinions. Use the default tier for ordinary work when Codex / AGY wallets are tight, everyday for mechanical work. All tiers share one monthly budget. Vibe edits are unsandboxed. Gate and grade each model separately for now. pi = the pi harness on a self-hosted model — a TRIAL delegate, only when the probe lists it: small, clearly-specced coding tasks; you are woken at every checkpoint to judge its progress, and you must gate and grade every result (dispatch_grade).',
+        'agy = Antigravity (review, research, analysis, heavy reasoning; Gemini + Claude tiers on a separate wallet). codex = OpenAI Codex (implementation, edits, refactors, tests). vibe = Mistral Vibe for small clearly-specced coding tasks, mechanical edits, scans, summaries, docs and second opinions. Use the default tier for ordinary work when Codex / AGY wallets are tight, everyday (else the default) for mechanical work; never a tier the probe marks legacy unless the person names it. All tiers share one monthly budget. Vibe edits are unsandboxed. Gate and grade each model separately for now. pi = the pi harness on a self-hosted model — a TRIAL delegate, only when the probe lists it: small, clearly-specced coding tasks; you are woken at every checkpoint to judge its progress, and you must gate and grade every result (dispatch_grade).',
     },
     prompt: {
       type: 'string',
@@ -679,6 +679,10 @@ async function runJob($: EngineInterface, p: Pending) {
     : status === 'cancelled' ? '\nCancelled by dispatch_cancel.'
     : status === 'timeout' ? `\nTimed out at its limit${warnings ? ` after ${warnings} warning${warnings > 1 ? 's' : ''}` : ''} — partial edits may be in the tree (git status); re-dispatch with a larger timeout or a narrower task.`
     : `\nDispatch failed (exit ${code}) — see orchestrate §3 gate 0${/status=QUOTA/.test(proof) ? ': QUOTA → re-route per §5' : ''}.`
+  if (/status=QUOTA/.test(proof) && p.delegate !== 'pi') {   // the next dispatch to this wallet is refused at the tool (walletGate)
+    const until = Date.parse(/\buntil=([^\s\]]+)/.exec(proof)?.[1] ?? '')
+    quotaHit.set(p.delegate === 'agy' ? /\bpool=(\w+)/.exec(proof)?.[1] ?? poolOf(ran?.[1] ?? '') : p.delegate, Number.isFinite(until) && until > Date.now() ? until : Date.now() + QUOTA_HOLD_MS)
+  }
   const logged = status === 'done' || status === 'cancelled' ? '' : '\nLogged to the failure log — /multiclaude:failures shows why runs fail and what to change in the prompt.'
   // Vibe gets the same grading request as pi, without the trial controls.
   const looped = /status=LOOP/.test(proof)
@@ -1394,10 +1398,57 @@ type DispatchInput = {
   /** The dispatch tool sets it: with setting 8 on, a pi shadow runs beside this job and both are recorded. */
   shadow?: boolean
 }
+// A wallet known to be empty refuses the dispatch HERE: a job that only fails its preflight still
+// costs a worktree, a wake and a turn, and several were dispatched in a row before the first
+// refusal came back. Two sources: the snapshot cache (one cache-only script run, no network) and
+// `quotaHit` — a job of this chat that just ended QUOTA, which the cache may not know yet.
+const quotaHit = new Map<string, number>()   // pool → blocked until (ms)
+const QUOTA_HOLD_MS = 600_000                // a refusal that named no time
+const NEAR_FULL = 90
+type Headroom = {
+  codex?: { windows?: { label: string; pct: number | null }[]; exhausted?: boolean; until?: number | null } | null
+  agy?: Record<string, { fiveHour: number | null; weekly: number | null; exhausted?: boolean; fiveHourReset?: number | null; weeklyReset?: number | null }> | null
+  vibe?: { pct: number | null; exhausted?: boolean; reset?: number | null } | null
+}
+const untilText = (ms: number | null | undefined, now: number) => {
+  if (!ms || ms <= now) return ''
+  const min = Math.round((ms - now) / 60_000), d = new Date(ms).toISOString()
+  return ` until ${min < 24 * 60 ? d.slice(11, 16) + ' UTC' : d.slice(0, 10)} (in ${min < 90 ? min + ' min' : min < 48 * 60 ? Math.round(min / 60) + ' h' : Math.round(min / 1440) + ' d'})`
+}
+async function walletGate($: EngineInterface, delegate: Job['delegate'], model: string, hasFallback: boolean): Promise<{ deny?: string; note?: string }> {
+  if (delegate === 'pi' || delegate === 'claude') return {}
+  const pool = delegate === 'agy' ? poolOf(model) : delegate
+  let f: Headroom = {}
+  try { f = JSON.parse((await $.process.run(['node', `${$.plugin.root}/scripts/usage-snapshot.mjs`, '--json'], { timeoutMs: 5_000 })).stdout || '{}') as Headroom } catch { /* cold cache: the runner's preflight still stands */ }
+  const now = Date.now()
+  for (const [k, t] of quotaHit) if (t <= now) quotaHit.delete(k)
+  const pct = (n: number | null | undefined) => (n == null ? '?' : Math.round(n) + '%')
+  const a = f.agy?.[pool]
+  // undefined = not blocked · null = blocked, end unknown · number = blocked until then
+  const cached = pool === 'codex' ? (f.codex?.exhausted ? f.codex.until ?? null : undefined)
+    : pool === 'vibe' ? (f.vibe?.exhausted ? f.vibe.reset ?? null : undefined)
+    : a?.exhausted ? ((a.fiveHour ?? 0) >= 100 ? a.fiveHourReset : a.weeklyReset) ?? null : undefined
+  const blocked = cached !== undefined ? cached : quotaHit.get(pool)
+  const name = pool === 'codex' ? 'Codex' : pool === 'vibe' ? 'Mistral Vibe' : `AGY ${pool}`
+  const free = [
+    pool !== 'codex' && f.codex && !f.codex.exhausted && !quotaHit.has('codex') && f.codex.windows?.length ? `Codex ${f.codex.windows.map(w => `${w.label} ${pct(w.pct)}`).join(' / ')}` : '',
+    ...Object.entries(f.agy ?? {}).filter(([k, p]) => k !== pool && !p.exhausted && !quotaHit.has(k)).map(([k, p]) => `AGY ${k} 5h ${pct(p.fiveHour)} / wk ${pct(p.weekly)}`),
+    pool !== 'vibe' && f.vibe && f.vibe.pct != null && !f.vibe.exhausted && !quotaHit.has('vibe') ? `Vibe mo ${pct(f.vibe.pct)}` : '',
+  ].filter(Boolean)
+  const others = free.length ? ` Wallets with room (% used): ${free.join(' · ')}.` : ''
+  if (blocked !== undefined && !(delegate === 'agy' && hasFallback)) {
+    return { deny: `dispatch refused — nothing was started: the ${name} wallet is out of quota${untilText(blocked, now)}. ${pool === 'codex' ? 'Every Codex model shares it' : pool === 'vibe' ? 'Every Vibe tier shares it' : `Every ${pool}-pool AGY model shares it`}, so another model or effort of the same wallet fails the same way; do not dispatch to it again before then.${others} Re-route this task per orchestrate §5 (the probe names each wallet's bands), or do it yourself if nothing fits.` }
+  }
+  const top = pool === 'codex' ? Math.max(-1, ...(f.codex?.windows ?? []).map(w => w.pct ?? -1)) : pool === 'vibe' ? f.vibe?.pct ?? -1 : Math.max(a?.fiveHour ?? -1, a?.weekly ?? -1)
+  return top >= NEAR_FULL ? { note: `\nHeadroom: the ${name} wallet is at ${Math.round(top)}% used — this job may end QUOTA part-way. Keep it small, or put the next one elsewhere.${others}` } : {}
+}
+
 async function enqueueDispatch($: EngineInterface, input: DispatchInput): Promise<{ deny: string } | { id: string; text: string }> {
   const delegate = delegateOf(input.delegate)
   const prompt = String(input.prompt ?? '')
   if (!prompt.trim()) return { deny: 'dispatch: empty prompt' } as const
+  const gate = await walletGate($, delegate, String(input.model ?? ''), !!input.fallback)
+  if (gate.deny) return { deny: gate.deny } as const
   const id = shortId()
   const label = (input.label ?? prompt.replace(/\s+/g, ' ').slice(0, 60)).slice(0, 60)
 
@@ -1448,6 +1499,7 @@ async function enqueueDispatch($: EngineInterface, input: DispatchInput): Promis
     (shadowId
       ? `\nShadow: pi job ${shadowId} runs the same task for the record (setting 8). It works in a throwaway worktree or read-only, changes nothing in your tree, never wakes you and needs no grade — do not wait for it or use its result.`
       : '') +
+    (gate.note ?? '') +
     (delegate === 'vibe' ? '\nVibe is graded for now. Apply the §3 gates and dispatch_grade once on delivery.' : delegate === 'pi'
       ? `\nTRIAL delegate: you are woken at every checkpoint to judge the run (cancel one that is going nowhere), and its result must pass your gates and be graded — dispatch_grade({ id: "${id}", grade }).`
       : ''),

@@ -272,8 +272,9 @@ the CLI's own error text.
 The probe lists one **tier** per usable Vibe model: a label derived from the
 model id (version tokens and a hosting-publisher prefix dropped), its family,
 publisher, reasoning levels, default effort and a role. `default` is the
-catalog's recommended flagship, which an omitted model resolves to;
-`everyday` is the CLI's own default model when that differs. `--model` takes a
+catalog's recommended model, or the CLI's own default model when the
+recommended one is legacy; an omitted model resolves to it. `everyday` is the
+CLI's own default model when that differs. `legacy` marks a model of an older generation than the newest of its family (the generation is the first version number in the id): never the default even when the catalog still flags it recommended, and not routed to unless the person names it. `--model` takes a
 tier label, an id or a catalog alias.
 
 The default tier takes ordinary, clearly specified work when Codex or AGY is

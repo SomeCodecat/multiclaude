@@ -1547,3 +1547,40 @@ test('herdr inbox: MULTICLAUDE_INBOX=0 (the script says off) → nothing is writ
   await clock.advance(3_000)
   expect(docs.length).toBe(0)
 })
+
+test('a dispatch to a wallet that is out of quota is refused at the tool, with the wallets that have room; a job ending QUOTA blocks the next one', async ($, on) => {
+  ENGINE(on, [], {}, true)
+  let facts: Record<string, unknown> = {
+    codex: { windows: [{ label: '5h', pct: 100 }, { label: 'wk', pct: 29 }], exhausted: true, until: Date.now() + 40 * 60_000 },
+    agy: { gemini: { fiveHour: 31, weekly: 30, exhausted: false }, claude: { fiveHour: 96, weekly: 20, exhausted: false } },
+    vibe: { pct: 0.5, exhausted: false, reset: Date.now() + 86_400_000 },
+  }
+  on('process.run', (_, e) => ({ value: { exitCode: 0, stdout: e.argv.some(a => /usage-snapshot\.mjs$/.test(a)) && e.argv.includes('--json') ? JSON.stringify(facts) : '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  const spawned: string[][] = [], submitted: string[] = []
+  on('prompt.submit', (_, e) => { submitted.push(e.text); return { text: e.text } })
+  on('process.spawn', async function* (_, e) {
+    spawned.push([...e.argv])
+    yield { stream: 'stderr' as const, text: '[dispatch agy model=gemini-x-high status=QUOTA tokens=0 dur=0.0s preflight pool=gemini until=2999-01-01T00:00:00.000Z reroute=§5]\n' }
+    return { value: { code: 1, signal: null } }
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const call = (x: Record<string, unknown>) => $.tool.call({ tool: 'mcp__multiclaude__dispatch', prompt: 'do it', ...x } as never) as Promise<{ result?: string; deny?: string }>
+
+  const codex = await call({ delegate: 'codex', model: 'gpt-test' })
+  expect(codex.result).toBeUndefined()
+  expect(String(codex.deny)).toMatch(/refused — nothing was started: the Codex wallet is out of quota until \d\d:\d\d UTC \(in (39|40) min\)\. Every Codex model shares it/)
+  expect(String(codex.deny)).toMatch(/Wallets with room \(% used\): AGY gemini 5h 31% \/ wk 30% · AGY claude 5h 96% \/ wk 20% · Vibe mo 1%/)
+  expect(spawned).toEqual([])
+
+  // near the limit: dispatched, with the headroom note
+  const near = await call({ delegate: 'agy', model: 'claude-test-high' })
+  expect(String(near.result)).toMatch(/dispatched job [\s\S]*Headroom: the AGY claude wallet is at 96% used/)
+
+  // the cache does not know yet, but a job of this chat just ended QUOTA on that pool
+  facts = { ...facts, codex: { windows: [], exhausted: false } }
+  expect(String((await call({ delegate: 'agy', model: 'gemini-x-high' })).result)).toMatch(/dispatched job/)
+  await until(() => submitted.some(t => /status=QUOTA/.test(t)))
+  const again = await call({ delegate: 'agy', model: 'gemini-x-low' })
+  expect(String(again.deny)).toMatch(/the AGY gemini wallet is out of quota until 2999-01-01/)
+  expect(String((await call({ delegate: 'agy', model: 'gemini-x-low', fallback: 'claude-test-high' })).result)).toMatch(/dispatched job/)   // the runner falls back itself
+})

@@ -10,9 +10,10 @@ bands resolved by role from `~/.codex/models_cache.json`, AGY tiers from
 `agy models`, Vibe tiers from the cached catalog under `VIBE_HOME` (default
 `~/.vibe`) and pi from its installed models. Vibe has one tier per usable
 model, listed with its label, id, family, publisher, reasoning levels,
-default effort and role: `default` is the catalog's recommended flagship
-(an omitted model resolves to it), `everyday` is the CLI's own default model
-when that differs. A tier label is the model id without its version tokens
+default effort and role: `default` is the catalog's recommended model, or the
+CLI's own default model when the recommended one is legacy (an omitted model
+resolves to it); `everyday` is the CLI's own default model when that differs;
+`legacy` marks a model of an older generation than the newest of its family (the generation is the first version number in the id): never the default even when the catalog still flags it recommended, and not routed to unless the person names it. A tier label is the model id without its version tokens
 and without a hosting-publisher prefix; if two ids would get the same label,
 their version tokens stay to tell them apart. The family is the tier label's
 first dash-separated word. `dispatch.mjs` takes a tier label, an id or a catalog alias as

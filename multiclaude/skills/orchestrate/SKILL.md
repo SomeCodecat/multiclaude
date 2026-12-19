@@ -55,7 +55,9 @@ the AI work this plugin pushes into code.
      The optional `vibe:` line reports Mistral Vibe availability. Skip it
      when missing or signed out. The probe lists one tier per usable Vibe
      model: its label, family, publisher, reasoning levels, default effort
-     and role (`default`, `everyday`).
+     and role (`default`, `everyday`, `legacy`). **Never route to a `legacy`
+     tier** (an older generation than its family's newest, weaker than the
+     small current ones) unless the person names it.
      A `pi:` line appears only when the `pi` CLI is installed: a **trial**
      delegate on a self-hosted model, with its own band block (`lo` / `med` /
      `hi`) and its scorecard verdict per model. No `pi:` line → there is no
@@ -182,7 +184,7 @@ resolves them to today's ids. Never type a slug or model id from memory.
 | Task type | Delegate | Band / tier (from probe) |
 |---|---|---|
 | Ordinary, clearly-specced work when Codex / AGY wallets are tight; bounded coding tasks, docs, second implementations | Vibe | the default tier (an omitted `model` resolves to it) |
-| Mechanical work otherwise on Codex `mech` or AGY `gem-lo`: boilerplate, renames, scans, summaries | Vibe | the everyday tier |
+| Mechanical work otherwise on Codex `mech` or AGY `gem-lo`: boilerplate, renames, scans, summaries | Vibe | the everyday tier (the default tier when the probe lists none) |
 | Classification, extraction, bulk summaries | Vibe | the smallest first-party tier (its catalog description in the probe says what it is for) |
 | Second opinions, bake-offs, explicit user requests | Vibe | a tier of another family (third-party models Mistral hosts) |
 | Mechanical code: boilerplate, renames, config/doc edits, small clearly-specced fixes, formatting | Codex | `mech` |
@@ -587,6 +589,14 @@ fits is still fine.
 - **An EXHAUSTED wallet is not a choice.** When the probe or the headroom line
   says Codex, Vibe or an AGY pool is EXHAUSTED, route the task straight to its §5
   alternative — never dispatch to it "to see", then re-route on the `QUOTA`.
+  The `dispatch` tool enforces this: a call to a wallet the snapshot knows is
+  empty, or one a job of this chat just ended `QUOTA` on, is **refused with
+  nothing started**. The refusal names when the wallet is back and the wallets
+  that have room — re-route from that line in the same turn; another model or
+  effort of the same wallet is refused too. When you plan several jobs, read the
+  headroom line first and spread them: do not send a batch to one wallet and
+  learn it was empty from three failures. A `Headroom:` note on an accepted
+  dispatch means that wallet is above 90 % used — send the next job elsewhere.
 - **Don't start work a wallet can't finish.** A 5-hour, weekly or monthly window resets
   on a clock; a task that crosses an exhaustion boundary is killed mid-flight and
   the tokens already spent on it are wasted — the failure mode the snapshot

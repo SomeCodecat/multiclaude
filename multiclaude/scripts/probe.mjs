@@ -173,7 +173,8 @@ if (agyOk) {
 if (vibeOk && vibeTiers.length) {
   p('  vibe tiers — dispatch: node "${CLAUDE_PLUGIN_ROOT}/scripts/dispatch.mjs" vibe [--model <tier or id>] [--effort <level>]');
   for (const m of vibeTiers) {
-    const hint = m.role === 'default' ? '   (default · flagship)' : m.role === 'everyday' ? '   (everyday · mechanical work)' : '';
+    const hint = m.role === 'default' ? '   (default)' : m.role === 'everyday' ? '   (everyday · mechanical work)'
+      : m.role === 'legacy' ? '   (legacy · an older generation than its family\'s newest: do NOT route to it unless the person names it)' : '';
     p(`    ${m.tier} = ${m.id} @ ${m.effort || '—'}   // ${m.familyName} · ${m.publisher || '—'} · levels ${m.efforts.join('|') || '—'} · ${m.description || '—'}${hint}`);
   }
   p('    Mistral Vibe · one monthly wallet · grade each model separately for now · edits are unsandboxed.');

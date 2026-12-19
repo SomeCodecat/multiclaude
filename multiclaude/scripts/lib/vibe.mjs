@@ -57,10 +57,10 @@ export function vibeEffort(row, want) {
 
 // One tier per usable id. A publisher that isn't the product's first word
 // is a hosting prefix. Keep version tokens only to disambiguate siblings.
+// A model of an older generation than a sibling of its family is `legacy`:
+// the catalog can still flag it recommended, but it is never the default.
 export function resolveVibeTiers({ models, defaultModel } = vibeCatalog()) {
-  const everyday = findVibeModel(models, defaultModel);
-  const main = models.find((m) => m.recommended) || everyday || models[0];
-  const counts = new Map();
+  const counts = new Map(), newest = new Map();
   const rows = models.map((m) => {
     const name = String(m.label || '').trim().split(/\s+/)[0];
     const parts = [], versions = [];
@@ -71,8 +71,14 @@ export function resolveVibeTiers({ models, defaultModel } = vibeCatalog()) {
     if (parts[0] === m.publisher && name && name.toLowerCase() !== m.publisher) parts.shift();
     const base = parts.join('-') || m.id;
     counts.set(base, (counts.get(base) || 0) + 1);
-    return { m, name, base, versions };
+    const gen = +(/^v?(\d+)$/i.exec(versions[0] || '')?.[1] ?? NaN), fam = base.split('-')[0];
+    if (gen > (newest.get(fam) ?? -1)) newest.set(fam, gen);
+    return { m, name, base, versions, gen, fam };
   });
+  const old = new Set(rows.filter((r) => r.gen < newest.get(r.fam)).map((r) => r.m));
+  const cli = findVibeModel(models, defaultModel);
+  const main = [models.find((m) => m.recommended), cli, ...models].find((m) => m && !old.has(m)) || models[0];
+  const everyday = cli && !old.has(cli) ? cli : null;
   const families = new Map();
   // Start with the flagship so its family is first. Map preserves catalog
   // order both between the remaining families and within each family.
@@ -81,7 +87,7 @@ export function resolveVibeTiers({ models, defaultModel } = vibeCatalog()) {
     const family = tier.split('-')[0];
     const effort = m.efforts.includes('medium') ? 'medium'
       : order.findLast((l) => order.indexOf(l) <= order.indexOf('high') && m.efforts.includes(l)) ?? m.efforts[0] ?? null;
-    const role = m === main ? 'default' : m === everyday ? 'everyday' : null;
+    const role = m === main ? 'default' : m === everyday ? 'everyday' : old.has(m) ? 'legacy' : null;
     if (!families.has(family)) families.set(family, []);
     families.get(family).push({ ...m, tier, family, familyName: name || family, effort, role });
   }

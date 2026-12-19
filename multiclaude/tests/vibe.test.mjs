@@ -114,7 +114,7 @@ test('Vibe tiers group families in catalog order, drop hosting prefixes and keep
   const { vibe, write } = sandbox(t);
   const models = [
     row('host-ash-5-3', ['max', 'low', 'minimal'], { publisher: 'host', label: 'ASH 5.3' }),
-    row('forest-v2-sapling-preview', ['high', 'low'], { label: 'Forest Sapling', aliases: ['small'] }),
+    row('forest-v5-sapling-preview', ['high', 'low'], { label: 'Forest Sapling', aliases: ['small'] }),
     row('oak-latest', ['ultra', 'max'], { label: 'Oak' }),
     row('host-ash-5-4', ['none', 'minimal'], { publisher: 'host', label: 'ASH 5.4' }),
     row('forest-5-canopy', ['high', 'medium'], { label: 'Forest Canopy', recommended: true, description: 'For coding.' }),
@@ -130,6 +130,16 @@ test('Vibe tiers group families in catalog order, drop hosting prefixes and keep
   assert.equal(tiers[0].description, 'For coding.');
   assert.equal(tiers[1].role, 'everyday');
   assert.equal(findVibeModel(tiers, 'ash-5-3').id, 'host-ash-5-3');
+});
+
+test('Vibe: a recommended model of an older generation than its family is legacy, never the default', () => {
+  const m = (id, extra = {}) => ({ id, aliases: [], publisher: 'forest', label: 'Forest X', efforts: ['low', 'high'], ...extra });
+  const models = [m('forest-big-4-0', { recommended: true }), m('forest-5-0-quick'), m('forest-5-0-tiny'), m('other-v4-1-quick', { publisher: 'other', label: 'Other Quick' })];
+  const roles = (cat) => resolveVibeTiers(cat).map((t) => [t.tier, t.role]);
+  assert.deepEqual(roles({ models, defaultModel: 'forest-5-0-quick' }),
+    [['forest-quick', 'default'], ['forest-big', 'legacy'], ['forest-tiny', null], ['other-quick', null]]);
+  assert.deepEqual(roles({ models })[0], ['forest-quick', 'default']);
+  assert.equal(findVibeModel(resolveVibeTiers({ models }), 'forest-big').id, 'forest-big-4-0');
 });
 
 test('Vibe applies catalog visibility, ordering and per-model thinking settings by alias', (t) => {
