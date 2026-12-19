@@ -1,6 +1,6 @@
 // Mistral Vibe: the catalog and its GrowthBook filter are separate caches keyed by
 // the same principal. Never merge accounts, or ask Node to handle Vibe's login.
-import { readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { HOME, isWin, which } from './mc.mjs';
@@ -107,6 +107,32 @@ export function vibeLabels() {
   };
 }
 
+// The interpreter of vibe's own environment. POSIX: the launcher script's
+// shebang. Windows: `vibe.exe` is a launcher stub that lives apart from the
+// environment (uv puts it in ~/.local/bin, the env under %APPDATA%\uv\tools),
+// so: a python.exe beside it (a plain venv), else the interpreter path the
+// stub carries in its tail (uv's trampoline, pip's launcher shebang), else the
+// tool folders uv / pipx use.
+export function vibePython(launcher, { win = isWin, env = process.env, home = HOME, exists = existsSync } = {}) {
+  if (!win) {
+    try { return /^#!\s*(\/[^\r\n]+\/python[\d.]*)\s*$/m.exec(readFileSync(launcher, 'utf8').split('\n', 1)[0])?.[1] || null; }
+    catch { return null; }
+  }
+  const P = path.win32, found = [P.join(P.dirname(launcher), 'python.exe')];
+  try {
+    const tail = readFileSync(launcher).subarray(-16384).toString('utf8');
+    const hits = tail.match(/[A-Za-z]:[\\/][^\0-\x1f"<>|*?]*?python[\w.]*\.exe/gi);
+    if (hits) found.push(hits[hits.length - 1]);
+  } catch { /* unreadable stub: the folders below */ }
+  const venv = (...dir) => dir.every(Boolean) && found.push(P.join(...dir, 'mistral-vibe', 'Scripts', 'python.exe'));
+  venv(env.UV_TOOL_DIR);
+  venv(env.APPDATA, 'uv', 'tools');
+  venv(env.PIPX_HOME, 'venvs');
+  venv(home, 'pipx', 'venvs');
+  venv(env.LOCALAPPDATA, 'pipx', 'pipx', 'venvs');
+  return found.find((f) => exists(f)) || null;
+}
+
 // Only Vibe's own interpreter gets to resolve or refresh its credentials. -I
 // keeps modules in the project out of the import path. The probe checks the
 // cached login only. No private API, no network or new response shape → unknown.
@@ -118,9 +144,7 @@ export async function vibeAccount({ local = false } = {}) {
     else {
       const bin = which('vibe');
       if (!bin) return {};
-      const launcher = realpathSync(bin);
-      const python = isWin ? path.join(path.dirname(launcher), 'python.exe')
-        : /^#!\s*(\/[^\r\n]+\/python[\d.]*)\s*$/m.exec(readFileSync(launcher, 'utf8').split('\n', 1)[0])?.[1];
+      const python = vibePython(realpathSync(bin));
       if (!python) return {};
       const input = `import asyncio, json, sys
 from vibe.core.platform_auth._mistral import default_platform_credentials

@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
-import { vibeCatalog, findVibeModel, resolveVibeTiers, vibeEffort } from '../scripts/lib/vibe.mjs';
+import { vibeCatalog, findVibeModel, resolveVibeTiers, vibeEffort, vibePython } from '../scripts/lib/vibe.mjs';
 import { pairUp } from '../scripts/lib/shadow.mjs';
 
 const unix = process.platform !== 'win32';
@@ -328,4 +328,23 @@ test('Vibe monthly budget: hook, JSON, card, quota preflight, PAYG, bypass and m
   s.env.MULTICLAUDE_VIBE_BUDGET = 'off';
   assert.match(s.invoke('probe.mjs', ['--card']).stdout, /Vibe .*budget unknown/);
   assert.equal(s.go('ok').status, 0);
+});
+
+test('vibePython: a Windows launcher stub apart from its environment — the path in its tail, else the uv / pipx tool folders', (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'mc-vibepy-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const py = 'C:\\Users\\u\\AppData\\Roaming\\uv\\tools\\mistral-vibe\\Scripts\\python.exe';
+  const stub = path.join(dir, 'vibe.exe'), bare = path.join(dir, 'bare.exe'), sh = path.join(dir, 'vibe');
+  writeFileSync(stub, Buffer.concat([Buffer.alloc(40000, 0x90), Buffer.from('PK\x03\x04junk'), Buffer.from(py), Buffer.from([py.length, 0, 0, 0]), Buffer.from('UVUV')]));
+  writeFileSync(bare, Buffer.alloc(2000, 0x90));
+  writeFileSync(sh, '#!/opt/tools/mistral-vibe/bin/python3\nimport vibe\n');
+  const win = (file, extra) => vibePython(file, { win: true, env: {}, home: 'C:\\Users\\u', ...extra });
+  assert.equal(win(stub, { exists: (f) => f === py }), py);
+  const beside = path.win32.join(path.win32.dirname(stub), 'python.exe');
+  assert.equal(win(stub, { exists: (f) => f === beside || f === py }), beside);
+  assert.equal(win(bare, { env: { APPDATA: 'C:\\Users\\u\\AppData\\Roaming' }, exists: (f) => f === py }), py);
+  assert.equal(win(bare, { exists: (f) => /pipx/.test(f) }), 'C:\\Users\\u\\pipx\\venvs\\mistral-vibe\\Scripts\\python.exe');
+  assert.equal(win(bare, { exists: () => false }), null);
+  assert.equal(vibePython(sh, { win: false }), '/opt/tools/mistral-vibe/bin/python3');
+  assert.equal(vibePython(path.join(dir, 'missing'), { win: false }), null);
 });
