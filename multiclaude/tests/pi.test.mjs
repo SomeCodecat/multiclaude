@@ -327,6 +327,14 @@ test('--cancel <id> stops a running job from another process: the runner ends it
   assert.equal(again.status, 0);
   assert.match(again.stdout, /is cancelled — nothing to cancel/);
   assert.equal(spawnSync(process.execPath, [RUNNER, '--cancel', 'nope'], { env: s.env('ok'), encoding: 'utf8', timeout: 30_000 }).status, 1);
+  // a job file left `running` by a runner that is gone (a hard kill on Windows): --cancel closes it itself
+  const jobsDir = spawnSync(process.execPath, [RUNNER, '--jobs-dir'], { env: s.env('ok'), encoding: 'utf8' }).stdout.trim();
+  const dead = spawnSync(process.execPath, ['-e', ''], { encoding: 'utf8' }).pid;
+  writeFileSync(path.join(jobsDir, 'jstale1.json'), JSON.stringify({ id: 'jstale1', delegate: 'vibe', status: 'running', pid: dead, startedAt: 1000, updatedAt: 5000 }));
+  const closed = spawnSync(process.execPath, [RUNNER, '--cancel', 'jstale1'], { env: s.env('ok'), encoding: 'utf8', timeout: 30_000 });
+  assert.match(closed.stdout, /its runner \(pid \d+\) is gone — job file closed as cancelled/);
+  const stale = JSON.parse(readFileSync(path.join(jobsDir, 'jstale1.json'), 'utf8'));
+  assert.deepEqual([stale.status, stale.endedAt, stale.exitCode, existsSync(path.join(jobsDir, 'jstale1.cancel'))], ['cancelled', 5000, 130, false]);
 });
 
 // ── the effort: part of the id, or `pi --thinking` ──

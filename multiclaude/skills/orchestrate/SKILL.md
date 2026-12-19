@@ -209,6 +209,21 @@ now, the grades decide later tweaks**; **grades are per model** — one tier's
 failures say nothing about another. Its scorecard verdict never changes
 routing. No checkpoints, pi slots or shadows apply.
 
+**Size a Vibe edit job small.** One bounded piece per job — one screen, one
+system, one numbered part of a brief — never a whole multi-part feature: on
+real feature work the multi-part jobs took 25 to 80 minutes and 10 to 16
+million tokens each, and one was still on part 1 of 3 when it was cancelled
+with nothing committed, while Codex finished the same brief in a third of the
+time. A feature with several parts goes to Codex / AGY, or is split into one
+Vibe job per part. Give an edit job a `timeout` of at most 1800 s: nothing
+wakes you before the runner's two automatic extensions are used up, so a long
+limit hides a loop for over an hour. In the brief, name the narrow test to run
+while iterating and say the full suites run once at the end (a suite that
+takes minutes, re-run after every edit, was most of a lost run), and ask for a
+commit per finished part. In a Vibe edit run **nothing is contained**: one job
+overwrote and deleted a settings file in the user's profile while testing —
+name in the brief what outside the checkout must not be touched.
+
 **pi is not in this table.** It is a trial delegate, not a default route: it
 gets work only under the rules of §10 (small coding tasks, judged and graded).
 

@@ -156,15 +156,25 @@ const noEditRules = (dir) => [
 // Prepended to every delegate prompt (every CLI). Observed: models misreport
 // their own id in trailers ("gemini-3.1-pro" for Argon, "antigravity"), and a
 // delegate silently flipped a flag in .env.local to make its tests pass.
+// What Vibe edit runs got wrong on real feature work (five runs on a game project): one overwrote and
+// deleted a settings file in the user's profile while testing, one spent 45 of 75 minutes re-running a
+// 3.5-minute full suite after every small edit, and failed edits were retried blind, then forced with `sed -i`.
+const VIBE_EDIT_RULES = (dir) => [
+  `- Write, move and delete only inside \`${dir}\` (and the temp directory for scratch files). Nothing in the user's profile or home — settings, saves, app data — is yours to change, also not "for a test": use a temporary copy, and say in the final report if a check could not be done without it.`,
+  '- While you iterate, run the narrowest test that covers your change (one file, one case). Run the full suites the task names once at the end, and again only after a fix. A debug script is a scratch file: remove it before you finish.',
+  '- An edit that fails because the old text was not found: read those lines again and edit what is really there. Do not retry the same edit, and do not force it with `sed -i` or a rewrite of the whole file.',
+  '- A task with several numbered parts: finish, test and (when the task allows commits) commit one part before starting the next, so finished parts survive if the run is stopped.',
+];
 const preambleFor = (cli, model, edit, dir, pi = []) => [
   'Working rules for this run (from the dispatcher):',
-  `- You are running as model \`${model}\` via the ${cli} CLI. Wherever the task asks for your model id (e.g. an \`Implemented-by:\` trailer), write exactly \`${model}\` — not a display name or product name. (Also in $MC_MODEL_ID.)`,
+  `- You are running as model \`${model}\` via the ${cli} CLI. Wherever the task asks for your model id (e.g. an \`Implemented-by:\` trailer), write exactly \`${model}\` — not a display name or product name — inside the wording the task gives: this rule fixes the id only, the task's own format stands. (Also in $MC_MODEL_ID.)`,
   '- Never edit .env* files or local config to make something pass. If config blocks you, stop and report it. Name every change outside the task\'s stated scope in your final report.',
   '- Only your LAST message is returned to the caller: end with a self-contained final report (what changed, file paths, test results, open issues). Progress chatter before it is discarded.',
   ...(cli === 'codex' || cli === 'vibe' ? [`- If a command cannot find \`node\` (your shell may be a login shell without it), it is in \`${path.dirname(process.execPath)}\`: put that directory first on PATH and run the command again. A tool missing from PATH is something to work around, never a reason to stop.`] : []),
   ...(cli === 'agy' ? READ_RULES : []),
   ...(cli === 'agy' && !edit ? noEditRules(dir) : []),
   ...(cli === 'vibe' && !edit ? ['- Reading files and read-only shell commands work. Writes are refused. Do not retry a refused call.'] : []),
+  ...(cli === 'vibe' && edit ? VIBE_EDIT_RULES(dir) : []),
   ...(cli === 'pi' ? pi : []),
   '',
   '---',
@@ -247,6 +257,16 @@ if (argv[0] === '--cancel') {   // --cancel <job id>: the running runner picks i
   try { job = JSON.parse(readFileSync(path.join(JOBS_DIR, `${id}.json`), 'utf8')); } catch { /* no such job */ }
   if (!job) { process.stderr.write(`dispatch: no job ${id} under ${JOBS_DIR}\n`); process.exit(1); }
   if (job.status !== 'running') { process.stdout.write(`job ${id} is ${job.status} — nothing to cancel\n`); process.exit(0); }
+  // Its runner is gone without a final status (killed where a kill is not a signal — Windows —, a crash,
+  // a reboot): nobody is left to answer a request, so close the job file here, at its last sign of life.
+  let alive = !job.pid;
+  if (job.pid) { try { process.kill(job.pid, 0); alive = true; } catch (e) { alive = e.code === 'EPERM'; } }
+  if (!alive) {
+    const endedAt = job.updatedAt || job.startedAt || Date.now();
+    try { writeFileSync(path.join(JOBS_DIR, `${id}.json`), JSON.stringify({ ...job, status: 'cancelled', endedAt, updatedAt: Date.now(), exitCode: 130, step: 'cancelled — its runner was gone without a final status' })); }
+    catch (e) { process.stderr.write(`dispatch: ${e.message}\n`); process.exit(1); }
+    process.stdout.write(`job ${id}: its runner (pid ${job.pid}) is gone — job file closed as cancelled\n`); process.exit(0);
+  }
   try { writeFileSync(path.join(JOBS_DIR, `${id}.cancel`), String(Date.now())); }
   catch (e) { process.stderr.write(`dispatch: ${e.message}\n`); process.exit(1); }
   process.stdout.write(`job ${id}: cancel requested — the runner stops the delegate within 2 s\n`); process.exit(0);

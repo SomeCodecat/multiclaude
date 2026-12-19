@@ -219,6 +219,12 @@ const delegateOf = (d: unknown): Delegate => (d === 'codex' || d === 'pi' || d =
 // `$.state` keeps the rows, so the pane still shows them as failed).
 const queue: Pending[] = []
 const running = new Map<string, { stop: () => void }>()
+// A cancel asks the runner first (an <id>.cancel request it polls for every 2 s): it stops the delegate,
+// records CANCELLED in the job file and the run log, and prints a proof line. Killing the runner outright
+// leaves none of that where a kill is not a signal (Windows): the job file said `running` for good and the
+// delegate lived on. The kill is the net: `hardKill` runs from the tick if the runner has not ended by then.
+const CANCEL_GRACE_MS = 15_000
+const hardKill = new Map<string, { at: number; kill: () => void }>()
 // ── shadows: a pi run of a task another agent is doing for real, recorded and never used
 // (scripts/lib/shadow.mjs, /multiclaude:shadow). 1–8 at once per chat (default 1), with
 // max(12, 6 × parallel) waiting, and silent. Off unless setting 8
@@ -562,7 +568,15 @@ async function runJob($: EngineInterface, p: Pending) {
   // The runner stamps the job file with whose job it is: this chat's session id and project directory.
   const env = { ...(mySession ? { MC_SESSION_ID: mySession } : {}), ...(myProject ? { MC_PROJECT_DIR: myProject } : {}) }
   const child = $.process.spawn({ argv: p.argv, cwd: p.cwd, input: p.prompt, ...(Object.keys(env).length ? { env } : {}) })
-  running.set(p.id, { stop: () => { stopped = true; void child.return(undefined as never) } })
+  const kill = () => { void child.return(undefined as never) }
+  running.set(p.id, {
+    stop: () => {
+      stopped = true
+      if (!jobsDir) return kill()
+      hardKill.set(p.id, { at: Date.now() + CANCEL_GRACE_MS, kill })
+      void $.fs.write(`${jobsDir}/${p.id}.cancel`, String(Date.now())).catch(kill)
+    },
+  })
   try {
     for await (const { stream, text } of child) {
       if (stream === 'stdout') { out += text; continue }
@@ -621,10 +635,13 @@ async function runJob($: EngineInterface, p: Pending) {
     code = code ?? 1
   } finally {
     running.delete(p.id)
+    hardKill.delete(p.id)
   }
 
   const tail = logs.get(p.id) ?? []
   const proof = [...tail].reverse().find(l => l.startsWith('[dispatch ')) ?? ''
+  // Stopped by the hard kill, so the runner wrote no final status: `--cancel` closes a job file whose runner is gone.
+  if (stopped && !proof) void $.process.run(['node', `${$.plugin.root}/scripts/dispatch.mjs`, '--cancel', p.id], { timeoutMs: 10_000 }).catch(() => undefined)
   const outFile = /\bout=([^\s\]]+)/.exec(proof)?.[1]
   const status: Job['status'] = stopped ? 'cancelled'
     : code === 0 ? 'done' : code === 3 ? 'denied' : code === 124 ? 'timeout' : code === 2 ? 'usage' : 'failed'
@@ -829,7 +846,7 @@ async function cancelJob($: EngineInterface, id: string) {
     return `job ${id} removed from the queue`
   }
   const r = running.get(id)
-  if (r) { r.stop(); return `job ${id}: kill requested — its final status follows in the wake-up message` }
+  if (r) { r.stop(); return `job ${id}: cancel requested — its runner stops the delegate within a few seconds and records CANCELLED; the final status follows in the wake-up message` }
   // A runner this module did not start (backgrounded Bash, an mc-* forwarder, another session):
   // leave a request in the jobs dir — its runner polls for one every 2 s, stops the delegate
   // and records CANCELLED (dispatch.mjs --cancel does the same from a shell).
@@ -1728,6 +1745,7 @@ export const register: Register = on => {
     let tick = 0
     $.clock.every(1000, () => {
       pump($)
+      for (const [id, k] of hardKill) if (Date.now() >= k.at) { hardKill.delete(id); k.kill() }
       if (tick++ % 3 === 0) void scanRunnerJobs($)
       if (Date.now() >= autoNextAt) void autoSwitchTick($)
       if (tick % 5 === 0) void maybeAutoClose($).catch(() => undefined)

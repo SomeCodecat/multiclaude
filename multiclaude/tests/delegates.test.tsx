@@ -1584,3 +1584,33 @@ test('a dispatch to a wallet that is out of quota is refused at the tool, with t
   expect(String(again.deny)).toMatch(/the AGY gemini wallet is out of quota until 2999-01-01/)
   expect(String((await call({ delegate: 'agy', model: 'gemini-x-low', fallback: 'claude-test-high' })).result)).toMatch(/dispatched job/)   // the runner falls back itself
 })
+
+test('dispatch_cancel of a job this tool started asks the runner first (an <id>.cancel request), so the run records CANCELLED itself', async ($, on) => {
+  ENGINE(on, [], {}, true)
+  const writes: string[] = [], submitted: string[] = []
+  let release: () => void = () => undefined
+  const gate = new Promise<void>(r => { release = r })
+  on('process.run', (_, e) => ({ value: { exitCode: 0, stdout: e.argv.includes('--jobs-dir') ? '/jobs\n' : '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('fs.list', () => ({ value: [] }))
+  on('fs.read', () => { throw new Error('ENOENT') })
+  on('fs.write', (_, e) => { writes.push(e.path); if (e.path.endsWith('.cancel')) release(); return { value: undefined } })
+  on('prompt.submit', (_, e) => { submitted.push(e.text); return { text: e.text } })
+  let started = false
+  on('process.spawn', async function* () {
+    started = true
+    yield { stream: 'stderr' as const, text: '[+1s] ▸ codex gpt-test\n' }
+    await gate
+    yield { stream: 'stderr' as const, text: '[dispatch codex model=gpt-test status=CANCELLED tokens=0 dur=3.0s]\n' }
+    return { value: { code: 130, signal: null } }
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const res = await $.tool.call({ tool: 'mcp__multiclaude__dispatch', delegate: 'codex', model: 'gpt-test', prompt: 'do it' } as never) as { result?: string }
+  const id = /dispatched job (\w+)/.exec(String(res.result))?.[1] ?? ''
+  expect(id).not.toBe('')
+  await until(() => started)
+  const out = String((await $.tool.call({ tool: 'mcp__multiclaude__dispatch_cancel', id } as never) as { result?: unknown }).result)
+  expect(out).toMatch(/cancel requested — its runner stops the delegate/)
+  expect(writes).toContain(`/jobs/${id}.cancel`)
+  await until(() => submitted.some(t => /status=CANCELLED/.test(t)))
+  expect(submitted.join('\n')).toMatch(/Cancelled by dispatch_cancel/)
+})
