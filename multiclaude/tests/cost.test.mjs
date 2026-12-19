@@ -1,5 +1,5 @@
 // node --test tests/cost.test.mjs — a dollar figure for every run: runCost() per delegate
-// (Codex counts cached input inside input_tokens, agy and pi apart), price.mjs over Claude
+// (Codex and Vibe count cached input inside input_tokens, agy and pi apart), price.mjs over Claude
 // transcripts and over a turn's own token counts (--usage), piUsage() (the pi wallet: no quota, spend today / 7 days), and the scorecard
 // telling a billed figure from one at list price.
 import { test } from 'node:test';
@@ -17,9 +17,10 @@ const PRICE = fileURLToPath(new URL('../scripts/price.mjs', import.meta.url));
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} ≈ ${b}`);
 const table = (known) => ({ lookup: (m) => (known.includes(m) ? { in: 1e-6, out: 2e-6, cacheRead: 1e-7 } : null) });
 
-test('runCost: Codex input includes the cached part, agy and pi report it apart', () => {
+test('runCost: Codex and Vibe input includes the cached part, agy and pi report it apart', () => {
   const p = table(['m']);
   near(runCost(p, 'codex', 'm', { input_tokens: 1000, cached_input_tokens: 400, output_tokens: 100 }), 600e-6 + 400e-7 + 200e-6);
+  near(runCost(p, 'vibe', 'm', { input_tokens: 1000, cached_input_tokens: 400, output_tokens: 100 }), 600e-6 + 400e-7 + 200e-6);
   near(runCost(p, 'agy', 'm', { input_tokens: 1000, cache_read_tokens: 400, output_tokens: 100 }), 1000e-6 + 400e-7 + 200e-6);
   near(runCost(p, 'pi', 'gateway/m', { input_tokens: 1000, output_tokens: 100 }), 1000e-6 + 200e-6);   // provider/id → the bare id
 });

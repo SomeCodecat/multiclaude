@@ -35,7 +35,7 @@ inside herdr, independent of the herdr-mascots flag.
   bearer headers, passwords in URLs …) before it is written. Plain text and code stay.
 - **`null`** = the session ended (exit, logout, a `-p` run done): the mod drops the card.
 - **Main chat only.** Subagent turns, their tool calls and permission asks, and Codex / AGY /
-  pi jobs never touch it.
+  Vibe / pi jobs never touch it.
 
 ```jsonc
 {

@@ -31,7 +31,7 @@ guesses activity from screen text.
   "actors": [
     {
       "id": "main",             // "main" for the chat itself; agentId / job id otherwise
-      "kind": "main",           // main | subagent | codex | agy | pi
+      "kind": "main",           // main | subagent | codex | agy | vibe | pi
       "parent": null,           // id of the actor that started it (subagents, jobs) or null
       "label": "multiclaude",   // short human label (≤ 60 chars)
       "model": "claude-opus-5-5",
@@ -40,6 +40,7 @@ guesses activity from screen text.
       "since": 1794174580000,   // ms epoch the state began
       "ended": null             // ms epoch the actor finished (state then done | error), else null
       // "shadowOf": "<actor id>"  — only on a pi shadow (below): the actor whose task it repeats
+      // "tier", "family": "…"     — only on a vibe actor (see Vibe jobs below)
     }
   ],
   "context": { "usedPct": 42 }  // optional: the main chat's context use
@@ -48,9 +49,9 @@ guesses activity from screen text.
 
 Ended actors stay in `actors` for 60 s, then the publisher drops them.
 
-`kind` names who runs the actor. `codex`, `agy` and `pi` are delegate jobs of the runner
-(`pi` only where the pi CLI is installed). The list can grow: a mod draws a kind it does not
-know as a generic delegate, never as an error.
+`kind` names who runs the actor. `codex`, `agy`, `vibe` and `pi` are delegate jobs of the
+runner (`vibe` = the Mistral Vibe CLI, `pi` only where the pi CLI is installed). The list can
+grow: a mod draws a kind it does not know as a generic delegate, never as an error.
 
 ## States
 
@@ -108,6 +109,32 @@ not "elsewhere". When `cwd` differs from `project`, show it as a secondary detai
 `cwd: …/scratchpad/demo/src` (the module's own pane does this: `./rel` under the project, else the
 last three directories). The activity document's job actors carry `cwd` the same way — set only when
 it is not the chat's project.
+
+## Vibe jobs (Mistral Vibe)
+
+A `vibe` job runs one model of the Mistral Vibe CLI. The runner calls such a model a **tier**:
+one tier per usable model, named by a short label (`tier`) and grouped by `family` (the
+label's first dash-separated word; a family can be a third-party model Mistral hosts).
+
+| Where | Field | Type | Meaning |
+|---|---|---|---|
+| activity document, the vibe actor | `model` | string | the real model id. Unlike other kinds, no `@<effort>` is appended |
+| activity document, the vibe actor | `tier` | string | the tier label, e.g. for a caption |
+| activity document, the vibe actor | `family` | string | the tier's family |
+| job file `<cache>/multiclaude/jobs/<id>.json` | `delegate: "vibe"` | string | |
+| job file | `model` | string | the real model id the runner resolved |
+| job file | `tier`, `family` | string | as above |
+| job file | `publisher` | string, may be absent | who publishes the model; absent when the catalog names none |
+| job file | `effort` | string \| null | the reasoning level the run used, `null` when the model has none |
+
+The runner writes no other vibe-only job-file field. The activity actor has **no `publisher`**
+(read it from the job file if needed). A vibe job gets an actor only once the runner has
+resolved its tier and family: a queued request that still holds an alias or the default
+placeholder has none yet, so it appears a moment later.
+
+A mod should label the mascot `<family> · <tier>` and may colour it by `family` (the module's
+own panes give each family a fixed colour). A family or kind it does not know draws as a generic
+delegate, never as an error.
 
 ## Shadows (a pi run beside another agent)
 
@@ -182,6 +209,53 @@ Drawing rules:
   Nothing for the mod to draw.
 - **Match on the field, not on the value.** Any `background` value means background work. More
   kinds may follow; show the value as the caption.
+
+## Wallets
+
+The wallet figures behind multiclaude's own panes are one JSON object on stdout of
+`node <plugin root>/scripts/usage-snapshot.mjs --json`, which reads the cache only and never
+the network (a stale cache is refreshed in the background). `--json --force` (what a Refresh
+button must call) refreshes in the foreground first, single-flight (it waits up to 120 s for a
+refresh already running), then prints the new figures. Inside herdr a detached background
+refresh dies with the command's process tree, so a mod there must use `--json --force`.
+Fields are only added: ignore a key you do not know.
+
+Top-level keys (a wallet key is absent or `null` when that wallet is unknown or not in use):
+
+| Key | Type | Meaning |
+|---|---|---|
+| `at` | number | ms epoch the figures were refreshed (absent on a cold cache) |
+| `ageSec` | number \| null | seconds since `at`; `null` on a cold cache, where only `ageSec` and `ttlSec` are present |
+| `ttlSec` | number | seconds before the cache counts as stale (300 unless `MULTICLAUDE_USAGE_TTL` says otherwise) |
+| `codex` | object \| null | `windows`: array of `{ label: string, pct: number (used %), reset: number \| null (ms epoch) }`; `exhausted`: boolean; `until`: number \| null (ms epoch the refusal ends) |
+| `claude` | object | `pool`: number of accounts pooled; `fiveHour`, `sevenDay`: used % (may be missing); `fiveHourReset`, `sevenDayReset`: ms epoch \| null; with two or more accounts also `active`: string (slot), `auto`: boolean (auto-switch on) |
+| `agy` | object \| null | one entry per pool (`gemini`, `claude`, maybe `argon`): `{ fiveHour, weekly: number \| null (used %), fiveHourReset, weeklyReset: number \| null (ms epoch), exhausted: boolean }`; `null` when AGY's `/usage` is not available |
+| `vibe` | object \| null | the Mistral Vibe wallet, below |
+| `pi` | object | `installed`: boolean; `unlimited`: true; `today`, `d7`: spend (below). pi has no quota, so no `pct` |
+
+A **spend** is `{ usd: number, runs: number, tokens: number, approx: boolean }`: what the runner's
+runs of that delegate cost since local midnight (`today`) and over the last 7 days including
+today (`d7`); `usd` is what the provider reported, else the tokens at API list price, and
+`approx` is true when at least one run was priced that way.
+
+**The `vibe` wallet is ONE wallet for every Vibe tier and family: a mod draws one "Mistral Vibe"
+wallet, never one per family or per model.** Keys of `vibe`:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `name` | string | always `"Mistral Vibe"`: the title to draw |
+| `installed` | boolean | the `vibe` CLI is on PATH |
+| `pct` | number \| null | percent of the monthly budget used; `null` = the budget is unknown (not signed in, offline, disabled, an unexpected answer) |
+| `reset` | number \| null | ms epoch the monthly budget resets; `null` when the account names no date; absent when `pct` is `null` |
+| `payg` | boolean | pay-as-you-go is on; absent when `pct` is `null` |
+| `exhausted` | boolean | `pct` ≥ 100 with `payg` off, so the runner refuses runs; absent when `pct` is `null` |
+| `plan` | string \| null | the subscription's plan name, `null` when it has none; absent when `pct` is `null` |
+| `today`, `d7` | spend | the runner's Vibe runs, all tiers together (the activity figures). Always present |
+
+With an unknown budget the object is `{ name, installed, pct: null, today, d7 }`: draw a
+"budget unknown" wallet with the run counts and tokens of `today` and `d7`, no bar. The whole
+`vibe` key is `null` when the CLI is not installed, no Vibe run happened in 7 days and no
+budget is known: draw nothing.
 
 ## The mod's job (herdr-app side)
 

@@ -4,7 +4,7 @@
 // the network: serves whatever is cached IMMEDIATELY and kicks off a detached
 // background refresh when stale. The slow reads are ccusage (Claude block, needs
 // network) and `agy -p /usage` (a few seconds); Codex is an instant local file.
-// Pure Node, cross-platform, no python3.
+// Vibe's interpreter reads its monthly budget in the refresh worker only.
 //
 //   plain text by default;  --hook <EVENT>  wraps the line as additionalContext
 //   JSON for that hook event;  --statusline  prints the wallet rows for a status
@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
 import { stamp, fmtDur, inHerdr } from './lib/mc.mjs';
-import { codexUsage, codexState, claudeUsage, claudeLimits, agyUsage, agyPoolState, piUsage, usdShort } from './lib/wallets.mjs';
+import { codexUsage, codexState, claudeUsage, claudeLimits, agyUsage, agyPoolState, vibeUsage, vibeSummary, piUsage, usdShort } from './lib/wallets.mjs';
 import { refreshPrices } from './lib/prices.mjs';
 import { refreshUsage as accountsRefresh, snapshot as accountsSnapshot } from './lib/accounts.mjs';
 
@@ -173,11 +173,13 @@ function piCompact() {
 async function generate(mode) {
   const c = codexCompact();
   const pi = piCompact();
+  const v = facts.vibe = await vibeUsage(mode === 'full' ? {} : { cached: null });
+  const vibe = v ? ` | VIBE ${vibeSummary(v)}` : '';
   const a = mode === 'full' ? agyCompact() : 'AGY refreshing';
   const cl = mode === 'full' ? await claudeCompact() : 'CLAUDE refreshing';
   // Every % on the line is USED (agy's own /usage prints REMAINING — opposite).
-  return `[multiclaude wallets @ ${stamp()} · all % = USED] ${c} | ${cl} | ${a}${pi}. `
-    + 'Bias dispatch to the wallet with headroom; do not start work a 5h or weekly '
+  return `[multiclaude wallets @ ${stamp()} · all % = USED] ${c} | ${cl} | ${a}${vibe}${pi}. `
+    + 'Bias dispatch to the wallet with headroom; do not start work a 5h, weekly or monthly '
     + 'window cannot finish before its reset (orchestrate §5).';
 }
 
@@ -253,6 +255,7 @@ if (isJson) {
   let f = null;
   try { f = JSON.parse(readFileSync(factsFile, 'utf8')); } catch { /* cold */ }
   const fAge = f ? Math.round((Date.now() - f.at) / 1000) : null;
+  if (f?.vibe) f.vibe.name = 'Mistral Vibe';   // also for caches written before the wallet had a name
   console.log(JSON.stringify({ ...(f || {}), ageSec: fAge, ttlSec: TTL }));
   if (!isForce && (!f || age > TTL || fAge > TTL)) startRefresh();
   process.exit(0);
@@ -278,7 +281,7 @@ if (isStatusline) {
   // every window / pool name in its own colour, the bar and the % in the usage tone (green → yellow → red).
   const c = (n, t) => `\x1b[38;5;${n}m${t}\x1b[39m`;
   const label = (t) => c(30, t), dim = (t) => c(59, t), sep = dim(' | '), gap = '  ';
-  const NAME = { claude: 74, codex: 114, gem: 69, cl: 173, arg: 141, pi: 210 };   // pi: 210 = the 256-colour cell nearest its logo coral #f09082
+  const NAME = { claude: 74, codex: 114, gem: 69, cl: 173, arg: 141, vibe: 214, pi: 210 };   // pi: 210 = the 256-colour cell nearest its logo coral #f09082
   const tone = (v) => (v >= 85 ? 167 : v >= 60 ? 178 : 71);
   const visible = (s) => s.replace(/\x1b\[[0-9;]*m/g, '').length;
   // Timers, no word: a 5h window counts down (29m); a weekly one names the weekday and hour it resets (Fri 14:00).
@@ -309,6 +312,14 @@ if (isStatusline) {
     const pools = Object.entries(f.agy);
     segs.agy = { bars: pools.length, build: (bw) => `${label('Antigravity')} ${pools.map(([k, p]) => { const n = short[k] || k; const wk = (p.weekly ?? 0) >= (p.fiveHour ?? 0); return metric(bw, NAME[n] || 59, n, Math.max(p.fiveHour ?? 0, p.weekly ?? 0), { out: !!p.exhausted, after: when(wk ? 'wk' : '5h', wk ? p.weeklyReset : p.fiveHourReset) }); }).join(gap)}` };
   }
+  const v = f?.vibe;
+  if (v?.pct != null) {
+    const date = v.reset ? dim(' ' + new Date(v.reset).toISOString().slice(5, 10)) : '';
+    segs.vibe = { bars: 1, build: (bw) => metric(bw, NAME.vibe, 'Vibe mo', v.pct, { out: v.exhausted, after: date }) };
+  } else if (v?.today && v.d7) {
+    const count = (b) => `${b.runs}/${b.tokens} tok`;
+    segs.vibe = { bars: 0, build: () => `${c(NAME.vibe, 'Vibe ?')} ${count(v.today)} today · ${count(v.d7)} 7d` };
+  }
   // pi has no window, so no bar: ∞ and the spend, longest form that fits (see below).
   const piForms = [];
   if (f?.pi && (f.pi.installed || f.pi.d7?.runs)) {
@@ -336,6 +347,14 @@ if (isStatusline) {
     if (top.length === 2 && fits(join(...top), 3)) specs.push(join(...top));
     else specs.push(...top);
     if (segs.agy) specs.push(segs.agy);
+    // Put Vibe where the most room remains. At most three widgets.
+    if (segs.vibe) {
+      const room = specs.map((s, i) => ({ i, width: visible(s.build(3)) })).sort((a, b) => a.width - b.width);
+      const slot = room.find(({ i }) => fits(join(specs[i], segs.vibe), 3));
+      if (slot) specs[slot.i] = join(specs[slot.i], segs.vibe);
+      else if (specs.length < 3 && fits(segs.vibe, 0)) specs.push(segs.vibe);
+      else if (room.length && fits(join(specs[room[0].i], segs.vibe), 0)) specs[room[0].i] = join(specs[room[0].i], segs.vibe);
+    }
     // pi rides at the end of the last row (ccstatusline has a widget per row, three of them): the
     // longest form that leaves the row 8-cell bars, else the longest that leaves it 3-cell ones,
     // or nothing on a terminal too narrow for any.

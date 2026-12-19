@@ -228,7 +228,7 @@ test('the Wallets pane draws the Claude pool, each account and the AGY pools', a
   ENGINE(on, [], {}, true)
   on('process.run', (_, e) => {
     const out = e.argv.some(a => /usage-snapshot/.test(a))
-      ? JSON.stringify({ ageSec: 12, claude: { pool: 2, fiveHour: 20, sevenDay: 40, active: '2', auto: true }, codex: { windows: [{ label: 'wk', pct: 63 }] }, agy: { gemini: { fiveHour: 5, weekly: 18, exhausted: false } }, pi: { installed: true, unlimited: true, today: { usd: 0.2, runs: 1, tokens: 38054, approx: false }, d7: { usd: 1.354, runs: 6, tokens: 250000, approx: true } } })
+      ? JSON.stringify({ ageSec: 12, claude: { pool: 2, fiveHour: 20, sevenDay: 40, active: '2', auto: true }, codex: { windows: [{ label: 'wk', pct: 63 }] }, agy: { gemini: { fiveHour: 5, weekly: 18, exhausted: false } }, vibe: { name: 'Mistral Vibe', pct: 36, reset: Date.parse('2099-01-03T00:00:00Z'), payg: true }, pi: { installed: true, unlimited: true, today: { usd: 0.2, runs: 1, tokens: 38054, approx: false }, d7: { usd: 1.354, runs: 6, tokens: 250000, approx: true } } })
       : e.argv.some(a => /accounts\.mjs/.test(a))
         ? JSON.stringify({ accounts: [{ slot: '1', email: 'a@x', active: false, disabled: false, usage: { fiveHour: { pct: 0 }, sevenDay: { pct: 73 } } }, { slot: '2', email: 'b@x', active: true, disabled: false, usage: { fiveHour: { pct: 39 }, sevenDay: { pct: 6 } } }] })
         : ''
@@ -242,6 +242,9 @@ test('the Wallets pane draws the Claude pool, each account and the AGY pools', a
     expect(await ui.find({ type: 'Text', text: /▶2 b/ })).toBeDefined()
     expect(await ui.find({ type: 'Button', key: 'switch-1' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /gemini/ })).toBeDefined()
+    expect((await ui.findAll({ type: 'Text', text: /^Mistral Vibe$/ })).length).toBe(1)
+    expect(await ui.find({ type: 'Text', text: /monthly · PAYG on/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /reset 2099-01-03/ })).toBeDefined()
     // pi has no quota: ∞, and the spend — $ reported by the provider, ≈$ when a run was priced at list price
     expect(await ui.find({ type: 'Text', text: /trial · no quota/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /\$0\.20 today · ≈\$1\.35 7d/ })).toBeDefined()
@@ -330,6 +333,18 @@ test('chat commands get colour in the terminal, with the text itself unchanged',
   expect(r.text).toMatch(/\x1b\[38;2;224;108;117m91%/)   // ≥ 85 % used → red
   surfaces = ['terminal', 'desktop']                       // an app attached: plain text
   expect((await $.command.run({ command: 'multiclaude:quota', args: '' })).text).toBe('\n' + plain)
+})
+
+test('Vibe scorecard tier text uses the pane family colour consistently across siblings', async ($, on) => {
+  ENGINE(on, [], {}, true)
+  const plain = '  vibe oak-fast (grove-oak-2-fast)\n  vibe oak-small (grove-oak-2-small)\n  vibe pine (pine-5)'
+  on('process.run', () => ({ value: { exitCode: 0, stdout: plain, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('session.surfaces', () => ({ value: ['terminal'] }))
+  const { text } = await $.command.run({ command: 'multiclaude:scorecard' })
+  const colors = [...text.matchAll(/\x1b\[38;2;([\d;]+)m(?:oak-fast|oak-small|pine)\b/g)].map(m => m[1])
+  expect(colors.length).toBe(3)
+  expect(colors[0]).toBe(colors[1])
+  expect(colors[0]).not.toBe(colors[2])
 })
 
 test('dispatch_status by id finds another chat\'s job from its file; no id lists only this chat\'s', async ($, on) => {
@@ -528,6 +543,7 @@ test('steering decision respects the parent family, read-only types, explicit mo
     ['opus', null, 'multiclaude:mc-codex', null],
     ['opus', null, 'multiclaude:mc-agy', null],
     ['opus', null, 'multiclaude:mc-pi', null],
+    ['opus', null, 'multiclaude:mc-vibe', null],
     ['fable', null, 'mc-codex', null],
   ] as const) {
     await $.agent.spawn({ tool_use_id: 't', provider: 'core', parentModel, model, description: `agent-${passed.length}`, prompt: 'test', subagentType } as never)
@@ -756,6 +772,32 @@ test('herdr-mascots: inside herdr with the companion on, each actor\'s activity 
   expect(docs.length).toBe(n)
 })
 
+test('a Vibe runner job shows its tier, details and family and publishes its id without effort to herdr', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000 })
+  ENGINE(on, [], {}, true, [], true)
+  const docs: { actors: { kind: string; model: string; tier?: string; family?: string }[] }[] = []
+  const meta = { id: 'jtree', delegate: 'vibe', model: 'grove-oak-2-fast', tier: 'oak-fast', family: 'oak', publisher: 'grove',
+    effort: 'high', label: 'rename', status: 'running', startedAt: Date.now(), updatedAt: Date.now() }
+  on('process.run', (_, e) => {
+    const stdout = e.argv.includes('--jobs-dir') ? '/jobs' : e.argv.includes('--herdr') ? 'herdr' : e.argv.includes('--enabled') ? 'on' : ''
+    if (e.argv.some(a => a.endsWith('herdr-activity.mjs')) && e.argv.at(-1) === 'set') docs.push(JSON.parse(String(e.init?.stdin)))
+    return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  on('fs.list', () => ({ value: [{ name: 'jtree.json', kind: 'file', size: 1, mtimeMs: Date.now() }] }))
+  on('fs.read', (_, e) => ({ value: e.path.endsWith('.json') ? JSON.stringify(meta) : '' }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__multiclaude__dispatch_status' } as never)
+  await clock.advance(3_000)
+  const actor = docs.at(-1)!.actors.find(a => a.kind === 'vibe')!
+  expect([actor.model, actor.tier, actor.family]).toEqual([meta.model, meta.tier, meta.family])
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /^oak-fast$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /■ oak / })).toBeDefined()
+  await ui.press({ key: 'open-jtree' })
+  expect(await ui.find({ type: 'Text', text: /id grove-oak-2-fast · tier oak-fast · family oak · publisher grove/ })).toBeDefined()
+  await ui.unmount()
+})
+
 test('herdr-mascots: off by default — nothing is written to herdr-core', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000 })
   let sets = 0
@@ -915,6 +957,7 @@ test('the Delegates pane has a scorecard view: t opens it from scorecard.mjs --j
     const score = /scorecard\.mjs$/.test(e.argv[1] ?? '') && e.argv.includes('--json')
     const rows = [
       { delegate: 'pi', model: 'local-coder-medium', trial: true, runs: 6, ok: 5, infra: 0, stuck: 1, failed: 0, pass: 4, rework: 1, fail: 1, cost: 1.35, costApprox: true, graded: 6, medDur: 95, medTokens: 38054, verdict: 'MARGINAL', why: 'pass 67%, stuck 17%' },
+      { delegate: 'vibe', model: 'pine-5', tier: 'pine', family: 'pine', watched: true, runs: 1, ok: 1, infra: 0, stuck: 0, failed: 0, pass: 1, rework: 0, fail: 0, graded: 1, verdict: 'UNDECIDED' },
       { delegate: 'agy', model: 'gemini-x-flash-high', trial: false, runs: 3, ok: 3, infra: 0, stuck: 0, failed: 0, pass: 0, rework: 0, fail: 0, cost: 0, graded: 0, medDur: 600, medTokens: 473945 },
     ]
     return { value: { exitCode: 0, stdout: score ? JSON.stringify({ since: e.argv[2], rows, bakeoffs: [{}], ungraded: [] }) : '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
@@ -926,6 +969,8 @@ test('the Delegates pane has a scorecard view: t opens it from scorecard.mjs --j
   expect(await ui.find({ type: 'Text', text: /^local-coder-medium$/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /6 runs · ok 83% · stuck 17% · fail 0%/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /judged 4\/1\/1 · pass 67% · 1m35s · 38\.1k tok · ≈\$1\.35/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^pine$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /UNDECIDED \(information only\)/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /MARGINAL — pass 67%, stuck 17%/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /judged – · 10m00s · 473\.9k tok$/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /1 bake-off — \/multiclaude:scorecard/ })).toBeDefined()
@@ -961,6 +1006,44 @@ const SHADOW_ENGINE = (on: Parameters<Parameters<typeof test>[1]>[1], o: { store
 }
 const flag = (argv: string[], name: string) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined)
 const until = async (ok: () => boolean) => { for (let i = 0; i < 200 && !ok(); i++) await new Promise(r => setTimeout(r, 5)) }
+
+test('Vibe has no shadow or checkpoints, asks for a grade on delivery only, and accepts it', async ($, on) => {
+  const { spawned, submitted, ran } = SHADOW_ENGINE(on, { stored: { settings: { shadow: true } } })
+  on('process.spawn', async function* (_, e) {
+    spawned.push([...e.argv])
+    const auth = spawned.length > 1
+    yield { stream: 'stderr' as const, text: '[+1s] ⚙ file_system.bash bash: ls\n[+2s] ⏸ checkpoint: ignored\n' }
+    yield { stream: 'stderr' as const, text: `[dispatch vibe model=pine-5 effort=high status=${auth ? 'AUTH' : 'SUCCESS'} tokens=240 dur=2.0s steps=3 denied=0 tier=pine family=pine publisher=forest]\n` }
+    return { value: { code: auth ? 1 : 0, signal: null } }
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await until(() => ran.some(x => /shadow\.mjs ready$/.test(x.argv.join(' '))))
+  const send = () => $.tool.call({ tool: 'mcp__multiclaude__dispatch', delegate: 'vibe', model: 'tree', effort: 'max', edit: true, worktree: true, maxTokens: 7000, prompt: 'fix typos', label: 'docs' } as never)
+  const r = await send()
+  expect(String((r as { result?: string }).result)).not.toMatch(/TRIAL|Shadow:/)
+  await until(() => submitted.length > 0)
+  expect(spawned.length).toBe(1)
+  const args = spawned[0]!
+  expect(args[2]).toBe('vibe')
+  expect(args).toContain('--edit')
+  expect(args).toContain('--worktree')
+  expect(flag(args, '--max-tokens')).toBe('7000')
+  expect(args).not.toContain('--reference')
+  expect(submitted.length).toBe(1)
+  expect(submitted[0]).toMatch(/§3 gates.*dispatch_grade/)
+  expect(submitted[0]).toMatch(/vibe pine \(pine-5\)/)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /^pine$/ })).toBeDefined()
+  await ui.unmount()
+  expect(submitted[0]).not.toMatch(/TRIAL/)
+  const id = flag(args, '--job')
+  await $.tool.call({ tool: 'mcp__multiclaude__dispatch_grade', id, grade: 'pass', gates: 'read diff' } as never)
+  expect(ran.some(x => x.argv[2] === 'grade' && x.argv[3] === id)).toBe(true)
+  await send()
+  await until(() => submitted.length === 2)
+  expect(submitted[1]).toMatch(/vibe --setup/)
+  expect(submitted[1]).not.toMatch(/dispatch_grade/)
+})
 
 for (const parallel of [undefined, 3]) {
   test(`shadow slots ${parallel ?? 'default 1'} and waiting capacity scale independently of real jobs`, async ($, on) => {
@@ -1184,6 +1267,8 @@ test('a Claude subagent gets a shadow and, when it answers, the reference record
   const base = { tool_use_id: 't1', provider: 'core', parentModel: 'claude-opus-5-5' }
   await $.agent.spawn({ ...base, description: 'map the auth flow', prompt: 'Find where sessions are refreshed.', subagentType: 'Explore' } as never)
   await $.agent.spawn({ ...base, description: 'read the docs page', prompt: 'https://example.com/docs', subagentType: 'web-fetch' } as never)
+  await $.agent.spawn({ ...base, description: 'vibe:elm:docs', prompt: 'call dispatch', subagentType: 'general-purpose' } as never)
+  await $.agent.spawn({ ...base, description: 'send to vibe', prompt: 'summarize the docs', subagentType: 'multiclaude:mc-vibe' } as never)
   await $.agent.spawn({ ...base, description: 'codex:gpt-x:api', prompt: 'call dispatch', subagentType: 'general-purpose' } as never)
   await until(() => spawned.length > 0)
   await new Promise(r => setTimeout(r, 30))

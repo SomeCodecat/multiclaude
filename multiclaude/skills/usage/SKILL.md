@@ -1,6 +1,6 @@
 ---
 name: usage
-description: Use when the user asks how many tokens were used or what they would have cost — tokens in / cached / out and ≈ API list-price spend per wallet (Claude, Codex, AGY), per Claude account and per model, for today, 7d, 30d or all recorded history.
+description: Use when the user asks how many tokens were used or what they would have cost — tokens in / cached / out and ≈ API list-price spend per wallet (Claude, Codex, AGY, Vibe, pi), per Claude account and per model, for today, 7d, 30d or all recorded history.
 ---
 
 # Usage
@@ -16,6 +16,11 @@ and prices them at API list prices:
 - **Codex** — `~/.codex/sessions` token counts (cumulative totals, counted as deltas).
 - **AGY** — the runner's job files (runs made through `dispatch.mjs` only; agy's
   own conversation store is not readable).
+- **Vibe** — runner job files for every tier and family, grouped into one
+  wallet; the by-model rows show the tier label.
+  Cached tokens are part of input. A zero subscription cost uses list price
+  when available.
+- **pi** — runner job files, including the cost reported by pi.
 
 The first scan reads the whole history (a few seconds per GB); later scans read
 only what was appended. State: `~/.cache/multiclaude/tracker.json`. Prices: the

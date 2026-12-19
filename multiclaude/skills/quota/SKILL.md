@@ -1,6 +1,6 @@
 ---
 name: quota
-description: Show usage/quota across the orchestration wallets — Codex 5h+weekly rate limits, the orchestrator's own official Claude 5-hour + weekly utilization %, AGY's Gemini + Claude pool status, and pi (no quota — its spend today and over 7 days). Use to check headroom before delegating, or when the user asks about usage/quota/limits/cost.
+description: Show usage/quota across the orchestration wallets — Codex 5h+weekly rate limits, the orchestrator's own official Claude 5-hour + weekly utilization %, AGY's Gemini + Claude pool status, Vibe's monthly budget, and pi (no quota — its spend today and over 7 days). Use to check headroom before delegating, or when the user asks about usage/quota/limits/cost.
 ---
 
 # Quota
@@ -20,6 +20,12 @@ node "${CLAUDE_PLUGIN_ROOT}/skills/quota/quota.mjs"
 
 (Pure Node — runs the same on Linux, macOS, and Windows; no bash/python3.)
 
+The Mistral Vibe wallet is one monthly allowance shared by every tier and
+family; the section lists the tiers by family beneath the bar. Its own interpreter
+reads the budget and pay-as-you-go flag. If the budget is unknown or
+`MULTICLAUDE_VIBE_BUDGET=off`, use the runs and tokens today and over 7 days
+as activity only. At 100% with pay-as-you-go off, switch wallets until reset.
+
 With pi installed (or run this week) a PI section follows: pi has no quota, so
 its bar reads ∞ and the section shows runs, tokens and spend today and over 7
 days (`$` = what the provider reported; `≈` = includes runs priced at list
@@ -32,6 +38,6 @@ comments of `scripts/lib/wallets.mjs`.
 
 **Dependencies:** `node` (the script itself), plus `bunx`/`npx` for the Claude
 section's `ccusage` call. The Codex section and AGY's reactive pool status read
-local files (work offline); only the Claude section needs the network. Run
+local files (work offline); Claude and the optional Vibe budget use the network. Run
 `/multiclaude:setup` once after installing the plugin to ensure these — plus
 the `codex` and `agy` CLIs — are present.

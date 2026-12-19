@@ -10,6 +10,10 @@ description: Use when delegated runs keep failing (denied, quota, patch failed, 
 model, effort, edit flag, denied actions, error text, the head of the task
 prompt and the tail of the answer.
 
+For Vibe, `denied=N` counts refused calls even on a successful run. Check the
+answer for missing evidence. `BUDGET` means a token cap, `QUOTA` can mean
+the shared monthly wallet is exhausted, and `AUTH` calls for `vibe --setup`.
+
 Typed as `/multiclaude:failures`, the plugin's hooks module runs the script and
 prints its output directly, with no model turn; `/multiclaude:failures review`
 queues one AGY job that reads the log against orchestrate §2 and proposes prompt

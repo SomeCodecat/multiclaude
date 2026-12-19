@@ -1,9 +1,10 @@
 # multiclaude
 
 A Claude Code plugin that makes Claude the **orchestrator** and sends the heavy
-lifting to two external delegates on their own quota: **Codex** (OpenAI) for
-edits and implementation, **Antigravity** (`agy`: Gemini + Claude tiers) for
-review, research and analysis. Claude's own quota is spent last.
+lifting to delegates on their own quota. **Codex** (OpenAI) handles edits and
+implementation, **Antigravity** (`agy`, Gemini + Claude tiers) handles review,
+research and analysis, and **Mistral Vibe** (`vibe`) takes small, clearly
+specified jobs. Claude's own quota is spent last.
 
 What you get:
 
@@ -57,6 +58,7 @@ is manual (skip what you already have):
 ```bash
 curl -fsSL https://chatgpt.com/codex/install.sh | sh && codex login
 curl -fsSL https://antigravity.google/cli/install.sh | bash && agy   # first run authenticates
+uv tool install mistral-vibe && vibe --setup                       # optional
 ```
 
 Run `/multiclaude:setup` once more; everything should be green. From then on,
@@ -72,11 +74,11 @@ All of these print their output directly, with no model turn.
 | `/multiclaude:orchestrate [task]` | With a task, starts orchestrating immediately. Without a task, shows a short status card and turns on delegation for this chat without spending a model turn. Your next message can continue work already under way. Claude asks only before a Workflow fan-out. |
 | `/delegates [settings]` | The Delegates pane: every dispatched job, live. |
 | `/wallets` | The Wallets pane: every wallet's usage, refreshed while open. |
-| `/multiclaude:quota` | One section per wallet: Codex, Claude, Antigravity. |
+| `/multiclaude:quota` | One section per wallet: Codex, Claude, Antigravity, Vibe, pi. |
 | `/multiclaude:usage [today\|7d\|30d\|all]` | Tokens and ≈ API spend per wallet, account and model. |
 | `/multiclaude:failures [N] [--since 7d]` | What went wrong in failed runs and what to change. |
-| `/multiclaude:scorecard [24h\|7d\|30d\|all]` | Graded runs per delegate and model, bake-offs, and the verdict on the trial delegate. |
-| `/multiclaude:shadow [7d\|30d\|all] \| on \| off \| parallel [N] \| slots [N] \| pair <id> \| rate <id> <grade> \| rules \| review [N]` | Shadow runs: pi repeats every agent's task for the record. Figures and ratings per pi model and rules version, one pair, your own rating of a run, the working rules, a review that gives verdicts and proposes rule changes. |
+| `/multiclaude:scorecard [24h\|7d\|30d\|all]` | Graded runs per delegate and model, bake-offs, the pi trial verdict and an informational Vibe verdict. |
+| `/multiclaude:shadow [7d\|30d\|all] \| on \| off \| parallel [N] \| slots [N] \| pair <id> \| rate <id> <grade> \| rules \| review [N]` | Shadow runs: pi repeats Codex, AGY and subagent tasks for the record. Figures and ratings per pi model and rules version, one pair, your own rating of a run, the working rules, a review that gives verdicts and proposes rule changes. |
 | `/multiclaude:probe` | Availability and today's band → model id table. |
 | `/multiclaude:accounts …` | Several Claude logins pooled as one wallet. |
 | `/multiclaude:setup [apply … \| companions]` | Environment check and converge; `companions` opens a menu to install or remove the optional companions. |
@@ -91,6 +93,7 @@ All of these print their output directly, with no model turn.
 | **`multiclaude`** plugin | everything above | marketplace add (quick start) |
 | **`codex` CLI** (≥ 0.166) | the OpenAI delegate | manual (the `codex` plugin is optional) |
 | **`agy` CLI** (≥ 1.4) | the Antigravity delegate | manual (the `agy` plugin is optional; multiclaude talks to the CLI directly) |
+| **`vibe` CLI** | optional Mistral Vibe delegate, one monthly wallet for every tier and family | manual, `uv tool install mistral-vibe` then `vibe --setup` |
 | **`pi` CLI** | optional trial delegate: a self-hosted or gateway model you want to test on coding tasks | manual; multiclaude uses the provider and models pi is already configured with |
 | **`superpowers`** plugin | optional companion: workflow skills (brainstorming, plans, TDD) | `/multiclaude:setup companions` (or `apply --companions`) |
 | **`claude-mem`** plugin | optional companion: cross-session memory | `/multiclaude:setup companions` (or `apply --companions`) |
@@ -170,6 +173,8 @@ How to read it:
 - **Line 2** is Claude (5h window, weekly window, and the account pool when
   you have one) and Codex. **Line 3** is the Antigravity pools: gemini,
   claude, argon. On a narrow terminal each provider gets its own row.
+- **Vibe mo** shows monthly usage where there is room. When the budget is
+  unknown, the wallet readouts show recent runs and tokens.
 - With pi installed, `pi ∞ $0.20 today · $1.35 7d` closes the last row when
   there is room (a shorter form, or nothing, when there is not): pi has no
   quota, so there is no bar, only what it spent.
@@ -198,11 +203,12 @@ and only gains ours; `setup` checks that they are there.
 ## How delegation runs
 
 The orchestrate skill names **bands**, not model ids: `codex: mech / std /
-hard / max` and `agy: opus / sonnet / gem-top / gem-alt / gem-hi / gem-med / gem-lo`.
+hard / max`, `agy: opus / sonnet / gem-top / gem-alt / gem-hi / gem-med / gem-lo`,
+`vibe: one tier per model (labels from the probe)` and `pi: lo / med / hi`.
 `/multiclaude:probe` resolves them to today's ids from the live catalogs, so
 nothing in the plugin names a model version.
 
-Claude then calls the **`dispatch` tool** with `{ delegate: "agy" | "codex",
+Claude then calls the **`dispatch` tool** with `{ delegate: "agy" | "codex" | "vibe" | "pi",
 model, effort, edit, label, prompt }`. The tool returns a job id at once, the
 plugin runs the CLI shell-free in the background, and wakes the chat with the
 answer and one **proof line**:
@@ -240,6 +246,9 @@ What the runner guarantees on every job:
   two seconds into the run. The probe, the headroom line, the status line and
   the Wallets pane show Codex as exhausted until then, so the orchestrator
   routes its work to Antigravity.
+- **Quota preflight (Vibe).** At 100% of the monthly budget with pay-as-you-go
+  off, the runner returns `QUOTA preflight pool=vibe until=…`. Unknown budgets
+  and `--no-preflight` allow the run to start.
 - **Prompt header.** The exact model id for commit trailers (also
   `$MC_MODEL_ID` in the delegate's environment), a rule against editing
   `.env` or local config to make things pass, read-discipline rules for agy,
@@ -254,19 +263,55 @@ What the runner guarantees on every job:
 
 Failures are classed so Claude can react: `QUOTA` re-routes to another
 wallet, `CAPACITY` (provider overloaded) retries or picks another model,
-`DENIED` means agy needed `edit: true`, `AUTH` means the CLI is signed out (run `agy`
-in a terminal; the run stops at once instead of waiting out its timeout), `TOO_COMPLEX` / `PATCH_FAILED` carry
+`DENIED` means agy needed `edit: true`, `AUTH` means the CLI is signed out (run `agy` or
+`vibe --setup` in a terminal; the run stops at once instead of waiting out its timeout), `TOO_COMPLEX` / `PATCH_FAILED` carry
 the CLI's own error text.
+
+### Mistral Vibe
+
+The probe lists one **tier** per usable Vibe model: a label derived from the
+model id (version tokens and a hosting-publisher prefix dropped), its family,
+publisher, reasoning levels, default effort and a role. `default` is the
+catalog's recommended flagship, which an omitted model resolves to;
+`everyday` is the CLI's own default model when that differs. `--model` takes a
+tier label, an id or a catalog alias.
+
+The default tier takes ordinary, clearly specified work when Codex or AGY is
+short on quota, bounded coding tasks, docs and second implementations. The
+everyday tier takes mechanical work (boilerplate, renames, scans, summaries).
+The smallest first-party tier takes classification, extraction and bulk
+summaries. Tiers of other families (third-party models Mistral hosts) are for
+second opinions, bake-offs and explicit requests: credit family and publisher
+along with Vibe, the model and the effort. Keep hard tasks, architecture and
+security-sensitive work elsewhere.
+
+Every tier and family spends **one** monthly Mistral Vibe budget, so switching
+tiers buys no headroom, and a larger tier costs roughly ten times a small one:
+no bulk work on the default tier.
+
+Read-only runs allow reading and safe shell commands. A refused call increments
+`denied=N` and the run can still succeed. **Edit runs are unsandboxed.** With
+`--auto-approve`, writes outside the working directory can succeed. Prefer
+`worktree: true` to separate changes. A worktree cannot enforce a filesystem
+boundary.
+
+Vibe is **graded for now, the grades decide later tweaks**. Check each result
+with the orchestrate §3 gates and call `dispatch_grade` once. Grades are per
+model: one tier's failures say nothing about another. Skip infrastructure
+failures. The verdict never controls routing. Vibe gets no pi checkpoints,
+loop guard, slots or shadows. The runner saves its scrubbed prompt and answer in
+`~/.local/share/multiclaude/shadow/records.jsonl` as a standalone `trial` record.
+`MULTICLAUDE_VIBE_RECORD=off` disables that copy. The scorecard still works.
 
 ### Trial delegate: pi
 
-When the `pi` CLI is installed, the probe lists it as a third delegate with
+When the `pi` CLI is installed, the probe lists it as a trial delegate with
 three bands (`lo` / `med` / `hi`: pi's default model at three reasoning
 efforts — three model ids when the effort is part of the id, else one id run
 with `pi --thinking low | medium | xhigh`). multiclaude reads pi's own model list at run time and holds no
 provider, endpoint or model name of its own.
 
-pi is on trial, so the rules are stricter than for Codex and Antigravity:
+pi is on trial, so the rules are stricter than for Codex, Antigravity and Vibe:
 
 - **Small coding tasks only**, never the default route. The orchestrate skill
   (§10) says which tasks qualify.
@@ -301,8 +346,8 @@ Readouts). Once it says NOT VIABLE, Claude stops sending work to pi and says so.
 ### Shadow runs: tuning the prompts pi gets
 
 A trial needs runs to judge, and hand-picked pi tasks come slowly. With shadows
-on, **every agent that starts gets a pi run of the same task beside it**: a
-`dispatch` to Codex or Antigravity, and every Claude subagent. The pi run is
+on, **pi repeats Codex, Antigravity and Claude subagent tasks**. Vibe runs
+and the mc-* forwarders are excluded from subagent shadowing. The pi run is
 the *shadow*. Its result is never used. Both ends are recorded as a pair, so
 you can see where the self-hosted model gets stuck on real work and change the
 **prompts** it gets: its working rules and the way tasks are written for it.
@@ -419,7 +464,7 @@ folder, same rules), whoever gave it:
 
 - Claude's grade of a pi job (`dispatch_grade`: pass / rework / fail, the
   cause, the task kind, the gates it ran, its note). pi runs of their own are recorded like shadows —
-  `MULTICLAUDE_PI_RECORD=off` keeps them out — so the rating stays attached to
+  `MULTICLAUDE_PI_RECORD=off` keeps them out (`MULTICLAUDE_VIBE_RECORD=off` for Vibe) — so the rating stays attached to
   the run after the job file is gone.
 - the verdict a review gives each pair it reads — `/multiclaude:shadow review`,
   or the **automatic review** (below);
@@ -609,7 +654,7 @@ Opens by itself when orchestration is asked for (`/multiclaude:orchestrate`,
 or Claude loading the skill) and when a job is dispatched. One row per job, coloured by model family: Codex green, Claude
 orange (mythos red, fable red-orange, opus / sonnet / haiku in lighter
 shades), Gemini blue (pro / flash /
-lite), Argon violet, pi coral. A row shows the label, model, a one-line prompt summary,
+lite), Argon violet, Vibe by model family (a fixed colour per family), pi coral. A row shows the label, model, a one-line prompt summary,
 then the current step while running or the result and the answer's first line
 when finished.
 
@@ -617,13 +662,13 @@ when finished.
   transcript tail, **x** cancel / **e** +5 min while it runs
 - **c** clears finished jobs
 - **t** opens the scorecard: per delegate and model the runs, ok / stuck /
-  fail, the grades, median time and tokens, cost, and the trial verdict;
+  fail, the grades, median time and tokens, cost, and the pi and Vibe verdicts;
   **p** changes the period (7d / 30d / all)
 - **s** (or `/delegates settings`) opens the settings: open when orchestration
   starts, open on every dispatch, close when idle (never / 30 s / 2 min /
   10 min), all jobs or only recent ones, live lines per running job, show
   Claude subagents, wallet rows in the status line (on / off; the status
-  line follows at its next redraw), shadow every agent with pi (off by
+  line follows at its next redraw), shadow Codex, AGY and subagents with pi (off by
   default; see Shadow runs), parallel shadows (key `9`: 1 → 2 → 4 → 8 → 1),
   and subagent steering (key `0` cycles `off` → `advise` → `enforce`)
 
@@ -649,7 +694,7 @@ opened yourself before any job ended.
 
 A live view refreshed every 30 s while open (**r** refreshes now): the Claude
 pool and each stored account (5h and weekly meters, reset times, a number key
-to switch), the Codex windows, each Antigravity pool, pi (an ∞ bar in its logo colours, with its spend
+to switch), the Codex windows, each Antigravity pool, Vibe monthly, pi (an ∞ bar in its logo colours, with its spend
 today and over 7 days, when installed), and a **Usage** section
 with tokens and ≈ API spend per wallet, account and model (top 10). **p**
 cycles the period (today / 7d / 30d / all), **i** switches between combined
@@ -689,6 +734,11 @@ each source degrades on its own.
   (Opus / Sonnet + GPT-OSS) and, on paid plans, the **argon** bucket, each
   with 5-hour and weekly bars, reset times and the resolved model tiers. If
   the CLI is offline it falls back to the reactive 429-log status.
+- **Vibe** shares one monthly budget across every tier and family. Vibe's interpreter
+  reads the usage, reset date and pay-as-you-go flag so Vibe owns token refresh.
+  When unavailable or disabled (`MULTICLAUDE_VIBE_BUDGET=off`), activity today
+  and over 7 days comes from `runs.jsonl`. An unknown budget gives no headroom
+  estimate.
 - **pi** (when installed, or run this week): no quota, so the bar reads ∞.
   Shown instead: runs, tokens and spend today and over the last 7 days, from
   the run log. `$` is what the provider reported per run; `≈` marks a sum
@@ -706,6 +756,8 @@ so history from before the plugin was installed counts too:
 - **Codex**: the token counts in `~/.codex/sessions`.
 - **Antigravity**: the runner's job files only (agy's own store is not
   readable), so runs made outside `dispatch.mjs` are missing.
+- **Vibe** uses runner job files, shown per tier label. Input includes cached tokens. A reported
+  zero on subscription uses list price when known.
 - **pi**: the runner's job files as well, with the cost pi reported for the
   run when the model has no list price.
 
@@ -732,7 +784,7 @@ runs, pass / rework / fail, the share of runs that got stuck (loop, timeout,
 stopped), mean tokens, time and cost, and the bake-offs with who won.
 Infrastructure failures (quota, capacity, a failed start) count for nobody.
 
-A trial model gets a verdict:
+The same verdict thresholds apply to pi and, for information only, Vibe.
 
 | Verdict | Rule |
 |---|---|

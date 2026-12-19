@@ -44,8 +44,27 @@ function fixture(t) {
     return result.hookSpecificOutput.additionalContext;
   }
   const call = (tool_name, tool_input = {}) => hook(JSON.stringify({ tool_name, tool_input }));
-  return { set, hook, call, wallet };
+  return { set, hook, call, wallet, run, dir, env };
 }
+
+test('Vibe mo shares the available status line space, within the three widgets, and no ∞ for an unknown budget', (t) => {
+  const { dir, run, env } = fixture(t);
+  env.MULTICLAUDE_WALLET_ROWS = 'on';
+  const facts = { at: Date.now(), claude: { fiveHour: 24, sevenDay: 42 }, codex: { windows: [{ label: 'wk', pct: 15 }] },
+    agy: { gemini: { fiveHour: 22, weekly: 46 } }, vibe: { pct: 30, reset: Date.parse('2099-01-03T00:00:00Z') } };
+  const display = (width) => {
+    writeFileSync(path.join(dir, 'usage.json'), JSON.stringify(facts));
+    return run(['--statusline'], JSON.stringify({ terminal_width: width })).replace(/\x1b\[[0-9;]*m/g, '').trim();
+  };
+  for (const width of [70, 120]) {
+    const rows = display(width).split('\n');
+    assert.ok(rows.length <= 3 && rows.every((r) => r.length <= width - 6), rows.join('\n'));
+    assert.match(rows.join('\n'), /Vibe mo [█░]+ 30% 01-03/);
+  }
+  facts.vibe = { pct: null, today: { runs: 1, tokens: 10 }, d7: { runs: 4, tokens: 40 } };
+  assert.match(display(120), /Vibe \?.*10 tok today.*40 tok 7d/);
+  assert.doesNotMatch(display(120), /∞/);
+});
 
 test('PreToolUse defaults to advise and follows --steer without changing the wallet snapshot', t => {
   const { set, call, wallet } = fixture(t);

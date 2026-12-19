@@ -1,13 +1,14 @@
 // multiclaude hooks module — native, NON-BLOCKING delegate dispatch for Claude Code.
 //
 // The tools and the pane:
-//   mcp__multiclaude__dispatch        enqueue a job on agy / codex / pi, return its id at once
+//   mcp__multiclaude__dispatch        enqueue a job on agy / codex / vibe / pi, return its id at once
 //   mcp__multiclaude__dispatch_status progress + recent transcript of one job (any chat's) or a list of this chat's jobs, the answer once done
 //   mcp__multiclaude__dispatch_cancel stop a running job (its own: kill; any other runner job: an <id>.cancel request)
 //   mcp__multiclaude__dispatch_extend add time to a running job
 //   mcp__multiclaude__dispatch_grade  record the orchestrator's verdict on a finished job (scripts/scorecard.mjs)
 //   /delegates                         the Delegates pane: live provider · model · elapsed · step
 //
+// Vibe is graded for now. It runs without pi checkpoints or shadows.
 // pi is a TRIAL delegate: the chat is also woken at every runner checkpoint of a
 // pi job (to stop a run going nowhere), and a pi result asks for the gates and a grade.
 //
@@ -36,7 +37,7 @@ const TAIL_LINES = 15
 // Change the tag when a job's fields change: it declines what an earlier
 // version stored, which outlives a reload.
 const jobs = atom({ plugin: 'multiclaude', key: 'jobs' } as const, [] as Job[], {
-  shape: 'jobs-4',
+  shape: 'jobs-5',
 })
 // Pane settings ($.store 'settings' across sessions; this atom is what the pane draws from).
 const SETTINGS_KEY = 'settings'
@@ -108,11 +109,21 @@ const openPane = async ($: EngineInterface, v?: View) => {
 // codex/GPT green · Gemini blue (Pro deep, Flash light, Lite pale) · Claude orange
 // (Mythos red, Fable red-orange, Opus deep, Sonnet mid, Haiku pale) · Argon violet ·
 // pi coral, its logo colour (whatever self-hosted model it runs).
+const VIBE = '#ffae28'
 const PI = '#f09082'   // the coral of pi's logo: pi's one colour
 const PI_LOGO = [PI, '#4d9abf', '#f1be58'] as const   // coral · steel blue · amber: the ∞ wallet bar and the legend swatch
 const MODEL_LEGEND: [string, string][] = [['codex', '#10a37f'], ['gemini', '#4285f4'], ['claude', '#d97757'], ['argon', '#c678dd'], ['pi', PI]]
-const modelColor = (delegate: Job['delegate'], model: string) => {
+// A family keeps its colour across model versions, catalog reordering and
+// sessions. The wallet keeps its own colour regardless of the active family.
+const VIBE_COLORS = [VIBE, '#6ea8fe', '#c678dd', '#6fcf97', '#e5a46b', '#a8c7fa', '#10a37f', '#4285f4', '#d97757']
+const vibeColor = (family: string) => {
+  let hash = 0
+  for (const c of family) hash = (hash * 31 + c.charCodeAt(0)) >>> 0
+  return VIBE_COLORS[hash % VIBE_COLORS.length] ?? VIBE
+}
+const modelColor = (delegate: Job['delegate'], model: string, family?: string) => {
   const m = model.toLowerCase()
+  if (delegate === 'vibe') return family ? vibeColor(family) : VIBE
   if (delegate === 'pi') return PI
   if (/argon/.test(m)) return '#c678dd'
   if (/mythos/.test(m)) return '#e03131'
@@ -133,7 +144,7 @@ const statusMark = (s: Job['status']) => (s === 'running' ? '●' : s === 'queue
 // Colour for the chat commands' output (terminal only; scripts print plain text).
 // Every % the scripts print is USED: green < 60 ≤ yellow < 85 ≤ red, as on the status line.
 const INK = { ok: '#5fb760', warn: '#d7af00', bad: '#e06c75', dim: '#7f848e', rule: '#4b5263', accent: '#56b6c2', money: '#e5c07b' }
-const WALLET_INK: Record<string, string> = { codex: '#10a37f', claude: '#d97757', agy: '#4285f4', gemini: '#6ea8fe', argon: '#c678dd', pi: PI }
+const WALLET_INK: Record<string, string> = { codex: '#10a37f', claude: '#d97757', agy: '#4285f4', gemini: '#6ea8fe', argon: '#c678dd', vibe: VIBE, pi: PI }
 const fg = (hex: string, t: string) => {
   const n = parseInt(hex.slice(1), 16)
   return `\x1b[38;2;${n >> 16};${(n >> 8) & 255};${n & 255}m${t}\x1b[39m`
@@ -154,8 +165,8 @@ function paintWords(s: string): string {
       const c = modelColor(/^(gpt|o\d)/.test(m) ? 'codex' : 'claude', m)
       return c.startsWith('#') ? fg(c, m) : m
     })
-    .replace(/^(\s*)(CODEX|CLAUDE|AGY)\b/, (_m: string, sp: string, w: string) => sp + fg(WALLET_INK[w.toLowerCase()], w))
-    .replace(/^(\s{2,4})(claude|codex|agy|gemini|argon)(?= )/, (_m: string, sp: string, w: string) => sp + fg(WALLET_INK[w], w))
+    .replace(/^(\s*)(CODEX|CLAUDE|AGY|VIBE)\b/, (_m: string, sp: string, w: string) => sp + fg(WALLET_INK[w.toLowerCase()], w))
+    .replace(/^(\s{2,4})(claude|codex|agy|gemini|argon|vibe)(?= )/, (_m: string, sp: string, w: string) => sp + fg(WALLET_INK[w], w))
     .replace(/▶|\[ACTIVE\]|\(active\)/g, (m: string) => bold(fg(INK.ok, m)))
     .replace(/\b(ON|present|enabled)\b/g, (m: string) => fg(INK.ok, m))
     .replace(/\b(OFF|missing|absent|disabled)\b/g, (m: string) => fg(INK.bad, m))
@@ -165,6 +176,8 @@ function paintWords(s: string): string {
 function paintLine(l: string): string {
   if (!l.trim()) return l
   let m: RegExpExecArray | null
+  // Scorecard and usage rows start with the delegate and the tier.
+  if ((m = /^(\s+)vibe ([\w.-]+)(.*)$/.exec(l))) return m[1] + fg(VIBE, 'vibe') + ' ' + fg(vibeColor(m[2].split('-')[0] || ''), m[2]) + paintWords(m[3])
   if (/^\s*[═─]{8,}\s*$/.test(l)) return fg(INK.rule, l)
   if ((m = /^(\s*)▌ (.*)$/.exec(l))) return `${m[1]}${fg(INK.accent, '▌')} ${bold(paintWords(m[2]))}`
   if ((m = /^(\s{2}multiclaude \w+)( .*)$/.exec(l))) return bold(fg(INK.accent, m[1])) + fg(INK.dim, m[2])
@@ -200,8 +213,8 @@ type Pending = {
   shadow?: boolean
 }
 /** The external delegates the runner knows. pi is the TRIAL one: checkpoints wake the chat and every run is graded. */
-type Delegate = 'agy' | 'codex' | 'pi'
-const delegateOf = (d: unknown): Delegate => (d === 'codex' ? 'codex' : d === 'pi' ? 'pi' : 'agy')
+type Delegate = 'agy' | 'codex' | 'pi' | 'vibe'
+const delegateOf = (d: unknown): Delegate => (d === 'codex' || d === 'pi' || d === 'vibe' ? d : 'agy')
 // Module-level: lives as long as the loaded module (a reload drops queued work;
 // `$.state` keeps the rows, so the pane still shows them as failed).
 const queue: Pending[] = []
@@ -267,7 +280,7 @@ export const shadowBand = (n: number): Band => (n % 5 === 4 ? 'hi' : 'med')
 // Subagents that get no shadow (nothing a coding model could repeat: the web, a hand-off to another CLI)
 // and the ones that only read.
 // The mc-* forwarders' runner asks for its own shadow, with the task text as the delegate gets it.
-const NO_SHADOW = /^(web-fetch|claude-code-guide|statusline-setup)$|(^|:)(agy|codex)-rescue$|(^|:)mc-(agy|codex|pi)$/
+const NO_SHADOW = /^(web-fetch|claude-code-guide|statusline-setup)$|(^|:)(agy|codex)-rescue$|(^|:)mc-(agy|codex|pi|vibe)$/
 const READ_ONLY_AGENT = /^(Explore|Plan|mythos-review)$/
 // `asOf` (ms): when the real agent got the task — the runner binds the task's scratchpad files as they were then.
 type ShadowOf = { of: string; prompt: string; label: string; edit: boolean; cwd?: string; base?: string | null; asOf?: number }
@@ -324,29 +337,29 @@ const INPUT_SCHEMA = {
   properties: {
     delegate: {
       type: 'string',
-      enum: ['agy', 'codex', 'pi'],
+      enum: ['agy', 'codex', 'pi', 'vibe'],
       description:
-        'agy = Antigravity (review, research, analysis, heavy reasoning; Gemini + Claude tiers on a separate wallet). codex = OpenAI Codex (implementation, edits, refactors, tests). pi = the pi harness on a self-hosted model — a TRIAL delegate, only when the probe lists it: small, clearly-specced coding tasks; you are woken at every checkpoint to judge its progress, and you must gate and grade every result (dispatch_grade).',
+        'agy = Antigravity (review, research, analysis, heavy reasoning; Gemini + Claude tiers on a separate wallet). codex = OpenAI Codex (implementation, edits, refactors, tests). vibe = Mistral Vibe for small clearly-specced coding tasks, mechanical edits, scans, summaries, docs and second opinions. Use the default tier for ordinary work when Codex / AGY wallets are tight, everyday for mechanical work. All tiers share one monthly budget. Vibe edits are unsandboxed. Gate and grade each model separately for now. pi = the pi harness on a self-hosted model — a TRIAL delegate, only when the probe lists it: small, clearly-specced coding tasks; you are woken at every checkpoint to judge its progress, and you must gate and grade every result (dispatch_grade).',
     },
     prompt: {
       type: 'string',
       description:
-        'The full task text: spec, expected files, project conventions, test command, and the anti-fabrication clause. Ground it with real file excerpts. agy prompts must stay under ~120 KB; codex has no cap.',
+        'The full task text: spec, expected files, project conventions, test command, and the anti-fabrication clause. Ground it with real file excerpts. agy prompts must stay under ~120 KB; codex and vibe have no cap.',
     },
     model: {
       type: 'string',
       description:
-        'Bare model id from the probe band table (agy: e.g. gemini-3.8-flash-medium, claude-sonnet-5-5-high; codex: a catalog slug e.g. gpt-6.2-sol). Never a display name. pi: a pi band id from the probe (the effort is part of the id, or the probe names it beside the id). Omit for the default band (agy gem-med / codex std / pi med).',
+        'Bare model id from the probe band table (agy: e.g. gemini-3.8-flash-medium, claude-sonnet-5-5-high; codex: a catalog slug e.g. gpt-6.2-sol). Never a display name. pi: a pi band id from the probe (the effort is part of the id, or the probe names it beside the id). Omit for the default band (agy gem-med / codex std / pi med). Vibe takes a tier label or id from the probe\'s vibe table. Omit for the default tier.',
     },
     effort: {
       type: 'string',
-      enum: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
-      description: 'Reasoning effort. codex: the band effort (mech medium / std high / hard xhigh / max ultra). agy: optional. pi: the level the probe prints beside the band id (one id at three efforts); ignored for an id that carries its effort.',
+      enum: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'none', 'off', 'minimal'],
+      description: 'Reasoning effort. codex: the band effort (mech medium / std high / hard xhigh / max ultra). agy: optional. vibe: use the probe level (nearest supported level wins). pi: the level the probe prints beside the band id (one id at three efforts); ignored for an id that carries its effort.',
     },
     edit: {
       type: 'boolean',
       description:
-        'agy / pi: allow the delegate to run commands and modify files (agy: --dangerously-skip-permissions; pi: the edit, write and bash tools). Without it agy may only run read-only commands (git status/log/diff/show, ls, grep, sed -n, wc …); anything else is denied and ends the run; pi gets only read / grep / find / ls — no shell at all, so no git diff and no test run: paste the diff or excerpts a pi review needs into the prompt. A review/research task normally runs without it; a pi coding task needs it.',
+        'Vibe allows reads and read-only shell commands. edit: true runs Vibe unsandboxed (--auto-approve), even outside the checkout. Use worktree: true for edits. agy / pi: allow the delegate to run commands and modify files (agy: --dangerously-skip-permissions; pi: the edit, write and bash tools). Without it agy may only run read-only commands (git status/log/diff/show, ls, grep, sed -n, wc …); anything else is denied and ends the run; pi gets only read / grep / find / ls — no shell at all, so no git diff and no test run: paste the diff or excerpts a pi review needs into the prompt. A review/research task normally runs without it; a pi coding task needs it.',
     },
     sandbox: {
       type: 'string',
@@ -364,7 +377,7 @@ const INPUT_SCHEMA = {
     },
     maxTokens: {
       type: 'number',
-      description: 'agy / pi: stop the run cleanly once it has used this many tokens (agy: status=BUDGET; pi: status=LOOP, cached input counted at 1/10). Default 350000 on the AGY claude pool (Claude / GPT models), none on Gemini or pi (its timeout bounds it); 0 disables.',
+      description: 'agy / vibe / pi: stop the run cleanly once it has used this many tokens (agy and vibe: status=BUDGET; pi: status=LOOP, cached input counted at 1/10). Default 350000 on the AGY claude pool (Claude / GPT models), none on Gemini, vibe or pi (its timeout bounds it); 0 disables.',
     },
     maxSteps: {
       type: 'number',
@@ -378,15 +391,15 @@ const INPUT_SCHEMA = {
       type: 'string',
       description: 'agy only: bare model id to run instead if the preflight finds the chosen model\'s pool exhausted (nothing spent yet), e.g. a Gemini tier for a Claude-pool job.',
     },
-    timeout: { type: 'number', description: 'Seconds before the runner kills the delegate (default agy 600 / codex 900 / pi 600). At 80% the runner extends a still-working run by itself (twice, by half this limit, ≥ 300 s); after that you are woken at 80% (again after each extension); dispatch_extend adds time.' },
+    timeout: { type: 'number', description: 'Seconds before the runner kills the delegate (default agy 600 / codex 900 / vibe 600 / pi 600). At 80% the runner extends a still-working run by itself (twice, by half this limit, ≥ 300 s); after that you are woken at 80% (again after each extension); dispatch_extend adds time.' },
   },
   required: ['delegate', 'prompt'],
 }
 
 const DISPATCH_DESCRIPTION = [
-  'Start a task on an EXTERNAL delegate CLI — agy (Antigravity: review / research / analysis / heavy reasoning) codex (OpenAI Codex: implementation / edits / tests) or pi (a self-hosted model on trial: small coding tasks, judged and graded by you) — on that delegate\'s own quota, not Claude\'s.',
+  'Start a task on an EXTERNAL delegate CLI — agy (Antigravity: review / research / analysis / heavy reasoning) codex (OpenAI Codex: implementation / edits / tests), vibe (Mistral Vibe, small tasks and ordinary work when wallets are tight, unsandboxed edits, graded for now) or pi (a self-hosted model on trial: small coding tasks, judged and graded by you) — on that delegate\'s own quota, not Claude\'s.',
   'NON-BLOCKING: returns a job id immediately and the job runs in the background. Do not poll: when it finishes the plugin wakes you with a message carrying the proof line `[dispatch <cli> model=… status=SUCCESS tokens=N …]` and the answer. Meanwhile carry on with other work or end your turn.',
-  'Check progress + the delegate\'s live transcript any time with dispatch_status({ id }) (no id: this chat\'s jobs); dispatch_cancel({ id }) stops one. Prefer this over any subagent or Bash call to agy/codex/pi.',
+  'Check progress + the delegate\'s live transcript any time with dispatch_status({ id }) (no id: this chat\'s jobs); dispatch_cancel({ id }) stops one. Prefer this over any subagent or Bash call to agy/codex/vibe/pi.',
 ].join(' ')
 
 const STATUS_DESCRIPTION =
@@ -398,7 +411,7 @@ const CANCEL_DESCRIPTION = 'Stop a running background delegate job by `id` (from
 export const CAUSES = ['none', 'loop', 'misread', 'knowledge', 'broke', 'unfinished', 'false-claim', 'gave-up', 'tooling', 'infra', 'env'] as const
 export const KINDS = ['review', 'bugfix', 'feature', 'refactor', 'tests', 'docs', 'ops', 'research', 'other'] as const
 const GRADE_DESCRIPTION =
-  'Record your verdict on a finished delegate job AFTER you ran the gates on its result yourself (read the diff, ran the tests): pass = accepted as delivered; rework = usable only after a fix, an edit of yours or a second dispatch; fail = thrown away (wrong, fabricated, looped, broke the gates). REQUIRED for every pi job — pi is a trial delegate and its scorecard verdict (VIABLE / MARGINAL / NOT VIABLE) comes from these grades. Grade Codex / AGY jobs too when you can: they are the reference pi is rated against. `cause` says why a rework / fail fell short and `kind` what the task was (fixed words, they add up to where pi lacks). `vs` names another model\'s job on the same task (a bake-off). Returns the model\'s tally and verdict so far.'
+  'Record your verdict on a finished delegate job AFTER you ran the gates on its result yourself (read the diff, ran the tests): pass = accepted as delivered; rework = usable only after a fix, an edit of yours or a second dispatch; fail = thrown away (wrong, fabricated, looped, broke the gates). REQUIRED for every Vibe result for now (informational verdict only, skip infrastructure failures) and every pi job — pi is a trial delegate and its scorecard verdict (VIABLE / MARGINAL / NOT VIABLE) comes from these grades. Grade Codex / AGY jobs too when you can: they are the reference pi is rated against. `cause` says why a rework / fail fell short and `kind` what the task was (fixed words, they add up to where pi lacks). `vs` names another model\'s job on the same task (a bake-off). Returns the model\'s tally and verdict so far.'
 
 const EXTEND_DESCRIPTION =
   'Give a running delegate job more time: adds `seconds` to its timeout (the runner picks it up within 2 s). The runner first extends a still-working job twice by itself; after that the plugin wakes you each time a job passes 80% of its current timeout (again after every extension): extend it if its transcript (dispatch_status) shows progress, else dispatch_cancel it. Works for runner jobs launched from Bash with --job too.'
@@ -427,8 +440,9 @@ const elapsed = (j: Job, now = Date.now()) => Math.max(0, Math.round(((j.endedAt
 const isLive = (j: Job) => j.status === 'running' || j.status === 'queued'
 // Which AGY quota pool a model id draws on (same rule as dispatch.mjs).
 const poolOf = (model: string) => (/argon/i.test(model) ? 'argon' : /^(claude|gpt)/i.test(model) ? 'claude' : 'gemini')
+const jobModel = (j: { tier?: string; model: string | null }) => j.tier ? `${j.tier} (${j.model})` : j.model
 const summary = (j: Job, now = Date.now()) =>
-  `${j.id} · ${j.status} · ${j.delegate} ${j.model}${j.effort ? '@' + j.effort : ''} · ${fmtDur(elapsed(j, now))} · ${j.label}${j.source === 'runner' ? ' · (runner job)' : ''}` +
+  `${j.id} · ${j.status} · ${j.delegate} ${jobModel(j)}${j.effort ? '@' + j.effort : ''} · ${fmtDur(elapsed(j, now))} · ${j.label}${j.source === 'runner' ? ' · (runner job)' : ''}` +
   (isLive(j) ? ` · ${j.step}` : j.proof ? `\n    ${j.proof}` : '')
 const logPush = (id: string, line: string) => {
   const l = logs.get(id) ?? []
@@ -448,9 +462,9 @@ function orchestrateAsked($: EngineInterface) {
 }
 
 // ── Claude subagents (Agent tool) as rows beside the delegates ──
-// The mc-agy / mc-codex / mc-pi forwarders are skipped: their runner job is already the row.
+// The mc-agy / mc-codex / mc-pi / mc-vibe forwarders are skipped: their runner job is already the row.
 // A subagent that calls dispatch (a workflow node / driver) folds into that job's row.
-const FORWARDER = /^(?:multiclaude:)?mc-(agy|codex|pi)$/
+const FORWARDER = /^(?:multiclaude:)?mc-(agy|codex|pi|vibe)$/
 const topFamily = (parent: string | null | undefined) =>
   /(?:^|\bclaude[- ](?:\d+[- ])*)(fable|mythos|opus)\b/i.exec(parent?.trim() ?? '')?.[1]?.toLowerCase()
 export function steerModel(parent: string | null | undefined, asked: string | null | undefined, type: string | null | undefined, mode: Settings['steer']) {
@@ -482,7 +496,7 @@ async function priceAgent($: EngineInterface, id: string, u: TurnTokens) {
   } catch { /* no figure for this row */ }
 }
 // The pane's scorecard view (key t): scripts/scorecard.mjs --json, kept 30 s per period; a new grade drops it.
-type ScoreRow = { delegate: string; model: string; trial?: boolean; runs: number; ok: number; infra: number; stuck: number; failed: number; pass: number; rework: number; fail: number; cost?: number; costApprox?: boolean; graded: number; medDur?: number | null; medTokens?: number | null; verdict?: string; why?: string }
+type ScoreRow = { delegate: string; model: string; tier?: string; family?: string; trial?: boolean; watched?: boolean; runs: number; ok: number; infra: number; stuck: number; failed: number; pass: number; rework: number; fail: number; cost?: number; costApprox?: boolean; graded: number; medDur?: number | null; medTokens?: number | null; verdict?: string; why?: string }
 type Score = { rows: ScoreRow[]; bakeoffs: unknown[]; ungraded: unknown[]; error?: string }
 const scoreCache = new Map<string, { at: number; score: Score }>()
 async function scoreOf($: EngineInterface, period: string): Promise<Score> {
@@ -544,6 +558,7 @@ async function runJob($: EngineInterface, p: Pending) {
   let warnedTimeout = false
   let warnings = 0
   let checkpoints = 0
+  let vibe: Pick<Job, 'model' | 'effort' | 'tier' | 'family' | 'publisher'> | undefined
   // The runner stamps the job file with whose job it is: this chat's session id and project directory.
   const env = { ...(mySession ? { MC_SESSION_ID: mySession } : {}), ...(myProject ? { MC_PROJECT_DIR: myProject } : {}) }
   const child = $.process.spawn({ argv: p.argv, cwd: p.cwd, input: p.prompt, ...(Object.keys(env).length ? { env } : {}) })
@@ -573,7 +588,7 @@ async function runJob($: EngineInterface, p: Pending) {
           }).catch(() => undefined)
         }
         // A trial delegate reports every N tool steps; each report wakes the chat to judge the run.
-        if (!p.shadow && line.includes('⏸ checkpoint:')) {
+        if (p.delegate === 'pi' && !p.shadow && line.includes('⏸ checkpoint:')) {
           checkpoints++
           const recent = (logs.get(p.id) ?? []).slice(-12, -1).map(stripStamp).join('\n')
           $.ui.toast(`${p.delegate} ${p.label}: checkpoint ${checkpoints}`)
@@ -581,12 +596,21 @@ async function runJob($: EngineInterface, p: Pending) {
             text: `dispatch job ${p.id} (${p.delegate} · ${p.label}) checkpoint ${checkpoints} — still running.\n${stripStamp(line)}\n\n— its last steps —\n${recent || '(none)'}\n\nJudge it now, from these lines alone unless they are unclear (then dispatch_status({ id: "${p.id}" })):\n- converging — new files, new commands, test output changing, edits inside the task → do nothing; the next checkpoint or the result wakes you;\n- going nowhere — the same files re-read, the same command re-run, edits outside the task, a plan that restarts → dispatch_cancel({ id: "${p.id}" }), then dispatch_grade({ id: "${p.id}", grade: "fail", note: "why" }) and re-dispatch narrower or on Codex / AGY.\nDo not wait for the loop guard when you can already see it.`,
           }).catch(() => undefined)
         }
+        // Learn the canonical id and tier before the first tool call. A
+        // preflight refusal can also report them solely on the proof line.
+        if (p.delegate === 'vibe') {
+          const start = /^▸ vibe (\S+) \(([^)]+)\)(?: @ (\S+))?(?: · publisher=(\S+))?/.exec(stripStamp(line))
+          if (start) {
+            vibe = { tier: start[1], family: start[1].split('-')[0], model: start[2], effort: start[3], publisher: start[4] }
+            $.ui.status(`vibe ${jobModel(vibe)} · ${p.label}`)
+          }
+        }
         const picked = /^dispatch: no --model given — using the default band: (\S+)/.exec(line)?.[1]
         await patchJob($, p.id, j => ({
           ...j,
           step: stripStamp(line),
           proof: line.startsWith('[dispatch ') ? line : j.proof,
-          model: picked ?? j.model,
+          model: picked ?? j.model, ...vibe,
         }))
       }
     }
@@ -606,11 +630,20 @@ async function runJob($: EngineInterface, p: Pending) {
     : code === 0 ? 'done' : code === 3 ? 'denied' : code === 124 ? 'timeout' : code === 2 ? 'usage' : 'failed'
   const answer = out.trimEnd()
   answers.set(p.id, { code, answer, proof, tail: tail.slice(-8) })
-  // a job sent by band ("(hi band)", "(default band)") learns its model — and its effort — from the proof
-  // line (`model=<id>@<effort>`); a pi job always takes the effort that ran: the runner picks the band's
-  // level, or drops an effort the id already carries
-  const ran = /\bmodel=([^\s@]+)(?:@(\S+))?/.exec(proof)
-  await patchJob($, p.id, j => ({ ...j, status, endedAt: Date.now(), proof: proof || j.proof, outFile, step: proof ? stripStamp(proof) : (tail[tail.length - 1] ?? j.step), ...(ran && j.model.startsWith('(') ? { model: ran[1], effort: ran[2] ?? j.effort } : {}), ...(ran && j.delegate === 'pi' ? { effort: ran[2] } : {}) }))
+  // Use the actual id and effort from the proof, including a clamped or dropped level.
+  const ran = /\bmodel=([^\s@]+)(?:(?:@| effort=)(\S+))?/.exec(proof)
+  if (p.delegate === 'vibe' && ran) {
+    vibe = {
+      model: ran[1], effort: ran[2], tier: /\btier=([^\s\]]+)/.exec(proof)?.[1] ?? vibe?.tier,
+      family: /\bfamily=([^\s\]]+)/.exec(proof)?.[1] ?? vibe?.family,
+      publisher: /\bpublisher=([^\s\]]+)/.exec(proof)?.[1] ?? vibe?.publisher,
+    }
+  }
+  await patchJob($, p.id, j => ({
+    ...j, status, endedAt: Date.now(), proof: proof || j.proof, outFile, step: proof ? stripStamp(proof) : (tail[tail.length - 1] ?? j.step),
+    ...(ran && j.model.startsWith('(') ? { model: ran[1], effort: ran[2] ?? j.effort } : {}),
+    ...(ran && j.delegate === 'pi' ? { effort: ran[2] } : {}), ...vibe,
+  }))
   if (p.shadow) {   // recorded, not reported (/multiclaude:shadow has it) — unless it wrote where it must not
     const where = /\boutside="([^"]*)"/.exec(proof)?.[1]
     if (where) {
@@ -622,7 +655,8 @@ async function runJob($: EngineInterface, p: Pending) {
     return
   }
   $.ui.status(undefined)
-  $.ui.toast(`${p.delegate} ${status}: ${p.label}`)
+  const who = vibe ? `vibe ${jobModel(vibe)}` : p.delegate
+  $.ui.toast(`${who} ${status}: ${p.label}`)
   // a pairs review: its `VERDICT <pair> <grade>` lines are recorded as ratings of those pi runs
   let rated = ''
   if (reviewJobs.delete(p.id) && status === 'done' && outFile) {
@@ -641,18 +675,19 @@ async function runJob($: EngineInterface, p: Pending) {
     : status === 'denied' ? '\nagy denied actions — re-dispatch with edit: true if the task needs commands/edits.'
     : status === 'usage' && /is not signed in/.test(diag) ? '\nThe delegate CLI is signed out — nothing is wrong with the task. Tell the person (they sign in in a terminal) and route this job to another delegate.'
     : status === 'usage' ? '\nBad usage (unknown model id / prompt too big) — check probe.mjs and re-dispatch.'
-    : /status=AUTH\b/.test(proof) ? '\nThe delegate CLI is signed out, so the run was stopped — nothing is wrong with the task. Tell the person (agy: run `agy` in a terminal to sign in) and route this job to another delegate.'
+    : /status=AUTH\b/.test(proof) ? '\nThe delegate CLI is signed out, so the run was stopped — nothing is wrong with the task. Tell the person (run `agy` for AGY or `vibe --setup` for Vibe in a terminal) and route this job to another delegate.'
     : status === 'cancelled' ? '\nCancelled by dispatch_cancel.'
     : status === 'timeout' ? `\nTimed out at its limit${warnings ? ` after ${warnings} warning${warnings > 1 ? 's' : ''}` : ''} — partial edits may be in the tree (git status); re-dispatch with a larger timeout or a narrower task.`
     : `\nDispatch failed (exit ${code}) — see orchestrate §3 gate 0${/status=QUOTA/.test(proof) ? ': QUOTA → re-route per §5' : ''}.`
   const logged = status === 'done' || status === 'cancelled' ? '' : '\nLogged to the failure log — /multiclaude:failures shows why runs fail and what to change in the prompt.'
-  // A trial delegate's result is never accepted unjudged: the wake asks for the gates and a grade.
+  // Vibe gets the same grading request as pi, without the trial controls.
   const looped = /status=LOOP/.test(proof)
-  const trial = p.delegate !== 'pi' || status === 'usage' || /status=(QUOTA|CAPACITY|NO_RESULT)/.test(proof) ? ''
-    : status === 'cancelled' ? `\nTRIAL delegate: if you stopped it because it was stuck or off-task, record that — dispatch_grade({ id: "${p.id}", grade: "fail", note: "why" }); partial edits may be in the tree (git status).`
-    : `${looped ? '\nThe loop guard stopped it: partial edits may be in the tree (git status). Re-dispatch narrower (one file, the exact test command) or re-route to Codex / AGY.' : ''}\nTRIAL delegate — nothing from pi is accepted unjudged. Now: (1) run the §3 gates yourself: read the diff of what it touched, run the tests / build, check each claim of its report against the files; (2) record the verdict: dispatch_grade({ id: "${p.id}", grade: "pass" | "rework" | "fail", gates: "what you ran and what it showed", note: "why" }) — pass = accepted as delivered · rework = usable only after a fix · fail = thrown away.`
+  const infra = /status=(QUOTA|CAPACITY|AUTH|NO_RESULT)|could not start |infra=start/.test(proof)
+  const grade = (p.delegate !== 'pi' && p.delegate !== 'vibe') || status === 'usage' || (p.delegate === 'vibe' && !proof && status !== 'cancelled') || infra ? ''
+    : status === 'cancelled' ? `\n${p.delegate === 'pi' ? 'TRIAL delegate' : 'Vibe'}: if you stopped it because it was stuck or off-task, record that — dispatch_grade({ id: "${p.id}", grade: "fail", note: "why" }); partial edits may be in the tree (git status).`
+    : `${looped ? '\nThe loop guard stopped it: partial edits may be in the tree (git status). Re-dispatch narrower (one file, the exact test command) or re-route to Codex / AGY.' : ''}\n${p.delegate === 'pi' ? 'TRIAL delegate — nothing from pi is accepted unjudged.' : 'Grade this Vibe result once. Grades are per model and never control routing.'} (1) run the §3 gates yourself: read the diff of what it touched, run the tests / build, check each claim of its report against the files; (2) record the verdict: dispatch_grade({ id: "${p.id}", grade: "pass" | "rework" | "fail", gates: "what you ran and what it showed", note: "why" }) — pass = accepted as delivered · rework = usable only after a fix · fail = thrown away.`
   void $.prompt.submit({
-    text: `dispatch job ${p.id} (${p.delegate} · ${p.label}) ${status.toUpperCase()}\n${proof || diag}${hint}${logged}${trial}${rated}\n\n${body || '(no output)'}`,
+    text: `dispatch job ${p.id} (${who} · ${p.label}) ${status.toUpperCase()}\n${proof || diag}${hint}${logged}${grade}${rated}\n\n${body || '(no output)'}`,
   }).catch(() => undefined)
 }
 
@@ -679,6 +714,7 @@ function pump($: EngineInterface) {
 // when the runner stamped one, carrying this session's id.
 type RunnerMeta = {
   id: string; delegate: Delegate; model: string | null; effort?: string | null; label: string
+  tier?: string; family?: string; publisher?: string
   status: Job['status']; startedAt: number; endedAt?: number; step?: string; proof?: string; updatedAt?: number
   /** The Claude Code session that started it (MC_SESSION_ID / CLAUDE_CODE_SESSION_ID); null from an older runner. */
   session?: string | null
@@ -719,6 +755,7 @@ async function claimShadowRequests($: EngineInterface) {
     if (r.exitCode !== 0) return
     const reqs = JSON.parse(r.stdout.trim() || '[]') as Array<{ of: string; ts?: string; prompt: string; label?: string; delegate?: string; model?: string | null; effort?: string | null; edit?: boolean; cwd?: string; base?: string | null }>
     for (const q of reqs) {
+      if (q.delegate === 'vibe') continue
       await enqueueShadow($, {
         of: q.of, prompt: String(q.prompt ?? ''), label: String(q.label ?? q.of),
         edit: !!q.edit, cwd: q.cwd || undefined, base: q.base ?? null, asOf: (q.ts && Date.parse(q.ts)) || undefined,
@@ -756,7 +793,8 @@ async function scanRunnerJobs($: EngineInterface) {
         if (!m || !m.id) continue
         const prev = byId.get(m.id)
         const row: Job = {
-          id: m.id, delegate: delegateOf(m.delegate), model: m.model ?? '(default band)', effort: m.effort ?? undefined,
+          id: m.id, delegate: delegateOf(m.delegate), model: m.model ?? (m.delegate === 'vibe' ? '(default tier)' : '(default band)'), effort: m.effort ?? undefined,
+          ...(m.delegate === 'vibe' ? { tier: m.tier, family: m.family, publisher: m.publisher } : {}),
           label: m.label ?? m.id, startedAt: m.startedAt ?? Date.now(), endedAt: m.endedAt, status: m.status ?? 'running',
           step: m.step ?? '', proof: m.proof ?? '', outFile: m.proof ? /\bout=([^\s\]]+)/.exec(m.proof)?.[1] : undefined, source: 'runner',
           ...(m.shadowOf ? { shadowOf: String(m.shadowOf) } : {}),
@@ -877,6 +915,7 @@ async function refreshWallets($: EngineInterface, opts: { refresh?: boolean } = 
       claude?: { pool: number; fiveHour: number | null; sevenDay: number | null; fiveHourReset?: number | null; active: string | null; auto: boolean }
       codex?: { windows: { label: string; pct: number | null }[]; exhausted?: boolean; until?: number | null } | null
       agy?: Record<string, { fiveHour: number | null; weekly: number | null; exhausted: boolean }> | null
+      vibe?: Wallets['vibe']
       pi?: { installed?: boolean; today?: Partial<PiSpend>; d7?: Partial<PiSpend> } | null
     }
     const spend = (b?: Partial<PiSpend>): PiSpend => ({ usd: +(b?.usd ?? 0) || 0, runs: +(b?.runs ?? 0) || 0, tokens: +(b?.tokens ?? 0) || 0, approx: !!b?.approx })
@@ -899,6 +938,7 @@ async function refreshWallets($: EngineInterface, opts: { refresh?: boolean } = 
       codex: f.codex?.windows ?? [],
       codexOut: f.codex?.exhausted ? { until: f.codex.until ?? null } : null,
       agy: Object.entries(f.agy ?? {}).map(([pool, p]) => ({ pool, fiveHour: p.fiveHour, weekly: p.weekly, exhausted: !!p.exhausted })),
+      vibe: f.vibe ?? null,
       pi: f.pi && (f.pi.installed || (f.pi.d7?.runs ?? 0) > 0) ? { installed: !!f.pi.installed, today: spend(f.pi.today), d7: spend(f.pi.d7) } : null,
     }
     await update($, wallets, () => w).catch(() => undefined)
@@ -906,12 +946,13 @@ async function refreshWallets($: EngineInterface, opts: { refresh?: boolean } = 
 }
 // ── herdr mascots (optional companion, docs/herdr-mascots.md) ──
 // Inside herdr, with the companion on (scripts/herdr-activity.mjs enable), every actor of
-// this chat — the chat itself, each Claude subagent, each Codex / AGY job — gets a
+// this chat — the chat itself, each Claude subagent, each external job — gets a
 // mascot-studio state from what it is doing. The 1 s tick writes the document
 // mc-activity-<HC_TERMINAL_ID> to herdr-core (only on a change, ≤ 1 write / s); a herdr-app
 // mod draws it. Time rules (done → idle → asleep) are the mod's; this side only reports.
 type MascotActor = {
-  id: string; kind: 'main' | 'subagent' | 'codex' | 'agy' | 'pi'; parent: string | null
+  id: string; kind: 'main' | 'subagent' | Delegate; parent: string | null
+  tier?: string; family?: string
   label: string; model: string; state: string; detail: string; since: number; ended: number | null
   /** A pi shadow: the id of the actor (job or subagent) whose task it repeats for the record. */
   shadowOf?: string
@@ -966,6 +1007,7 @@ const stepState = (step: string): string => {
   const m = /^⚙\s+(\S+)(?:\s+(.*))?$/u.exec(s)
   if (!m) return 'thinking'
   const name = m[1] ?? '', arg = m[2] ?? ''
+  if (name === 'file_system.bash') return commandState(arg.replace(/^bash:\s*/, ''))
   if (/run_command|command|shell|exec|^bash$/i.test(name)) return commandState(arg)
   if (/view_file|read|list_dir|view_code|open|^ls$/i.test(name)) return 'reading'
   if (/write|replace|edit|create_file|patch/i.test(name)) return 'writing'
@@ -990,6 +1032,8 @@ const setActor = (id: string | undefined, patch: Partial<MascotActor>, $: Engine
 }
 const jobActor = (j: Job, now: number): MascotActor | null => {
   if (j.source === 'agent' || j.delegate === 'claude') return null
+  // A queued Vibe request may still be an alias or the default placeholder.
+  if (j.delegate === 'vibe' && (!j.tier || !j.family)) return null
   const live = isLive(j)
   if (!live && now - (j.endedAt ?? now) > 60_000) return null
   const state = j.status === 'queued' ? 'thinking' : live ? stepState(j.step) : j.status === 'done' ? 'done'
@@ -999,7 +1043,8 @@ const jobActor = (j: Job, now: number): MascotActor | null => {
   jobSince.set(j.id, { state, since })
   return {
     id: j.id, kind: j.delegate, parent: j.parent ?? 'main', label: j.label.slice(0, 60),
-    model: j.model + (j.effort ? `@${j.effort}` : ''), state, detail: j.step.replace(/\s+/g, ' ').slice(0, 100),
+    ...(j.delegate === 'vibe' ? { model: j.model, tier: j.tier, family: j.family } : { model: j.model + (j.effort ? `@${j.effort}` : '') }),
+    state, detail: j.step.replace(/\s+/g, ' ').slice(0, 100),
     since, ended: live ? null : (j.endedAt ?? now),
     ...(j.shadowOf ? { shadowOf: j.shadowOf } : {}),
     ...(j.cwd ? { cwd: j.cwd } : {}),
@@ -1268,14 +1313,14 @@ async function refreshUsage($: EngineInterface, period: UsagePeriod, opts: { sca
       if (r.exitCode !== 0) throw new Error((r.stderr || r.stdout).trim().split('\n').pop() || `exit ${r.exitCode}`)
       const j = JSON.parse(r.stdout) as {
         from?: string | null; firstDay?: string | null; scannedAt?: number | null; totals: Raw
-        wallets: (Raw & { wallet: string })[]; accounts: (Raw & { wallet: string; label: string })[]; models: (Raw & { wallet: string; model: string; priced: boolean })[]
+        wallets: (Raw & { wallet: string })[]; accounts: (Raw & { wallet: string; label: string })[]; models: (Raw & { wallet: string; model: string; tier?: string; family?: string; priced: boolean })[]
       }
       next = {
         readAt: Date.now(), period, from: (period === 'all' ? j.firstDay : j.from) ?? null, scannedAt: j.scannedAt ?? null,
         totals: row(j.totals),
         wallets: j.wallets.map(w => ({ ...row(w), wallet: w.wallet })),
         accounts: j.accounts.map(a => ({ ...row(a), wallet: a.wallet, label: a.label })),
-        models: j.models.slice(0, 12).map(m => ({ ...row(m), wallet: m.wallet, model: m.model, priced: !!m.priced })),
+        models: j.models.slice(0, 12).map(m => ({ ...row(m), wallet: m.wallet, model: m.model, tier: m.tier, family: m.family, priced: !!m.priced })),
         modelCount: j.models.length,
       }
     } catch (err) {
@@ -1368,17 +1413,17 @@ async function enqueueDispatch($: EngineInterface, input: DispatchInput): Promis
   if (delegate === 'pi' && input.maxSteps != null) argv.push('--max-steps', String(Math.max(0, Math.round(input.maxSteps))))
   if (delegate === 'pi' && input.checkpoint != null) argv.push('--checkpoint', String(Math.max(0, Math.round(input.checkpoint))))
   if (delegate === 'agy' && input.fallback) argv.push('--fallback', String(input.fallback))
-  const shadowIt = !!input.shadow && delegate !== 'pi' && !!cfg.shadow && piReady === true && prompt.length <= SHADOW_PROMPT_MAX && shadowQueue.length < shadowWaiting()
+  const shadowIt = !!input.shadow && delegate !== 'pi' && delegate !== 'vibe' && !!cfg.shadow && piReady === true && prompt.length <= SHADOW_PROMPT_MAX && shadowQueue.length < shadowWaiting()
   if (shadowIt) argv.push('--reference')
 
   const job: Job = {
-    id, delegate, model: input.model ?? '(default band)', effort: input.effort, label, brief: briefOf(prompt),
+    id, delegate, model: input.model ?? (delegate === 'vibe' ? '(default tier)' : '(default band)'), effort: input.effort, label, brief: briefOf(prompt),
     startedAt: Date.now(), status: 'queued', step: 'queued', proof: '', source: 'tool',
     ...(input.parent ? { parent: input.parent } : {}),
     ...(otherDir(input.cwd) ? { cwd: String(input.cwd) } : {}),
   }
   const before = await read($, jobs)
-  const poolFor = (d: Job['delegate'], model: string) => (d === 'codex' || d === 'pi' ? d : poolOf(model))
+  const poolFor = (d: Job['delegate'], model: string) => (d === 'codex' || d === 'pi' || d === 'vibe' ? d : poolOf(model))
   const pool = poolFor(delegate, job.model)
   const sharing = before.filter(j => isLive(j) && j.delegate !== 'claude' && poolFor(j.delegate, j.model) === pool)
   await update($, jobs, list => [...list.filter(j => j.id !== id), job].slice(-80))
@@ -1398,12 +1443,12 @@ async function enqueueDispatch($: EngineInterface, input: DispatchInput): Promis
     'Running in the background on the delegate\'s quota. You will be woken with the proof line + answer when it finishes; ' +
     `do not poll. Progress + transcript: dispatch_status({ id: "${id}" }). Cancel: dispatch_cancel({ id: "${id}" }).` +
     (sharing.length
-      ? `\nNote: ${sharing.length} other job(s) already draw on the ${pool === 'codex' ? 'Codex' : pool === 'pi' ? 'pi' : 'AGY ' + pool} pool (${sharing.map(j => j.id).join(', ')}). Parallel agentic runs drain a pool fast — two Claude-pool edit jobs once emptied a 5h window in 150 s.`
+      ? `\nNote: ${sharing.length} other job(s) already draw on the ${pool === 'codex' ? 'Codex' : pool === 'pi' ? 'pi' : pool === 'vibe' ? 'Vibe monthly' : 'AGY ' + pool} pool (${sharing.map(j => j.id).join(', ')}). Parallel agentic runs drain a pool fast — two Claude-pool edit jobs once emptied a 5h window in 150 s.`
       : '') +
     (shadowId
       ? `\nShadow: pi job ${shadowId} runs the same task for the record (setting 8). It works in a throwaway worktree or read-only, changes nothing in your tree, never wakes you and needs no grade — do not wait for it or use its result.`
       : '') +
-    (delegate === 'pi'
+    (delegate === 'vibe' ? '\nVibe is graded for now. Apply the §3 gates and dispatch_grade once on delivery.' : delegate === 'pi'
       ? `\nTRIAL delegate: you are woken at every checkpoint to judge the run (cancel one that is going nowhere), and its result must pass your gates and be graded — dispatch_grade({ id: "${id}", grade }).`
       : ''),
   }
@@ -1422,7 +1467,7 @@ async function listAllJobs($: EngineInterface) {
 }
 function jobFileRow(m: RunnerMeta, now: number) {
   const when = new Date(m.startedAt).toISOString().slice(0, 16).replace('T', ' ')
-  return `${m.id} · ${when} · ${m.status} · ${m.delegate} ${m.model}${m.effort ? '@' + m.effort : ''} · ${fmtDur(Math.max(0, Math.round(((m.endedAt ?? now) - m.startedAt) / 1000)))} · ${m.label}${m.proof ? '\n    ' + m.proof : ''}`
+  return `${m.id} · ${when} · ${m.status} · ${m.delegate} ${jobModel(m)}${m.effort ? '@' + m.effort : ''} · ${fmtDur(Math.max(0, Math.round(((m.endedAt ?? now) - m.startedAt) / 1000)))} · ${m.label}${m.proof ? '\n    ' + m.proof : ''}`
 }
 // A job this chat does not track (another chat's, or one older than this
 // session), looked up by id in the jobs dir: its line, then the answer or the
@@ -1479,38 +1524,39 @@ async function autoSwitchTick($: EngineInterface) {
 const HELP = 'multiclaude-help'
 type HelpRow = { name: string, args?: string, what: string }
 const HELP_COMMANDS: HelpRow[] = [
-  { name: '/multiclaude:orchestrate', args: '[task]', what: 'Route work to Codex / AGY first. Without a task, show a status card and turn on delegation for this chat from your next message, with no model turn spent.' },
+  { name: '/multiclaude:orchestrate', args: '[task]', what: 'Route work to Codex / AGY / Vibe first. Without a task, show a status card and turn on delegation for this chat from your next message, with no model turn spent.' },
   { name: '/multiclaude:setup', args: '[companions | apply [--dry-run | --companions | --preferences | --full | --no-statusline | --ccstatusline]]', what: 'Check the environment (read-only), or add what is missing: plugin wiring and the status line. Add-only, with a backup. "companions" opens a pane to install / remove the optional companions.' },
-  { name: '/multiclaude:probe', args: '[--smoke]', what: 'Which delegates are up, and the model id each band maps to today.' },
-  { name: '/multiclaude:quota', what: 'Used % and resets per wallet: Codex, Claude (each account), AGY pools; pi (no quota: ∞) with its spend today and over 7 days.' },
+  { name: '/multiclaude:probe', args: '[--smoke]', what: 'Available delegates, bands and Vibe tiers with their model ids.' },
+  { name: '/multiclaude:quota', what: 'Used % and resets per wallet: Codex, Claude (each account), AGY pools, Vibe monthly, pi (no quota: ∞) with its spend today and over 7 days.' },
   { name: '/multiclaude:usage', args: '[today | 7d | 30d | all]', what: 'Tokens and ≈ API $ per wallet, account and model.' },
   { name: '/multiclaude:failures', args: '[N] [--since 7d] | review', what: 'Failed delegate runs and what to change; review asks AGY to propose prompt fixes.' },
-  { name: '/multiclaude:scorecard', args: '[7d | 30d | all] [--delegate pi]', what: 'How each delegate × model does: runner outcomes, the orchestrator\'s grades, bake-offs, and the verdict on a trial delegate (pi).' },
+  { name: '/multiclaude:scorecard', args: '[7d | 30d | all] [--delegate name]', what: 'How each delegate × model does: runner outcomes, the orchestrator\'s grades, bake-offs, the pi trial verdict and an informational verdict per Vibe model.' },
   { name: '/multiclaude:shadow', args: '[7d | 30d | all] | on | off | parallel [N] | slots [N] | pair <id> | rate <id> <grade> [--cause c] [--kind k] | auto [on | off | --force] | judge [on | off] | rules | review [N]', what: 'Shadow runs: with it on, every Codex / AGY job (dispatch tool, Bash runner, forwarder) and every Claude subagent also runs once on pi, for the record only. Shows how pi did per rules version beside the real agents, with every rating and where pi fell short (cause, task kind); rate records yours; auto shows whether the automatic review (AGY, while shadows are on) is due, auto on|off switches it; judge on|off the judge that extends or stops a shadow at its time limit; review asks AGY for verdicts and changes to the pi working rules.' },
   { name: '/multiclaude:accounts', args: 'list | add | switch [id] | auto --once | config …', what: 'Several Claude logins pooled as one wallet: add, switch, auto-switch (off by default; it balances the accounts\' weekly usage and leaves an account at its 5h or weekly line).' },
-  { name: '/delegates', args: '[settings]', what: 'Pane: live Codex / AGY / pi dispatches and Claude subagents.' },
-  { name: '/wallets', what: 'Pane: usage bars per wallet and account, pi (∞) with its spend, token usage and ≈ API spend.' },
+  { name: '/delegates', args: '[settings]', what: 'Pane: live Codex / AGY / Vibe / pi dispatches and Claude subagents.' },
+  { name: '/wallets', what: 'Pane: usage bars per wallet and account, Vibe monthly, pi (∞) with its spend, token usage and ≈ API spend.' },
   { name: '/multiclaude:help', what: 'This help.' },
 ]
 const HELP_KEYS: HelpRow[] = [
-  { name: 'Delegates', what: '1–9 open a job · b back · x cancel · e +5 min · s settings (… 7 wallet rows in the status line on/off · 8 shadow every agent with pi · 9 parallel shadows · 0 subagent steering) · t scorecard (p period) · c clear finished · h help' },
+  { name: 'Delegates', what: '1–9 open a job · b back · x cancel · e +5 min · s settings (… 7 wallet rows in the status line on/off · 8 shadow Codex, AGY and subagents with pi · 9 parallel shadows · 0 subagent steering) · t scorecard (p period) · c clear finished · h help' },
   { name: 'Wallets', what: 'r refresh · 1–9 switch Claude account · p period · i in / out split · h help' },
   { name: 'Setup', what: '1–6 install / remove a companion (superpowers, claude-mem, codex and agy plugins, ccstatusline; herdr: herdr-mascots) · r refresh · h help' },
   { name: 'Help', what: 'd Delegates · w Wallets' },
   { name: 'focus', what: 'ctrl+x tab moves focus into a pane; its hotkeys work while it has focus' },
 ]
 const HELP_TOOLS: HelpRow[] = [
-  { name: 'dispatch', what: 'start a Codex / AGY / pi job (non-blocking); the answer wakes the chat (a pi job also at every checkpoint)' },
+  { name: 'dispatch', what: 'start a Codex / AGY / Vibe / pi job (non-blocking); the answer wakes the chat (a pi job also at every checkpoint)' },
   { name: 'dispatch_status', what: 'progress, live transcript, the full answer' },
   { name: 'dispatch_cancel · dispatch_extend', what: 'stop a job (also a runner job started from Bash) · add time (the runner extends a still-working run twice by itself; offered at 80 % after that, or at once for a quiet run; again after each extension)' },
-  { name: 'dispatch_grade', what: 'the orchestrator\'s verdict on a finished job after its gates: pass · rework · fail, with the cause of a rework / fail and the task kind (required for every pi job; feeds the scorecard)' },
+  { name: 'dispatch_grade', what: 'the orchestrator\'s verdict on a finished job after its gates: pass · rework · fail, with the cause of a rework / fail and the task kind (required for pi and for now Vibe, excluding infrastructure failures)' },
 ]
 const HELP_NOTES: HelpRow[] = [
   { name: 'subagent steering', what: 'Setting 0 cycles off → advise → enforce. Advise (default) suggests cheaper models for Agent, Task and Workflow. Enforce also chooses a model when a Fable, Mythos or Opus chat leaves it out. Explore, Plan and mythos-review get Haiku, other agents get Sonnet. Explicit choices and mc-* forwarders stay unchanged. Job details show each change.' },
-  { name: 'status line', what: 'Model | Ctx | git branch | (+ins,-del), then the wallets as usage bars stretched to the width: Claude 5h / wk (+ account pool) and Codex on one row, the Antigravity pools below (one row per provider when narrow), pi ∞ with its spend today · 7d at the end of the last row when it fits. Every % is USED, green → yellow (60) → red (85); 5h windows count down, weekly ones show weekday + hour. Installed by /multiclaude:setup apply; apply --ccstatusline puts ccstatusline\'s configurable session line on top. Inside herdr the wallet rows hide themselves (MULTICLAUDE_WALLET_ROWS=on shows them).' },
-  { name: 'herdr', what: 'Inside herdr (HC_TERMINAL_SOCKET names a herdr socket) multiclaude steps aside: herdr\'s panels show the jobs and wallets, so no pane opens by itself (/delegates, /wallets still open one) and the status line has no wallet rows. MULTICLAUDE_HERDR=0|1 forces it off / on. The herdr-mascots companion (Setup pane, herdr section) publishes what the chat, each subagent and each Codex / AGY / pi job is doing as the herdr-core document mc-activity-<terminal>; a herdr-app mod draws a mascot per agent (docs/herdr-mascots.md). Inside herdr every chat also publishes its inbox card, mc-inbox-<terminal>: the last prompt, what the last turn answered and what it waits on from you (a question, a permission, a plan) — on by default, it draws nothing here; MULTICLAUDE_INBOX=0 turns it off (docs/herdr-inbox.md). Claude Code in WSL under a Windows herdr only knows it is inside herdr when WSLENV forwards HC_TERMINAL_SOCKET/u:HC_TERMINAL_ID/u:HC_SCOPE/u: /multiclaude:setup flags it, setup apply on Windows adds them to the user WSLENV (restart herdr). In WSL, herdr-mascots and the inbox reach herdr through hc.exe (WSL interop).' },
-  { name: 'bands', what: 'codex mech · std · hard · max — agy opus · sonnet · gem-top · gem-alt · gem-hi · gem-med · gem-lo — pi lo · med · hi (ids: /multiclaude:probe)' },
-  { name: 'pi (trial)', what: 'Optional third delegate: the pi harness on a self-hosted model, listed by the probe only when pi is installed. Small coding tasks only. The runner stops a looping run (same call 3×, same reply twice, 4 tool errors in a row, step / token cap → LOOP), a checkpoint every 8 tool steps wakes the chat to judge it, and every result is gated and graded (dispatch_grade). /multiclaude:scorecard gives the verdict after 5 graded runs: VIABLE · MARGINAL · NOT VIABLE.' },
+  { name: 'status line', what: 'Model | Ctx | git branch | (+ins,-del), then the wallets as usage bars stretched to the width: Claude 5h / wk (+ account pool) and Codex on one row, the Antigravity pools below (separate rows when narrow), Vibe mo where it fits, pi ∞ with its spend today · 7d at the end of the last row when it fits. Every % is USED, green → yellow (60) → red (85); 5h windows count down, weekly ones show weekday + hour. Installed by /multiclaude:setup apply; apply --ccstatusline puts ccstatusline\'s configurable session line on top. Inside herdr the wallet rows hide themselves (MULTICLAUDE_WALLET_ROWS=on shows them).' },
+  { name: 'herdr', what: 'Inside herdr (HC_TERMINAL_SOCKET names a herdr socket) multiclaude steps aside: herdr\'s panels show the jobs and wallets, so no pane opens by itself (/delegates, /wallets still open one) and the status line has no wallet rows. MULTICLAUDE_HERDR=0|1 forces it off / on. The herdr-mascots companion (Setup pane, herdr section) publishes what the chat, each subagent and each Codex / AGY / Vibe / pi job is doing as the herdr-core document mc-activity-<terminal>; a herdr-app mod draws a mascot per agent (docs/herdr-mascots.md). Inside herdr every chat also publishes its inbox card, mc-inbox-<terminal>: the last prompt, what the last turn answered and what it waits on from you (a question, a permission, a plan) — on by default, it draws nothing here; MULTICLAUDE_INBOX=0 turns it off (docs/herdr-inbox.md). Claude Code in WSL under a Windows herdr only knows it is inside herdr when WSLENV forwards HC_TERMINAL_SOCKET/u:HC_TERMINAL_ID/u:HC_SCOPE/u: /multiclaude:setup flags it, setup apply on Windows adds them to the user WSLENV (restart herdr). In WSL, herdr-mascots and the inbox reach herdr through hc.exe (WSL interop).' },
+  { name: 'bands', what: 'codex mech · std · hard · max — agy opus · sonnet · gem-top · gem-alt · gem-hi · gem-med · gem-lo — vibe one tier per model — pi lo · med · hi (ids: /multiclaude:probe)' },
+  { name: 'Vibe', what: 'Mistral Vibe shares one monthly wallet. Pick a tier or id from the probe. Default covers second implementations and ordinary work when Codex / AGY are tight. Everyday handles mechanical work, the smallest first-party tier handles bulk summaries. Use other families for second opinions, bake-offs or explicit requests. Credit family and publisher. Keep hard tasks, security and architecture elsewhere. Edits are unsandboxed, use worktree: true. Grade each result per model for now.' },
+  { name: 'pi (trial)', what: 'Optional trial delegate: the pi harness on a self-hosted model, listed by the probe only when pi is installed. Small coding tasks only. The runner stops a looping run (same call 3×, same reply twice, 4 tool errors in a row, step / token cap → LOOP), a checkpoint every 8 tool steps wakes the chat to judge it, and every result is gated and graded (dispatch_grade). /multiclaude:scorecard gives the verdict after 5 graded runs: VIABLE · MARGINAL · NOT VIABLE.' },
   { name: 'shadows', what: 'Off by default (setting 8 or /multiclaude:shadow on). A shadow is a pi run of a task another agent is doing for real: 1–8 at once per chat (default 1; /multiclaude:shadow parallel N), max(12, 6 × parallel) waiting, a shell in a sandbox (bubblewrap on Linux, or your own sandbox command from pi.json) or, as the weaker fallback, behind the guard (no OS sandbox: logins, pushes, deploys and writes outside the worktree refused), the medium pi band (every 5th on high), works only in a throwaway worktree made from a snapshot of the real agent\'s tree (in bubblewrap at the real path, the live checkout hidden), a judge (AGY, else Haiku) at its time limit that extends it up to 40 min or stops it, never a wake, never a grade, not on the scorecard. Both ends are recorded on this machine only (~/.local/share/multiclaude/shadow/records.jsonl, secrets scrubbed): prompt, answer, patch, and for pi every step with its timing and the version of the working rules it got. Your own rules go in ~/.config/multiclaude/pi-rules.md (one "- rule" per line; every pi run gets them). Each shadow is a paid pi run.' },
   { name: 'ratings', what: 'Every judgement of a pi run is kept beside those records (ratings.jsonl): each dispatch_grade, each verdict of a /multiclaude:shadow review or of the automatic review (one AGY job when 6 unrated pairs wait, at most hourly, while shadows are on), each /multiclaude:shadow rate <id> <pass|rework|fail>. A rating carries a cause (loop · misread · knowledge · broke · unfinished · false-claim · gave-up · tooling · infra · env — infra and env are not the model and count for nobody; none for a pass) and a task kind, so the summary shows where pi falls short. pi runs of their own are recorded like shadows, so a rating keeps the run it judged. Only dispatch_grade counts on the scorecard.' },
   { name: 'cost', what: 'Every finished job has a dollar figure on its proof line and in the Delegates pane: cost=$… is what the provider billed (pi reports it), cost≈$… the run\'s tokens at API list price — a comparison figure, never a bill. A Claude subagent row gets ≈$… from its transcript the same way, and the pane sums the rows it lists. No price known for the model: no figure. MULTICLAUDE_PRICES=off keeps the price table off the network.' },
@@ -1576,7 +1622,7 @@ export const register: Register = on => {
     })
     await $.command.register({
       name: 'delegates',
-      description: 'Open the Delegates pane: live agy / codex / pi dispatches with model, elapsed time and current step',
+      description: 'Open the Delegates pane: live agy / codex / vibe / pi dispatches with model, elapsed time and current step',
       immediate: true,   // opens mid-turn too, without waiting for (or starting) a model turn
       argumentHint: '[settings]',
     })
@@ -1815,7 +1861,7 @@ export const register: Register = on => {
     shown($, await runScript($, 'scripts/scorecard.mjs', splitArgs(e.args).filter(a => a !== 'grade'), 'reading the scorecard…', 60_000)),
   ).catch(($, e, next) => next(e))
   on('command.run', { command: 'multiclaude:probe' }, async ($, e) =>
-    shown($, await runScript($, 'scripts/probe.mjs', splitArgs(e.args), 'probing delegates…', 600_000)),
+    shown($, await runScript($, 'scripts/probe.mjs', splitArgs(e.args), 'probing delegates…', 720_000)),
   ).catch(($, e, next) => next(e))
   on('command.run', { command: 'multiclaude:accounts' }, async ($, e) => {
     const a = splitArgs(e.args)
@@ -1844,7 +1890,7 @@ export const register: Register = on => {
     setActor(id, { kind: 'subagent', parent: actorOf((e as { agentId?: string }).agentId) ?? 'main', label: row.label, model: row.model, state: 'thinking', detail: row.brief ?? '', ended: null }, $)
     // A pi shadow beside it (setting 8) — not beside a driver that only forwards to a delegate: that job gets its own.
     const type = row.agentType ?? ''
-    if (cfg.shadow && piReady === true && e.prompt && !shadowedOnce.has(id) && !NO_SHADOW.test(type) && !/^(agy|codex|pi):/.test(row.label)) {
+    if (cfg.shadow && piReady === true && e.prompt && !shadowedOnce.has(id) && !NO_SHADOW.test(type) && !/^(agy|codex|pi|vibe):/.test(row.label)) {
       shadowedOnce.add(id)
       // The chat's project dir, named: the snap and the runner must not depend on the module's own cwd.
       const sid = await enqueueShadow($, { of: id, prompt: String(e.prompt), label: row.label, edit: !READ_ONLY_AGENT.test(type), cwd: myProject || undefined, asOf: Date.now() }).catch(() => null)
@@ -2062,7 +2108,7 @@ export const register: Register = on => {
     const modelText = (j: Job) => (
       <Box flexDirection="row">
         <Text color={statusColor(j.status)}>{`${statusMark(j.status)} `}</Text>
-        <Text color={modelColor(j.delegate, j.model)} bold>{j.model}</Text>
+        <Text color={modelColor(j.delegate, j.model, j.family)} bold>{j.tier || j.model}</Text>
         <Text dimColor>{`${j.effort ? '@' + j.effort : ''} · ${j.delegate} · `}</Text>
         <Text>{`${fmtDur(elapsed(j, now))} `}</Text>
         <Text wrap="truncate-end">{`${j.label}${rowTag(j)}`}</Text>
@@ -2100,7 +2146,7 @@ export const register: Register = on => {
           {cycle('5', 'Live lines per running job', String(s.tail), ['0', '1', '2', '3', '5'].map(n => ({ value: n, label: n })), x => ({ tail: Number(x) || 0 }))}
           {cycle('6', 'Show Claude subagents', s.claude === false ? 'off' : 'on', onOff, x => ({ claude: x === 'on' }))}
           {cycle('7', 'Wallet rows in the status line', s.statusline === false ? 'off' : 'on', onOff, x => ({ statusline: x === 'on' }))}
-          {cycle('8', 'Shadow every agent with pi', s.shadow ? 'on' : 'off', onOff, x => ({ shadow: x === 'on' }))}
+          {cycle('8', 'Shadow Codex, AGY and subagents with pi', s.shadow ? 'on' : 'off', onOff, x => ({ shadow: x === 'on' }))}
           {cycle('9', 'Parallel shadows', String(shadowParallel(s.shadowParallel)), ['1', '2', '4', '8'].map(n => ({ value: n, label: n })), x => ({ shadowParallel: Number(x) }))}
           {cycle('0', 'Subagent steering', s.steer, ['off', 'advise', 'enforce'].map(value => ({ value, label: value })), x => ({ steer: x as Settings['steer'] }))}
           <Text dimColor wrap="wrap">Advise suggests models. Under Fable / Mythos / Opus, enforce defaults to Haiku for read-only agents and Sonnet otherwise.</Text>
@@ -2138,12 +2184,12 @@ export const register: Register = on => {
               <Box flexDirection="column">
                 <Box flexDirection="row">
                   <Text>{x.trial ? '◆ ' : '  '}</Text>
-                  <Text color={modelColor(x.delegate === 'codex' || x.delegate === 'pi' ? x.delegate : 'agy', x.model)} bold wrap="truncate-end">{x.model}</Text>
+                  <Text color={modelColor(delegateOf(x.delegate), x.model, x.family)} bold wrap="truncate-end">{x.tier || x.model}</Text>
                   <Text dimColor>{` · ${x.delegate}`}</Text>
                 </Box>
                 <Text wrap="truncate-end">{`    ${x.runs} run${x.runs === 1 ? '' : 's'} · ok ${pct(x.ok, counted)} · stuck ${pct(x.stuck, counted)} · fail ${pct(x.failed, counted)}`}</Text>
                 <Text dimColor wrap="truncate-end">{`    judged ${x.graded ? `${x.pass}/${x.rework}/${x.fail} · pass ${pct(x.pass, x.graded)}` : '–'}${x.medDur != null ? ' · ' + fmtDur(Math.round(x.medDur)) : ''}${x.medTokens != null ? ' · ' + kTok(x.medTokens) + ' tok' : ''}${money}`}</Text>
-                {x.verdict && <Text color={verdictColor(x.verdict)} wrap="wrap">{`    ${x.verdict}${x.why ? ' — ' + x.why : ''}`}</Text>}
+                {x.verdict && <Text color={verdictColor(x.verdict)} wrap="wrap">{`    ${x.verdict}${x.watched ? ' (information only)' : ''}${x.why ? ' — ' + x.why : ''}`}</Text>}
                 <Text>{' '}</Text>
               </Box>
             )
@@ -2168,6 +2214,7 @@ export const register: Register = on => {
             {live && !isAgentRow(job) && <Button key="extend" hotkey="e" label="+5 min" plain onPress={() => toast(extendJob($, job.id, 300))} />}
           </Box>
           {modelText(job)}
+          {job.delegate === 'vibe' && <Text dimColor wrap="wrap">{`id ${job.model} · tier ${job.tier || '—'} · family ${job.family || '—'} · publisher ${job.publisher || '—'}`}</Text>}
           {job.steered && <Text dimColor>{`steered ${job.steered}`}</Text>}
           {job.brief && <Text dimColor italic>{job.brief}</Text>}
           {job.cwd && <Text dimColor wrap="truncate-end">{`cwd: ${dirShort(job.cwd)}`}</Text>}
@@ -2185,6 +2232,8 @@ export const register: Register = on => {
 
     // A subagent that dispatched folds into its jobs (they say "via …"); Claude rows can be hidden.
     const parents = new Set(list.filter(j => j.parent).map(j => j.parent!))
+    const vibeLegend = new Map<string, string>()
+    for (const j of list) if (j.delegate === 'vibe' && j.family) vibeLegend.set(j.family, vibeColor(j.family))
     const drivers = new Map(list.filter(j => isAgentRow(j) && parents.has(j.id)).map(j => [j.id, j] as const))
     const listed = [...list].filter(j => !isAgentRow(j) || (s.claude !== false && !drivers.has(j.id))).sort((a, b) => b.startedAt - a.startedAt)
     // A shadow (a pi run beside another agent, for the record) is one line under the row it shadows;
@@ -2220,7 +2269,7 @@ export const register: Register = on => {
         </Box>
         {spentNote ? <Text dimColor>{spentNote}</Text> : null}
         <Text>{' '}</Text>
-        {shown.length === 0 && <Text dimColor>{s.claude === false ? 'No external dispatches yet — the dispatch tool (agy / codex) lists them here.' : 'No external dispatches yet — dispatches (agy / codex) and Claude subagents are listed here.'}</Text>}
+        {shown.length === 0 && <Text dimColor>{s.claude === false ? 'No external dispatches yet — the dispatch tool (agy / codex / vibe / pi) lists them here.' : 'No external dispatches yet — dispatches (agy / codex / vibe / pi) and Claude subagents are listed here.'}</Text>}
         {shown.map((j, i) => {
           const live = isLive(j)
           return (
@@ -2233,7 +2282,7 @@ export const register: Register = on => {
               </Box>
               <Box flexDirection="row">
                 <Text>{IND}</Text>
-                <Text color={modelColor(j.delegate, j.model)} bold>{j.model}</Text>
+                <Text color={modelColor(j.delegate, j.model, j.family)} bold>{j.tier || j.model}</Text>
                 <Text dimColor>{`${j.effort ? ' @' + j.effort : ''} · ${j.delegate}${j.parent && drivers.has(j.parent) ? ` · via ${drivers.get(j.parent)!.agentType ?? 'subagent'} “${drivers.get(j.parent)!.label}”` : ''}`}</Text>
               </Box>
               {j.brief && j.brief !== j.label && <Text dimColor italic wrap="truncate-end">{IND + j.brief}</Text>}
@@ -2249,7 +2298,7 @@ export const register: Register = on => {
             </Box>
           )
         })}
-        {shown.length > 0 && <Box flexDirection="row">{MODEL_LEGEND.map(([name, c]) => (name === 'pi'
+        {shown.length > 0 && <Box flexDirection="row">{[...MODEL_LEGEND, ...vibeLegend].map(([name, c]) => (name === 'pi'
           ? <Box flexDirection="row">{PI_LOGO.map(k => <Text color={k}>▪</Text>)}<Text color={c}>{` ${name}  `}</Text></Box>
           : <Text color={c}>{`■ ${name}  `}</Text>))}</Box>}
       </Box>
@@ -2359,7 +2408,7 @@ export const register: Register = on => {
     const urow = (key: string, name: string, r: UsageRow, color?: string, extra: Record<string, unknown> = {}) => (
       <Box key={key} flexDirection="row"><Text color={color} {...extra}>{fit(name, UN)}</Text><Text>{nums(r)}</Text></Box>
     )
-    const walletColor = (wl: string) => (wl === 'claude' ? CLAUDE : wl === 'codex' ? CODEX : wl === 'pi' ? PI : '#4285f4')
+    const walletColor = (wl: string) => (wl === 'claude' ? CLAUDE : wl === 'codex' ? CODEX : wl === 'pi' ? PI : wl === 'vibe' ? VIBE : '#4285f4')
     const periodText = !u ? '' : u.period === 'today' ? 'today' : u.period === 'all' ? `all, since ${u.from ?? '—'}` : `${u.period}, from ${u.from ?? '—'}`
     const splitAccounts = u ? u.accounts.filter(a => u.accounts.filter(b => b.wallet === a.wallet).length > 1) : []
     const usageSection = (
@@ -2381,7 +2430,7 @@ export const register: Register = on => {
             {splitAccounts.length > 0 && <Box flexDirection="column"><Text>{' '}</Text><Text dimColor>by account</Text></Box>}
             {splitAccounts.map(a => urow(`a-${a.wallet}-${a.label}`, ` ${a.wallet} ${a.label.split('@')[0] ?? a.label}`, a, walletColor(a.wallet), a.label === 'unattributed' ? { dimColor: true } : {}))}
             {u.models.length > 0 && <Box flexDirection="column"><Text>{' '}</Text><Text dimColor>by model</Text></Box>}
-            {u.models.slice(0, 10).map(m => urow(`m-${m.wallet}-${m.model}`, ` ${m.model}${m.priced ? '' : ' (no $)'}`, m, modelColor(m.wallet === 'codex' ? 'codex' : m.wallet === 'agy' ? 'agy' : m.wallet === 'pi' ? 'pi' : 'claude', m.model)))}
+            {u.models.slice(0, 10).map(m => urow(`m-${m.wallet}-${m.model}`, ` ${m.tier || m.model}${m.priced ? '' : ' (no $)'}`, m, modelColor(m.wallet === 'claude' ? 'claude' : delegateOf(m.wallet), m.model, m.family)))}
             {u.modelCount > 10 && <Text dimColor>{` … ${u.modelCount - 10} more — /multiclaude:usage ${u.period}`}</Text>}
             <Text>{' '}</Text>
             <Text dimColor>≈ $ = API list price of the same tokens, not a bill</Text>
@@ -2422,6 +2471,15 @@ export const register: Register = on => {
             label(` ${p.pool}${p.exhausted ? ' ✗' : ''}`, agyColor(p.pool)),
             p.fiveHour ?? undefined, null, p.weekly))
           : <Text dimColor> no figures</Text>}
+        {w.vibe ? (
+          <Box flexDirection="column">
+            <Text>{' '}</Text>
+            {head(w.vibe.name || 'Mistral Vibe', VIBE, w.vibe.pct == null ? 'budget unknown' : `monthly${w.vibe.payg ? ' · PAYG on' : ''}${w.vibe.exhausted ? ' · exhausted' : ''}`)}
+            {w.vibe.pct == null
+              ? <Text wrap="wrap">{` today ${w.vibe.today.runs} runs · ${tok(w.vibe.today.tokens)} tok / 7d ${w.vibe.d7.runs} runs · ${tok(w.vibe.d7.tokens)} tok`}</Text>
+              : <Box flexDirection="row">{label(' all models', VIBE)}{cell(w.vibe.pct, null, VIBE)}<Text dimColor>{w.vibe.reset ? 'reset ' + new Date(w.vibe.reset).toISOString().slice(0, 10) : ''}</Text></Box>}
+          </Box>
+        ) : null}
         {w.pi ? (
           <Box flexDirection="column">
             <Text>{' '}</Text>

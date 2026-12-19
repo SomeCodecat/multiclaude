@@ -4,7 +4,7 @@
 // of availability/tier/health commands and interpreting them itself.
 //
 //   0.1 opt-out      — 'orchestrate: off' in the project CLAUDE.md
-//   0.2 availability — codex / agy CLIs (+ the optional companion plugins)
+//   0.2 availability — codex / agy / vibe / pi CLIs (+ the optional companion plugins)
 //   0.3 bands        — Codex bands (mech/std/hard/max) resolved by ROLE off the
 //                      live catalog; AGY tiers resolved by family + version +
 //                      effort off `agy models`. Bare ids only — a display name
@@ -18,15 +18,15 @@
 // models behind the bands today, how full the wallets are. The block above is
 // written for the model.
 //
-// Pure Node, cross-platform, no python3. Re-run per session; cache in context.
+// Cross-platform. Re-run per session; cache in context.
 import { readFileSync } from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HOME, which, run, stamp } from './lib/mc.mjs';
 import { codexCatalog, resolveCodexBands, agyModels, agyDownText, resolveAgyTiers, piModels, resolvePiBands } from './lib/models.mjs';
 import { summarize } from './scorecard.mjs';
-import { codexState } from './lib/wallets.mjs';
+import { vibeAccount, resolveVibeTiers, vibeDownText } from './lib/vibe.mjs';
+import { codexState, vibeUsage, vibeSummary } from './lib/wallets.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const smoke = process.argv.slice(2).includes('--smoke');
@@ -36,11 +36,14 @@ const p = (s) => out.push(s);
 const done = () => { console.log((card ? cardLines() : out).join('\n')); process.exit(0); };
 
 // The card: plain lines for a person, built from what the sections below found.
-const seen = { codex: null, agy: null, pi: null };
+const seen = { codex: null, agy: null, vibe: null, pi: null };
 const bare = (id) => String(id || '').replace(/-(low|medium|high|xhigh|max|ultra)$/, '');
+let snapshot;
+try { snapshot = JSON.parse(readFileSync(path.join(process.env.XDG_CACHE_HOME || path.join(HOME, '.cache'), 'multiclaude', 'usage.json'), 'utf8')); }
+catch { /* cold */ }
 function walletLine() {
   try {
-    const f = JSON.parse(readFileSync(path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'multiclaude', 'usage.json'), 'utf8'));
+    const f = snapshot;
     const pct = (n) => (typeof n === 'number' ? `${Math.round(n)}%` : '?');
     const parts = [];
     if (f.codex) parts.push(f.codex.exhausted ? 'Codex out of quota' : `Codex ${(f.codex.windows || []).map((w) => `${w.label} ${pct(w.pct)}`).join(' · ') || '?'}`);
@@ -53,10 +56,11 @@ function cardLines() {
   const l = ['multiclaude — who does the work in this chat'];
   l.push(`  Codex   ${seen.codex || 'not checked'}`);
   l.push(`  AGY     ${seen.agy || 'not checked'}`);
+  if (seen.vibe) l.push(`  Vibe    ${seen.vibe}`);
   if (seen.pi) l.push(`  pi      ${seen.pi}`);
   const w = walletLine();
   if (w) l.push(`  Used    ${w}`);
-  l.push('  More    /delegates (jobs)  ·  /wallets (limits)  ·  /multiclaude:probe (every band and its model)');
+  l.push('  More    /delegates (jobs)  ·  /wallets (limits)  ·  /multiclaude:probe (all bands and tiers)');
   return l;
 }
 
@@ -84,10 +88,25 @@ const agyOk = !!which('agy');
 let codexOut = null;
 if (codexOk) { try { const st = codexState(); if (st.out) codexOut = st; } catch { /* no data */ } }
 const untilTxt = (t) => (t ? ` until ${new Date(t).toISOString().replace('T', ' ').slice(0, 16)} UTC` : '');
-p(codexOk ? (codexOut ? `  codex: present — QUOTA EXHAUSTED (${codexOut.why}${untilTxt(codexOut.until)}) — do NOT dispatch Codex; route Codex-shaped work to AGY (§5)` : '  codex: present')
+p(codexOk ? (codexOut ? `  codex: present — QUOTA EXHAUSTED (${codexOut.why}${untilTxt(codexOut.until)}) — do NOT dispatch Codex; route suitable work to Vibe or AGY (§5)` : '  codex: present')
   : '  codex: MISSING — install: curl -fsSL https://chatgpt.com/codex/install.sh | sh   then: codex login');
 p(agyOk ? '  agy:   present'
   : '  agy:   MISSING — install: curl -fsSL https://antigravity.google/cli/install.sh | bash   then authenticate');
+const vibeOk = !!which('vibe');
+const vibeTiers = resolveVibeTiers();
+const va = vibeOk ? await vibeAccount({ local: true }) : {};
+const last = snapshot?.vibe;
+const cached = va.signedIn && last?.pct != null && (!last.reset || last.reset > Date.now()) ? last : null;
+const vu = await vibeUsage({ cached: va.budget ?? cached });
+const vibeState = !vibeOk ? 'MISSING — optional: uv tool install mistral-vibe, then vibe --setup'
+  : va.signedIn === false ? vibeDownText
+    : !vibeTiers.length ? 'no catalog — run vibe --setup and start vibe once'
+      : vu?.exhausted ? 'QUOTA EXHAUSTED — route elsewhere (§5)'
+        : `present${va.signedIn ? ' · signed in' : ' · sign-in unknown'}`;
+p(`  vibe:  ${vibeState}${vu ? ' · ' + vibeSummary(vu) : ''}`);
+const roles = vibeTiers.filter((m) => m.role).map((m) => `${m.role} ${m.tier}`);
+const more = vibeTiers.length - roles.length;
+seen.vibe = [vibeState, ...(vibeOk ? roles : []), vibeOk && more && `+${more} more`, vu && vibeSummary(vu)].filter(Boolean).join(' · ');
 // pi is optional (a self-hosted model through the pi harness): shown only when installed.
 const piOk = !!which('pi');
 if (piOk) p('  pi:    present — TRIAL delegate (self-hosted model; coding tasks only, every run judged and graded: orchestrate §10)');
@@ -151,6 +170,17 @@ if (agyOk) {
   }
 }
 
+if (vibeOk && vibeTiers.length) {
+  p('  vibe tiers — dispatch: node "${CLAUDE_PLUGIN_ROOT}/scripts/dispatch.mjs" vibe [--model <tier or id>] [--effort <level>]');
+  for (const m of vibeTiers) {
+    const hint = m.role === 'default' ? '   (default · flagship)' : m.role === 'everyday' ? '   (everyday · mechanical work)' : '';
+    p(`    ${m.tier} = ${m.id} @ ${m.effort || '—'}   // ${m.familyName} · ${m.publisher || '—'} · levels ${m.efforts.join('|') || '—'} · ${m.description || '—'}${hint}`);
+  }
+  p('    Mistral Vibe · one monthly wallet · grade each model separately for now · edits are unsandboxed.');
+  const pending = summarize({ delegate: 'vibe' }).ungraded;
+  if (pending.length) p(`    ungraded vibe runs: ${pending.slice(-6).map((u) => u.job).join(', ')} — grade them (dispatch_grade)`);
+}
+
 // ── 0.3 pi bands (pi's default model at three efforts: three ids, or one id at three levels — never hardcoded) ──
 let pb = { ok: false };
 if (piOk) {
@@ -185,7 +215,7 @@ if (piOk) {
 }
 
 seen.codex = !codexOk ? 'not installed — /multiclaude:setup shows the install command'
-  : codexOut ? `out of quota${untilTxt(codexOut.until)} — its work goes to AGY`
+  : codexOut ? `out of quota${untilTxt(codexOut.until)} — use Vibe or AGY where suitable`
     : cb.ok ? `ready · everyday ${cb.std ? cb.std.model : '?'}${cb.hard && (!cb.std || cb.hard.model !== cb.std.model) ? ` · hard tasks ${cb.hard.model}` : ''}` : 'installed, but its model list could not be read';
 seen.agy = !agyOk ? 'not installed — /multiclaude:setup shows the install command'
   : !tiers.ok ? agyDownText()
@@ -210,9 +240,11 @@ if (smoke) {
   if (agyOk && tier) {
     sa = healthy(run(process.execPath, [dispatch, 'agy', '--model', tier, '--timeout', '120', '--quiet', '--', 'reply with exactly: OK'], { timeout: 130000 }));
   }
+  let sv = '';
+  if (vibeOk && vibeTiers.length && va.signedIn !== false && !vu?.exhausted) sv = ` · vibe=${healthy(run(process.execPath, [dispatch, 'vibe', '--timeout', '120', '--no-auto-extend', '--quiet', '--', 'reply with exactly: OK'], { timeout: 145000 }))}`;
   let spi = '';
   if (piOk && pb.ok) spi = ` · pi=${healthy(run(process.execPath, [dispatch, 'pi', '--model', pb.lo, ...(pb.efforts ? ['--effort', pb.efforts.lo] : []), '--timeout', '120', '--quiet', '--', 'reply with exactly: OK'], { timeout: 130000 }))}`;
-  p(`  health: codex=${sc} · agy=${sa}${spi}`);
+  p(`  health: codex=${sc} · agy=${sa}${sv}${spi}`);
 } else {
   p('  health: not run — pass --smoke to round-trip each CLI through dispatch.mjs (catches auth/backend breakage; costs a little external quota)');
 }
