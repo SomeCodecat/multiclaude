@@ -173,6 +173,12 @@ let ok = 0, miss = 0;
 const pass = (m) => { console.log(`  ✓ ${m}`); ok++; };
 const fail = (m, fix) => { console.log(`  ✗ ${m}\n      fix: ${fix}`); miss++; };
 const note = (m) => console.log(`  · ${m}`);
+// Decision for the login-shell check below: which of node/git a `bash -lc 'command -v …'`
+// found (one path per line, so the name is the line's basename). Pure, so a test can drive it.
+const loginShellTools = (found) => {
+  const missing = ['node', 'git'].filter((n) => !found.includes(n));
+  return { ok: missing.length === 0, missing };
+};
 
 const RULE = '═'.repeat(56);
 if (MODE !== 'companions') {
@@ -499,6 +505,17 @@ if (which('codex')) {
   pass(`codex installed${v ? ` (${v})` : ''}`);
   if (run('codex', ['login', 'status'], { timeout: 20000 }).ok) pass('codex logged in');
   else fail('codex not logged in', 'codex login');
+  // Codex runs its shell commands in a login shell (`bash -lc …`); on Debian /etc/profile
+  // resets PATH and nvm loads only from ~/.bashrc in interactive shells, so `node` can be
+  // "command not found" there although this runner itself runs on node. A warning, never a
+  // fail: the summary count must not change.
+  if (process.platform !== 'win32' && which('bash')) {
+    const r = run('bash', ['-lc', 'command -v node; command -v git'], { timeout: 15000 });
+    const found = (r.stdout || '').split('\n').map((l) => path.basename(l.trim())).filter((b) => b === 'node' || b === 'git');
+    const d = loginShellTools(found);
+    if (d.ok) pass('node and git reachable from a login shell (what Codex runs commands in)');
+    else note(`${d.missing.join(' and ')} not found in a login shell (bash -lc) — Codex runs its commands in one; add the directory to PATH in ~/.profile (nvm is only loaded by ~/.bashrc in interactive shells), e.g. ${path.dirname(process.execPath)} — the directory of the node running setup`);
+  }
 } else {
   fail('codex CLI', 'curl -fsSL https://chatgpt.com/codex/install.sh | sh   (then: codex login)');
 }
