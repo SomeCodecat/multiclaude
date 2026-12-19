@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
-import { build, verdictOf, RULES, TRIAL } from '../scripts/scorecard.mjs';
+import { build, verdictOf, RULES, TRIAL, WATCHED } from '../scripts/scorecard.mjs';
 
 const CARD = fileURLToPath(new URL('../scripts/scorecard.mjs', import.meta.url));
 const ts = new Date().toISOString();
@@ -23,6 +23,18 @@ test('pi is the trial delegate; fewer than the minimum graded runs is UNDECIDED'
   const r = build(runs, runs.map((x) => grade(x, 'pass')));
   assert.equal(row(r, 'm').verdict, 'UNDECIDED');
   assert.equal(row(r, 'm').graded, RULES.minGraded - 1);
+});
+
+test('Vibe is watched, never on trial: verdict for information and outstanding grades exclude infra', () => {
+  assert.ok(WATCHED.has('vibe') && !TRIAL.has('vibe'));
+  const runs = Array.from({ length: 5 }, () => runOf('vibe', 'elm', 'SUCCESS'));
+  const pending = runOf('vibe', 'elm', 'BUDGET');
+  const infra = ['QUOTA', 'CAPACITY', 'AUTH'].map((st) => runOf('vibe', 'elm', st));
+  const result = build([...runs, ...infra, pending], runs.map((r) => grade(r, 'pass')));
+  const v = row(result, 'elm');
+  assert.deepEqual([v.trial, v.watched, v.infra, v.verdict], [false, true, 3, 'VIABLE']);
+  assert.deepEqual(result.ungraded.map((r) => r.job), [pending.job]);
+  assert.deepEqual(result.headToHead, []);
 });
 
 test('VIABLE needs the pass rate and a low stuck rate', () => {

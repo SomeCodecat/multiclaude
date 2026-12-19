@@ -12,6 +12,7 @@
 //           events: cumulative totals, counted as deltas; model from turn_context).
 //   AGY     the runner's job files (proof line: in/out/think/cached). AGY runs made
 //           outside dispatch.mjs are not seen (agy keeps no readable token log).
+//   VIBE / PI  runner jobs too, each its own wallet. Vibe includes cache reads in input.
 // Scans are incremental (byte offset per file) and aggregate into day buckets in
 // <cache>/multiclaude/tracker.json, so totals outlive the CLIs' own retention.
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, lstatSync, statSync, openSync, readSync, closeSync, renameSync, rmSync, existsSync } from 'node:fs';
@@ -27,7 +28,7 @@ const LOCK = STATE + '.lock';
 const JOBS_DIR = path.join(CACHE_DIR, 'jobs');
 const CODEX_HOME = process.env.CODEX_HOME || path.join(HOME, '.codex');
 const DEDUPE_KEEP = 300;
-// 'cost' = USD the provider itself reported for the run (pi jobs), kept beside the tokens.
+// 'cost' = USD the provider itself reported for the run (pi / Vibe jobs), kept beside the tokens.
 const FIELDS = ['in', 'cacheRead', 'cacheWrite', 'cacheWrite1h', 'out', 'reasoning', 'calls', 'cost'];
 
 const readJson = (f, d = null) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return d; } };
@@ -203,12 +204,13 @@ function scanCodex(state) {
   return n;
 }
 
-// ── AGY and pi (runner job files) ──
+// ── AGY, Vibe and pi (runner job files) ──
 const num = (s) => Number(String(s ?? '').replace(/,/g, '')) || 0;
 const poolOf = (model) => (/argon/i.test(model) ? 'argon' : /^(claude|gpt)/i.test(model) ? 'claude' : 'gemini');
-function scanAgy(state) {
-  let n = 0, entries = [];
-  try { entries = readdirSync(JOBS_DIR).filter(f => f.endsWith('.json')); } catch { return 0; }
+function scanJobs(state) {
+  const count = { agy: 0, pi: 0, vibe: 0 };
+  let entries = [];
+  try { entries = readdirSync(JOBS_DIR).filter(f => f.endsWith('.json')); } catch { return count; }
   for (const f of entries) {
     const id = f.slice(0, -5);
     if (state.jobs[id]) continue;
@@ -216,20 +218,21 @@ function scanAgy(state) {
     if (!m || m.status === 'running' || m.status === 'queued') continue;
     const at = m.endedAt || m.updatedAt || m.startedAt || Date.now();
     state.jobs[id] = at;
-    if ((m.delegate !== 'agy' && m.delegate !== 'pi') || !m.proof) continue;
+    if (!Object.hasOwn(count, m.delegate) || !m.proof) continue;
     const model = /\bmodel=([^\s@\]]+)/.exec(m.proof)?.[1] || m.model || '?';
     const t = /\(in ([\d,]+)\/out ([\d,]+)(?:\/think ([\d,]+))?(?:\/cached ([\d,]+))?\)/.exec(m.proof);
     if (!t) continue;
     const u = { in: num(t[1]), out: num(t[2]), reasoning: num(t[3]), cacheRead: num(t[4]), calls: 1 };
     // only what the gateway itself reported: a list-price figure (costKind 'list') is worked out again in report()
-    if (m.delegate === 'pi') add(state, at, 'pi', 'pi', model, { ...u, cost: m.costKind === 'list' ? 0 : +m.cost || 0 });
+    if (m.delegate === 'vibe') u.in = Math.max(0, u.in - u.cacheRead);
+    if (m.delegate !== 'agy') add(state, at, m.delegate, m.delegate, model, { ...u, cost: m.costKind === 'list' ? 0 : +m.cost || 0 });
     else add(state, at, 'agy', poolOf(model), model, u);
-    n++;
+    count[m.delegate]++;
   }
   // forget job ids past the runner's 14-day retention
   const cut = Date.now() - 30 * 86400_000;
   for (const [id, at] of Object.entries(state.jobs)) if (at < cut) delete state.jobs[id];
-  return n;
+  return count;
 }
 
 // One incremental scan under a lock (another scan in progress → skip, read the state).
@@ -245,7 +248,7 @@ export function scan() {
   try {
     const state = readJson(STATE) || emptyState();
     const t0 = Date.now();
-    const counted = { claude: scanClaude(state), codex: scanCodex(state), agy: scanAgy(state) };
+    const counted = { claude: scanClaude(state), codex: scanCodex(state), ...scanJobs(state) };
     // drop file records for files that are gone
     for (const f of Object.keys(state.files)) if (!existsSync(f)) delete state.files[f];
     state.scannedAt = Date.now();
@@ -274,7 +277,7 @@ export function report(state, { since = '7d' } = {}) {
     if (day < from) continue;
     for (const [key, b] of Object.entries(buckets)) {
       const [wallet, account, model] = key.split('\t');
-      // A price (list or the overrides file) wins; a pi model without one shows what its gateway billed.
+      // A price (list or the overrides file) wins; a pi / Vibe model without one shows what its gateway billed.
       const usd = costOf(prices.lookup(model), b) ?? (b.cost > 0 ? b.cost : null);
       const withUsd = (m, k, init) => {
         const r = m.get(k) || { ...init, usd: 0, unpriced: 0 };

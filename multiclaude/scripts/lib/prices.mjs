@@ -101,7 +101,7 @@ export function costOf(price, u) {
 }
 
 // ≈ USD at list price for one runner job, from the usage its CLI reported
-// ({ input_tokens, output_tokens, cache_read_tokens | cached_input_tokens }). Codex counts
+// ({ input_tokens, output_tokens, cache_read_tokens | cached_input_tokens }). Codex and Vibe count
 // cached input inside input_tokens (the OpenAI convention); agy and pi report it apart.
 // A pi id may be `provider/id`. null = no price known for the model, or no usage.
 export function runCost(prices, delegate, model, usage) {
@@ -110,6 +110,6 @@ export function runCost(prices, delegate, model, usage) {
   const price = prices.lookup(id) || (id.includes('/') ? prices.lookup(id.slice(id.indexOf('/') + 1)) : null);
   if (!price) return null;
   const cached = usage.cache_read_tokens ?? usage.cached_input_tokens ?? 0;
-  const fresh = Math.max(0, (usage.input_tokens || 0) - (delegate === 'codex' ? cached : 0));
+  const fresh = Math.max(0, (usage.input_tokens || 0) - ((delegate === 'codex' || delegate === 'vibe') ? cached : 0));
   return costOf(price, { in: fresh, cacheRead: cached, out: usage.output_tokens || 0 });
 }

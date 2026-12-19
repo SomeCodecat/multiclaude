@@ -30,13 +30,16 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/scorecard.mjs" 7d --json
 ## Reading it
 
 - **ok / stuck / fail** are what the runner saw: `SUCCESS`; `LOOP`, `TIMEOUT` or
-  a run the orchestrator stopped and graded fail; any other failure. `QUOTA` and
-  `CAPACITY` runs are left out: the wallet was empty, the model did nothing wrong.
+  a run the orchestrator stopped and graded fail; any other failure. `QUOTA`,
+  `CAPACITY` runs and `AUTH` failures are infrastructure issues and are excluded.
 - **judged p/r/f** are the orchestrator's grades. A run that ended `SUCCESS` can
   still be a fail: the runner only knows that the CLI returned an answer.
 - **Trial verdict** (rows marked ◆): `UNDECIDED` below 5 graded runs; `VIABLE`
   at ≥ 70 % pass with ≤ 15 % stuck; `MARGINAL` at ≥ 70 % pass + rework with
   ≤ 30 % stuck (usable only with every result reviewed); else `NOT VIABLE`.
+- **Vibe** is graded for now, the grades decide later tweaks. Its verdict uses
+  the same thresholds for information only. Route by task and wallet headroom
+  regardless of the verdict.
 - **Bake-offs** pair runs of the same task text on different models (or runs
   linked with `vs`), and count how the trial model did against the others.
 
@@ -49,5 +52,5 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/scorecard.mjs" grade <job> pass|rework|fail 
   --gates "tests 14/14, diff read" --note "why" [--vs <other job>] [--kind bugfix]
 ```
 
-Grade only after the gates ran (orchestrate §3). Every pi job needs a grade;
-grades on Codex / AGY jobs give the reference the trial model is rated against.
+Grade only after the gates ran (orchestrate §3). Grade each pi and Vibe result once, excluding infrastructure failures.
+Grades on Codex / AGY jobs give the reference the trial model is rated against.

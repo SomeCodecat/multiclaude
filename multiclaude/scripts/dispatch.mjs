@@ -7,6 +7,7 @@
 //
 //   node dispatch.mjs agy   --model <id> [--effort e] [--edit] [--timeout S] [--out F] [--cd D] [--quiet]
 //   node dispatch.mjs codex --model <id> [--effort e] [--sandbox M] [--timeout S] [--out F] [--cd D] [--quiet]
+//   node dispatch.mjs vibe [--model <id>] [--effort e] [--edit] [--max-tokens N] [--timeout S] …
 //   node dispatch.mjs pi    --model <id> [--edit] [--max-steps N] [--checkpoint N] [--max-tokens N] [--timeout S] …
 //
 //   pi (TRIAL delegate — a self-hosted model through the pi harness, e.g. a local
@@ -24,20 +25,21 @@
 //                   it to judge progress (let it run, or dispatch_cancel).
 //
 //   prompt  : stdin (heredoc / file redirect) — or `--prompt-file F`, or `-- text…`
-//   --edit  : agy only — allow file edits + commands (--dangerously-skip-permissions).
+//   --edit  : vibe — unsandboxed --auto-approve, else --approval-policy ask (denials do not end a run).
+//             agy — allow file edits + commands (--dangerously-skip-permissions).
 //             Without it agy runs read-only-ish: headless mode auto-DENIES every
 //             command except a read-only allowlist (AGY_READ_CMDS: git status/
 //             log/diff…, ls, grep, sed -n …, passed via --settings), and a
 //             denial ends the run: exit 3 + the denied actions so you can
 //             re-dispatch.
-//   --max-tokens N : agy / pi — stop the run cleanly (agy status=BUDGET, pi status=LOOP;
+//   --max-tokens N : agy / vibe / pi — stop the run cleanly (agy and vibe status=BUDGET, pi status=LOOP;
 //             pi counts cached input at a tenth, what it costs) once the
 //             model calls have used N tokens. Default 350k on the small AGY
 //             claude pool (Claude / GPT models), none on Gemini; 0 disables.
 //   --fallback ID : agy only — if the preflight finds the model's pool
 //             exhausted, run on this model instead (nothing spent yet).
 //   --no-preflight : skip the quota check (AGY pool via `agy /usage`, cached 60 s;
-//                    Codex: a usage-limit refusal / full window in its session logs).
+//                    Vibe: monthly budget unless pay-as-you-go is on. Codex: a usage-limit refusal / full window in its session logs).
 //   --no-preamble  : don't prepend the dispatcher header (model id, disclosure
 //             rule, final-report rule; + read discipline on agy).
 //   --extend ID SECONDS : add time to a running --job (also dispatch_extend);
@@ -65,7 +67,7 @@
 //   --base REV : with --shadow-of + --worktree: the commit the shadow's worktree
 //             starts at (the caller's HEAD when the real agent started).
 //   --no-shadow-request : do not ask the chat's module for a pi shadow. A --job run that is not
-//             pi, not a shadow and not --reference leaves <id>.shadow-request (0600) in the jobs dir;
+//             pi or vibe, not a shadow and not --reference leaves <id>.shadow-request (0600) in the jobs dir;
 //             the module of its chat claims it (shadow.mjs claim) when setting 8 is on, and the run
 //             then writes its reference record. The module passes this flag for its own jobs.
 //   --background TAG : housekeeping no one in the chat asked for (shadow.mjs auto passes
@@ -74,7 +76,7 @@
 //   --reference : this run is the real agent of a shadow pair: its prompt,
 //             answer and the patch it made go to the shadow records too.
 //   --no-shell : pi with --edit, but without the bash tool.
-//   --band lo|med|hi : pi without --model — that band of today's catalog.
+//   --band lo|med|hi : pi / vibe without --model — that band of today's catalog.
 //   --effort e : pi — the thinking level (`pi --thinking`) for a model whose id
 //             names no effort and that pi lists as a thinking model: low | medium |
 //             high | xhigh | max (ultra = max), off (= none), minimal. Not given →
@@ -103,7 +105,7 @@
 // Pure Node, cross-platform.
 import { spawn, spawnSync } from 'node:child_process';
 import readline from 'node:readline';
-import { readFileSync, writeFileSync, appendFileSync, mkdirSync, readdirSync, statSync, unlinkSync, existsSync, rmSync, realpathSync } from 'node:fs';
+import { readFileSync, writeFileSync, appendFileSync, mkdirSync, mkdtempSync, readdirSync, statSync, unlinkSync, existsSync, rmSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
@@ -112,6 +114,7 @@ import { which, nfmt } from './lib/mc.mjs';
 import { spawnable } from './lib/spawn.mjs';
 import { codexCatalog, isCodexModel, resolveCodexBands, agyModels, agyModelsFailure, agyDownText, isAgyModel, resolveAgyTiers, piModels, findPiModel, resolvePiBands, piExtensionArgs, piTakesEffort, piThinking, PI_THINKING, EFFORT_ORDER } from './lib/models.mjs';
 import { agyUsage, agyPoolState, codexState } from './lib/wallets.mjs';
+import { vibeCatalog, findVibeModel, resolveVibeBands, vibeEffort, vibeAccount, vibeDownText } from './lib/vibe.mjs';
 import { loadPrices, runCost } from './lib/prices.mjs';
 import { writeRecord, writeRating, treeSnap, snapCommit, patchBetween, piRules, rulesHash, SNAP_SUBJECT, judgeOn, judgeCeiling } from './lib/shadow.mjs';
 import { acquireSlot } from './lib/pislots.mjs';
@@ -160,6 +163,7 @@ const preambleFor = (cli, model, edit, dir, pi = []) => [
   '- Only your LAST message is returned to the caller: end with a self-contained final report (what changed, file paths, test results, open issues). Progress chatter before it is discarded.',
   ...(cli === 'agy' ? READ_RULES : []),
   ...(cli === 'agy' && !edit ? noEditRules(dir) : []),
+  ...(cli === 'vibe' && !edit ? ['- Reading files and read-only shell commands work. Writes are refused. Do not retry a refused call.'] : []),
   ...(cli === 'pi' ? pi : []),
   '',
   '---',
@@ -247,8 +251,8 @@ if (argv[0] === '--cancel') {   // --cancel <job id>: the running runner picks i
   process.stdout.write(`job ${id}: cancel requested — the runner stops the delegate within 2 s\n`); process.exit(0);
 }
 const which_ = argv.shift();
-if (!['agy', 'codex', 'pi'].includes(which_)) {
-  err('usage: dispatch.mjs <agy|codex|pi> --model <id> [--effort e] [--edit] [--sandbox M] [--timeout S] [--out F] [--cd D] [--quiet] [--prompt-file F | -- prompt…]');
+if (!['agy', 'codex', 'pi', 'vibe'].includes(which_)) {
+  err('usage: dispatch.mjs <agy|codex|pi|vibe> --model <id> [--effort e] [--edit] [--sandbox M] [--timeout S] [--out F] [--cd D] [--quiet] [--prompt-file F | -- prompt…]');
   process.exit(2);
 }
 const o = { model: null, effort: null, edit: false, sandbox: null, timeout: null, out: null, cd: null, quiet: false, promptFile: null, job: null, label: null, maxTokens: null, fallback: null, preflight: true, preamble: true, worktree: false, maxSteps: null, checkpoint: null, autoExtend: true, shadowRequest: true, shadowOf: null, reference: false, noShell: false, tier: null, band: null, rest: [] };
@@ -297,11 +301,30 @@ if (o.shadowOf != null) {
 if (o.band && !['lo', 'med', 'hi'].includes(o.band)) { err('dispatch: --band must be one of lo|med|hi'); process.exit(2); }
 {
   const efforts = which_ === 'pi' ? [...new Set([...EFFORT_ORDER, ...PI_THINKING, 'none'])] : EFFORT_ORDER;
-  if (o.effort && !efforts.includes(o.effort)) { err(`dispatch: --effort must be one of ${efforts.join('|')}`); process.exit(2); }
+  if (which_ !== 'vibe' && o.effort && !efforts.includes(o.effort)) { err(`dispatch: --effort must be one of ${efforts.join('|')}`); process.exit(2); }
 }
 // No --model → the band the orchestrate skill calls the default for that
-// delegate (codex:std / agy:gem-med / pi:med), resolved from the live catalog — never the
+// delegate (codex:std / agy:gem-med / pi:med / vibe:med), resolved from the live catalog — never the
 // CLI's own config default, which is the user's interactive setting.
+let vibeModel = null, vibeDir = null;
+if (which_ === 'vibe') {
+  o.reference = o.shadowRequest = false;   // recorded on its own, never paired with pi
+  const cat = vibeCatalog(), bands = resolveVibeBands(cat);
+  const band = !o.model && bands.ok ? bands[o.band || 'med'] : null;
+  vibeModel = findVibeModel(cat.models, o.model || band?.model);
+  if (!vibeModel) {
+    if (!bands.ok) err('dispatch: no Vibe catalog — run vibe --setup, start vibe once and re-run probe.mjs');
+    else err(`dispatch: unknown vibe model '${o.model}'. Available: ${cat.models.map((m) => m.id).join(', ')} — re-run probe.mjs`);
+    process.exit(2);
+  }
+  o.model = vibeModel.id;
+  const want = o.effort || band?.effort || 'medium';
+  const effort = vibeEffort(vibeModel, want);
+  if (effort === undefined) { err(`dispatch: unknown vibe effort '${want}' — re-run probe.mjs`); process.exit(2); }
+  if (o.effort && effort !== o.effort) err(`dispatch: ${o.model} — --effort ${want} → ${effort || 'no thinking level'} (catalog)`);
+  o.effort = effort;
+  if (band) err(`dispatch: no --model given — using the ${o.band || 'med'} band: ${o.model}${effort ? ' @ ' + effort : ''}`);
+}
 if (!o.model) {
   if (which_ === 'codex') {
     const b = resolveCodexBands(codexCatalog());
@@ -434,8 +457,9 @@ if (o.job) {
 }
 if (worktreePath) err(`dispatch: running in worktree ${worktreePath}${o.shadowOf ? ' (detached, removed after the run)' : ` (branch mc/${runId})`}`);
 // ── shadow pairs (lib/shadow.mjs): a shadow run and the real agent it shadows each write one record.
-// A pi run of its own (the trial) is recorded too: its grade is only worth keeping with the run it judges.
-const trialRecord = which_ === 'pi' && !o.shadowOf && !o.reference && process.env.MULTICLAUDE_PI_RECORD !== 'off';
+// Standalone graded runs share the 'trial' record format. Only pi is on trial.
+const trialRecord = (which_ === 'pi' && !o.shadowOf && !o.reference && process.env.MULTICLAUDE_PI_RECORD !== 'off')
+  || (which_ === 'vibe' && process.env.MULTICLAUDE_VIBE_RECORD !== 'off');
 // A run started outside the dispatch tool asks its chat's module for a shadow (shadow.mjs claim).
 const shadowReq = jobFiles && o.shadowRequest && which_ !== 'pi' && !o.shadowOf && !o.reference && process.env.MULTICLAUDE_SHADOW_REQUEST !== 'off'
   ? { file: path.join(JOBS_DIR, `${runId}.shadow-request`), claim: path.join(JOBS_DIR, `${runId}.shadowed`) } : null;
@@ -556,7 +580,7 @@ function saveNarration(full) {
   if (!jobFiles || !full) return;
   try { writeFileSync(jobFiles.md.replace(/\.md$/, '.narration.md'), full + '\n'); } catch { /* ignore */ }
 }
-function finish({ answer, status, tokens, dur, turns, steps, calls, usage, cost, extra = '', code }) {
+function finish({ answer, status, tokens, dur, turns, steps, calls, usage, cost, extra = '', code, infra = false }) {
   if (cancelled && code !== 2) { status = 'CANCELLED'; code = 130; }
   if (code !== 0 && code !== 2 && !o.shadowOf) {
     const left = leftBehind();
@@ -572,13 +596,14 @@ function finish({ answer, status, tokens, dur, turns, steps, calls, usage, cost,
       proofNotes.push(`envChanged=${cfg.join(',')}`);
     }
   }
+  if (infra) proofNotes.push('infra=start');
   if (proofNotes.length) extra = `${extra ? extra + ' ' : ''}${proofNotes.join(' ')}`;
   if (worktreePath && !o.shadowOf) extra = `${extra ? extra + ' ' : ''}worktree=${worktreePath}`;
   if (o.shadowOf) extra = `${extra ? extra + ' ' : ''}shadow-of=${o.shadowOf}`;
   const stopped = judgeLog.find((j) => j.verdict === 'STOP');
   if (stopped && cancelled) extra = `${extra} stopped-by=judge${stopped.cause ? ` cause=${stopped.cause}` : ''}`;
   // A dollar figure for every run. 'reported' = what the provider itself billed, when the CLI
-  // says so (pi): cost=$… . Otherwise 'list' = the run's tokens at API list price (the usage
+  // says so (pi / Vibe): cost=$… . Otherwise 'list' = the run's tokens at API list price (the usage
   // tracker's price table): cost≈$… — a comparison figure, never a bill. No price known → no figure.
   let costKind = cost > 0 ? 'reported' : null;
   if (!costKind && code !== 2) {
@@ -599,13 +624,14 @@ function finish({ answer, status, tokens, dur, turns, steps, calls, usage, cost,
     process.stdout.write(answer.endsWith('\n') ? answer : answer + '\n');
   }
   const tb = tokFmt(usage);
-  const proof = `[dispatch ${which_} model=${o.model}${o.effort ? '@' + o.effort : ''} status=${status} tokens=${tokens != null ? nfmt(tokens) : '?'}${tb ? ' ' + tb : ''} dur=${dur}s${steps != null ? ' steps=' + steps : ''}${calls != null ? ' calls=' + calls : ''}${turns != null && steps == null ? ' turns=' + turns : ''}${extra ? ' ' + extra : ''}]`;
+  const level = o.effort ? (which_ === 'vibe' ? ' effort=' : '@') + o.effort : '';
+  const proof = `[dispatch ${which_} model=${o.model}${level} status=${status} tokens=${tokens != null ? nfmt(tokens) : '?'}${tb ? ' ' + tb : ''} dur=${dur}s${steps != null ? ' steps=' + steps : ''}${calls != null ? ' calls=' + calls : ''}${turns != null && steps == null ? ' turns=' + turns : ''}${extra ? ' ' + extra : ''}]`;
   err(proof);
   if (code !== 0 && code !== 130 && !o.shadowOf) {
     const kv = (k) => { const m = new RegExp(`\\b${k}=(?:"([^"]*)"|(\\S+))`).exec(extra || ''); return m ? (m[1] ?? m[2]) : undefined; };
     logFailure({
       ts: new Date().toISOString(), session: process.env.MC_SESSION_ID || process.env.CLAUDE_CODE_SESSION_ID || null,
-      job: jobFiles ? jobFiles.id : null, delegate: which_, model: o.model, effort: o.effort || null, edit: !!o.edit,
+      job: jobFiles ? jobFiles.id : which_ === 'vibe' ? runId : null, delegate: which_, model: o.model, effort: o.effort || null, edit: !!o.edit,
       label: o.label || null, cwd, status, exitCode: code, hint: kv('hint') || kv('reroute') || null, denied: kv('denied') || null,
       error: kv('error') || null, tokens: tokens ?? null, dur: dur != null && dur !== "" ? +dur : null, promptChars: (typeof taskPrompt === 'string' ? taskPrompt.length : null),
       prompt: typeof taskPrompt === 'string' ? taskPrompt.slice(0, 2000) : null, answerTail: answer ? String(answer).slice(-800) : null,
@@ -615,20 +641,21 @@ function finish({ answer, status, tokens, dur, turns, steps, calls, usage, cost,
     const u = usage || {};
     appendCapped(RUNS_LOG, {
       ts: new Date().toISOString(), session: process.env.MC_SESSION_ID || process.env.CLAUDE_CODE_SESSION_ID || null,
-      job: jobFiles ? jobFiles.id : null, delegate: which_, model: o.model, effort: o.effort || null, edit: !!o.edit,
+      job: jobFiles ? jobFiles.id : which_ === 'vibe' ? runId : null, delegate: which_, model: o.model, effort: o.effort || null, edit: !!o.edit,
       label: o.label || null, cwd, status, exitCode: code, tokens: tokens ?? null,
       // the same task text on two models pairs them as a bake-off in the scorecard
       task: typeof taskPrompt === 'string' && taskPrompt ? createHash('sha1').update(taskPrompt).digest('hex').slice(0, 10) : null,
       in: u.input_tokens ?? null, out: u.output_tokens ?? null, think: u.thinking_tokens ?? null, cached: u.cache_read_tokens ?? u.cached_input_tokens ?? null,
       dur: dur != null && dur !== '' ? +dur : null, steps: steps ?? null, calls: calls ?? null, cost: costKind ? +cost.toFixed(6) : null, costKind,
       ...(o.shadowOf ? { shadowOf: o.shadowOf } : {}),
+      ...(infra ? { infra: true } : {}),
       ...(piRulesId ? { rules: piRulesId } : {}),   // the working-rules version a pi run got
     });
   }
   shadowRecord({ answer, status, code, tokens, dur, steps, calls, usage, cost, costKind });
   jobWrite({ status: code === 0 ? 'done' : code === 3 ? 'denied' : code === 124 ? 'timeout' : code === 2 ? 'usage' : code === 130 ? 'cancelled' : 'failed', endedAt: Date.now(), proof, step: proof.replace(/^\[dispatch /, '').replace(/\]$/, ''), exitCode: code, tokens, ...(costKind ? { cost: +cost.toFixed(6), costKind } : {}), ...(piRulesId ? { rules: piRulesId } : {}) });
   if (code !== 2) refreshWallets();
-  for (const d of [piSessionDir, scratchCopy]) if (d) { try { rmSync(d, { recursive: true, force: true }); } catch { /* pruned later */ } }
+  for (const d of [piSessionDir, scratchCopy, vibeDir]) if (d) { try { rmSync(d, { recursive: true, force: true }); } catch { /* pruned later */ } }
   process.exit(code);
 }
 
@@ -732,7 +759,7 @@ function runChild(bin, args, { stdin = null, box = null, scrub = false, extraEnv
   try {
     child = spawn(cmd, argv, { cwd, env, stdio: [stdin == null ? 'ignore' : 'pipe', 'pipe', 'pipe'], windowsHide: true });
   } catch (e) {
-    finish({ answer: '', status: 'FAILED', tokens: null, dur: 0, extra: `error="could not start ${path.basename(bin)}: ${String(e.code || e.message).replace(/"/g, "'")}"`, code: 1 });
+    finish({ answer: '', status: 'FAILED', tokens: null, dur: 0, infra: which_ === 'vibe', extra: `error="could not start ${path.basename(bin)}: ${String(e.code || e.message).replace(/"/g, "'")}"`, code: 1 });
   }
   liveChild = child;
   // Any output of the CLI counts as working, not only a step line: a long thinking stretch streams
@@ -817,7 +844,7 @@ function liveOnPool(pool, poolOf) {
       try {
         const m = JSON.parse(readFileSync(path.join(JOBS_DIR, f), 'utf8'));
         if (m.status !== 'running' || !m.updatedAt || Date.now() - m.updatedAt > 15 * 60_000) continue;
-        const p = m.delegate === 'codex' ? 'codex' : poolOf(String(m.model || ''));
+        const p = m.delegate === 'agy' && poolOf ? poolOf(String(m.model || '')) : m.delegate;
         if (p === pool) out.push(m.id);
       } catch { /* partial write */ }
     }
@@ -998,6 +1025,93 @@ if (which_ === 'agy') {
     }
     if (!answer) finish({ answer: '', status: 'EMPTY', tokens, dur, ...sc, usage, code: 1 });
     finish({ answer, status: 'SUCCESS', tokens, dur, ...sc, usage, code: 0 });
+  });
+}
+
+// ══════════════════════════════════════════════════════════ VIBE ══
+if (which_ === 'vibe') {
+  const bin = which('vibe');
+  if (!bin) { err('dispatch: `vibe` CLI not found on PATH (run /multiclaude:setup)'); process.exit(127); }
+  if (!jobFiles) proofNotes.push(`job=${runId}`);   // a standalone run can be graded too
+  if (vibeModel.publisher) proofNotes.push(`publisher=${vibeModel.publisher}`);
+  if (o.preflight) {
+    const { budget } = await vibeAccount();
+    if (budget?.exhausted) {
+      err('dispatch: Vibe monthly budget exhausted — every model shares it. Re-route per orchestrate §5.');
+      finish({ answer: '', status: 'QUOTA', tokens: 0, dur: '0.0', extra: `preflight pool=vibe${budget.reset ? ' until=' + new Date(budget.reset).toISOString() : ''} reroute=§5`, code: 1 });
+    }
+  }
+  const others = liveOnPool('vibe');
+  if (others.length) { progress(`! ${others.length} other live Vibe job(s) (${others.join(', ')}) — they share one monthly budget`); proofNotes.push(`shared-pool=vibe:${others.length}`); }
+  try {
+    mkdirSync(path.dirname(JOBS_DIR), { recursive: true });
+    vibeDir = mkdtempSync(path.join(path.dirname(JOBS_DIR), 'vibe-'));
+  } catch (e) {
+    finish({ answer: '', status: 'FAILED', tokens: null, dur: 0, infra: true, extra: `error="could not create Vibe export directory: ${e.code}"`, code: 1 });
+  }
+  // No fixed --time-limit: runChild extends a busy job. SIGTERM at the
+  // actual deadline (or on cancel) still gives Vibe time to write export.json.
+  const args = ['-p', '--output', 'streaming', '--output-dir', vibeDir, '--workdir', cwd, '--trust', '--model', o.model];
+  if (o.effort) args.push('--thinking', o.effort);
+  if (o.maxTokens > 0) args.push('--max-tokens', String(o.maxTokens));
+  if (o.edit) args.push('--auto-approve');
+  else args.push('--approval-policy', 'ask');
+  progress(`▸ vibe ${o.model}${o.effort ? ' @ ' + o.effort : ''} · ${o.edit ? 'edit (unsandboxed)' : 'no-edit'} · "${preview(prompt, 70)}"`);
+  if (o.preamble) prompt = preambleFor('vibe', o.model, o.edit, cwd) + prompt;
+  const { child, isTimedOut } = runChild(bin, args, { stdin: prompt });
+  const messages = [], errors = [];
+  let effects = 0, refused = 0, startFailed = false;
+  readline.createInterface({ input: child.stderr }).on('line', (l) => {
+    if (!l.trim() || /^Reading API keys from the system keyring/.test(l)) return;
+    if (!/Tool call denied:/.test(l)) { errors.push(l); if (errors.length > 5) errors.shift(); }
+    if (!o.quiet) err(`${el()} ⚠ ${preview(l, 200)}`);
+  });
+  readline.createInterface({ input: child.stdout }).on('line', (line) => {
+    let ev; try { ev = JSON.parse(line); } catch { return; }
+    if (ev?.type === 'message' && ev.role === 'assistant' && ev.outcome?.type === 'committed' && Array.isArray(ev.content)) {
+      const t = ev.content.filter((c) => c.type === 'text').map((c) => c.text).join('').trim();
+      messages.push(t);
+      if (t) progress(`💬 ${preview(t, 200)}`);
+    } else if (ev?.type === 'effect') {
+      effects++;
+      const d = ev.detail || {}, failed = ev.state?.status === 'failed';
+      if (ev.state?.error?.code === 'tool_denied') refused++;
+      const summary = d.display?.summary || d.input?.command || d.input?.filePath || '';
+      progress(`${failed ? '✗' : '⚙'} ${d.toolName || 'tool'} ${preview(summary, 120)}${failed && ev.state.error?.message ? ' — ' + preview(ev.state.error.message, 120) : ''}`);
+    }
+  });
+  child.on('error', (e) => { startFailed = true; errors.push(`could not start vibe: ${e.message}`); });
+  child.on('close', (code) => {
+    let result;
+    try { result = JSON.parse(readFileSync(path.join(vibeDir, 'export.json'), 'utf8')); } catch { /* no export: never success */ }
+    const { outcome, error, usage } = result || {};
+    const warnings = Array.isArray(result?.warnings) ? result.warnings : [];
+    const denied = Math.max(refused, warnings.filter((w) => /^Tool call denied:/.test(w.message)).length);
+    const last = messages.at(-1) || '';
+    if (messages.length > 1) saveNarration(messages.join('\n\n'));
+    const answer = !o.edit && denied ? `${last}\n\n— Vibe refused ${denied} tool call(s) in read-only mode. Check what actually ran. —`.trim() : last;
+    const common = { answer, usage, tokens: usage?.total_tokens ?? null, steps: result?.steps ?? effects, cost: +result?.cost_usd || 0, dur: ((Date.now() - start) / 1000).toFixed(1) };
+    const end = (status, exit, note = '') => finish({ ...common, status, code: exit, infra: startFailed || outcome === 'config_error', extra: `denied=${denied}${note ? ' ' + note : ''}` });
+    if (cancelled) end('CANCELLED', 130);
+    if (isTimedOut() || outcome === 'deadline' || outcome === 'terminated') end('TIMEOUT', 124);
+    if (outcome === 'token_limit') end('BUDGET', 1, 'hint=narrow-the-task-or-raise-max-tokens');
+    if (outcome === 'finished' && code === 0 && !error && last) end('SUCCESS', 0);
+    // app_server projects a billing refusal to usage_limit or passes the
+    // harness code through. Never classify the task's text or a tool denial.
+    const msg = [error?.code, error?.message, ...errors].filter(Boolean).join(' ') || (outcome === 'finished' ? 'missing final answer' : outcome || `no Vibe export (exit ${code})`);
+    const detail = `error="${preview(msg, 300).replace(/"/g, "'")}"`;
+    if (/usage_limit|(?:model|completion)_billing_denied/i.test(error?.code || msg)) end('QUOTA', 1, `reroute=§5 ${detail}`);
+    if (/invalid_api_key|sign_in_expired|unauthori[sz]ed|auth_required|authentication required|not (?:logged|signed) in|sign in (?:to|with|again)|sign-in has expired|missing (?:api key|MISTRAL_API_KEY)|\b401\b/i.test(msg)) {
+      err(`dispatch: ${vibeDownText}`);
+      end('AUTH', 1, `hint=vibe--setup ${detail}`);
+    }
+    if (outcome === 'usage_error') {
+      err(`dispatch: ${error?.message || msg} — re-run probe.mjs`);
+      end('FAILED', 2, `hint=re-probe ${detail}`);
+    }
+    if (QUOTA_RE.test(msg)) end('QUOTA', 1, `reroute=§5 ${detail}`);
+    if (CAPACITY_RE.test(msg)) end('CAPACITY', 1, `hint=other-model-or-retry ${detail}`);
+    end('FAILED', 1, detail);
   });
 }
 

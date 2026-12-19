@@ -25,6 +25,8 @@ const JOBS_DIR = path.join(CACHE, 'jobs');
 
 // Delegates on trial: every run is judged, and the scorecard says whether to keep them.
 export const TRIAL = new Set(['pi']);
+// Graded for now. This verdict informs later tweaks and never gates routing.
+export const WATCHED = new Set(['vibe']);
 // The verdict's lines. A trial model needs MIN_GRADED judged runs before any verdict.
 export const RULES = { minGraded: 5, viablePass: 0.7, viableStuck: 0.15, marginalUsable: 0.7, marginalStuck: 0.3 };
 const GRADE_VALUES = ['pass', 'rework', 'fail'];
@@ -58,7 +60,7 @@ export function verdictOf(row, rules = RULES) {
   return { verdict: 'NOT VIABLE', why: fig };
 }
 
-// runs + grades → rows per delegate × model, bake-off groups, ungraded trial runs.
+// runs + grades → rows per delegate × model, bake-off groups, ungraded trial and watched runs.
 export function build(runs, grades, { sinceMs = 0, delegate = null } = {}) {
   const latest = new Map();   // job → its newest grade
   for (const g of grades) if (g.job && GRADE_VALUES.includes(g.grade)) latest.set(g.job, g);
@@ -73,18 +75,18 @@ export function build(runs, grades, { sinceMs = 0, delegate = null } = {}) {
   const rows = new Map();
   for (const r of inWin) {
     const key = `${r.delegate}\t${r.model}`;
-    const row = rows.get(key) || { delegate: r.delegate, model: r.model, trial: TRIAL.has(r.delegate), runs: 0, ok: 0, infra: 0, stuck: 0, loop: 0, timeout: 0, stopped: 0, failed: 0, pass: 0, rework: 0, fail: 0, durs: [], toks: [], steps: [], cost: 0, costApprox: false };
+    const row = rows.get(key) || { delegate: r.delegate, model: r.model, trial: TRIAL.has(r.delegate), watched: WATCHED.has(r.delegate), runs: 0, ok: 0, infra: 0, stuck: 0, loop: 0, timeout: 0, stopped: 0, failed: 0, pass: 0, rework: 0, fail: 0, durs: [], toks: [], steps: [], cost: 0, costApprox: false };
     const st = String(r.status || '');
     const g = r.job ? latest.get(r.job) : null;
     row.runs++;
     // Graded rework / fail with a cause that is not the model's (infra, env): counts for nobody, like an infra status.
-    if (notModel(g)) row.infra++;
+    if (r.infra || notModel(g)) row.infra++;
     else if (st === 'SUCCESS') row.ok++;
     else if (INFRA.test(st)) row.infra++;
     else if (CANCELLED.test(st)) { if (g && g.grade === 'fail') { row.stuck++; row.stopped++; } else row.infra++; }
     else if (STUCK.test(st)) { row.stuck++; if (st.startsWith('LOOP')) row.loop++; else row.timeout++; }
     else row.failed++;
-    if (g && !notModel(g)) row[g.grade]++;
+    if (g && !notModel(g) && !(row.watched && (r.infra || INFRA.test(st)))) row[g.grade]++;
     if (st === 'SUCCESS') { row.durs.push(r.dur); row.toks.push(r.tokens); row.steps.push(r.steps); }
     row.cost += r.cost || 0;
     if (r.cost > 0 && r.costKind === 'list') row.costApprox = true;   // priced at list price by the runner, not billed
@@ -96,7 +98,7 @@ export function build(runs, grades, { sinceMs = 0, delegate = null } = {}) {
     return {
       ...rest, graded: judged, passRate: judged ? row.pass / judged : null,
       medDur: median(durs), medTokens: median(toks), medSteps: median(steps),
-      ...(row.trial ? verdictOf(row) : {}),
+      ...(row.trial || row.watched ? verdictOf(row) : {}),
     };
   }).sort((a, b) => (Number(b.trial) - Number(a.trial)) || (b.runs - a.runs));
 
@@ -131,8 +133,8 @@ export function build(runs, grades, { sinceMs = 0, delegate = null } = {}) {
       }
     }
   }
-  const ungraded = inWin.filter((r) => TRIAL.has(r.delegate) && r.job && !latest.has(r.job) && !INFRA.test(String(r.status || '')) && !CANCELLED.test(String(r.status || '')))
-    .map((r) => ({ job: r.job, model: r.model, status: r.status, label: r.label || '', ts: r.ts }));
+  const ungraded = inWin.filter((r) => (TRIAL.has(r.delegate) || WATCHED.has(r.delegate)) && r.job && !latest.has(r.job) && !r.infra && !INFRA.test(String(r.status || '')) && !CANCELLED.test(String(r.status || '')))
+    .map((r) => ({ job: r.job, delegate: r.delegate, model: r.model, status: r.status, label: r.label || '', ts: r.ts }));
   return { rows: table, bakeoffs, headToHead: [...h2h.values()], ungraded };
 }
 
@@ -161,11 +163,13 @@ if (isMain) {
         // 'running' with its runner gone = killed before it could report (dispatch_cancel on an older runner)
         let alive = m.status === 'queued';
         if (m.status === 'running') { try { process.kill(m.pid, 0); alive = true; } catch (e) { alive = e.code === 'EPERM'; } }
+        if (WATCHED.has(m.delegate) && m.status === 'usage') fail('scorecard: bad usage — no Vibe result to grade', 1);
         if (alive) fail(`scorecard: job ${job} is still ${m.status} — grade it when it has finished`, 1);
         if (m.status === 'running') { m.status = 'CANCELLED'; m.proof = ''; }
         run = { ts: new Date(m.endedAt || m.startedAt || Date.now()).toISOString(), job, delegate: m.delegate, model: m.model, effort: m.effort || null, label: m.label || null, status: /status=(\S+)/.exec(m.proof || '')?.[1] || String(m.status).toUpperCase(), tokens: m.tokens ?? null, session: m.session || null };
       } catch { fail(`scorecard: no run ${job} in ${RUNS} and no job file — check the id (dispatch_status lists them)`, 1); }
     }
+    if (WATCHED.has(run.delegate) && (run.infra || INFRA.test(run.status))) fail(`scorecard: ${run.status} is infrastructure — do not grade this run`, 1);
     if (opt.vs && opt.vs === job) fail('scorecard: --vs names the other run of the bake-off, not this one');
     if (opt.cause && !causeOf(opt.cause)) fail(`scorecard: --cause is one of ${Object.keys(CAUSES).join(', ')}`);
     const cause = causeOf(opt.cause) || (grade === 'pass' ? 'none' : null);
@@ -181,7 +185,7 @@ if (isMain) {
     const again = lines(GRADES).filter((g) => g.job === job).length > 1;
     const sum = build(lines(RUNS), lines(GRADES), { delegate: run.delegate }).rows.find((r) => r.model === run.model);
     process.stdout.write(`graded ${job} (${run.delegate} ${run.model}, ${run.status}): ${grade}${again ? ' — replaces the earlier grade' : ''}${kept ? ' · kept in the ratings record' : ''}\n` +
-      (sum ? `${run.delegate} ${run.model} so far: ${sum.pass} pass · ${sum.rework} rework · ${sum.fail} fail of ${sum.runs} run(s)${sum.verdict ? ` → ${sum.verdict} (${sum.why})` : ''}\n` : ''));
+      (sum ? `${run.delegate} ${run.model} so far: ${sum.pass} pass · ${sum.rework} rework · ${sum.fail} fail of ${sum.runs} run(s)${sum.verdict ? ` → ${sum.verdict} (${sum.why})${sum.watched ? ' · information only' : ''}` : ''}\n` : ''));
     process.exit(0);
   }
 
@@ -213,13 +217,19 @@ if (isMain) {
       const counted = x.runs - x.infra;
       out.push(`${pad(`${x.trial ? '◆ ' : '  '}${x.delegate} ${x.model}`, 38)}${String(x.runs).padStart(5)}${pct(x.ok, counted).padStart(6)}${pct(x.stuck, counted).padStart(6)}${pct(x.failed, counted).padStart(6)}  ${pad(x.graded ? `${x.pass}/${x.rework}/${x.fail}` : '–', 14)}${pct(x.pass, x.graded).padStart(5)}${sec(x.medDur).padStart(7)}${k(x.medTokens).padStart(9)}`);
     }
+    const verdictLine = (x) => `  ${x.delegate} ${x.model}: ${x.verdict} — ${x.why}${x.cost > 0 ? ` · ${x.costApprox ? '≈ $' : 'billed $'}${x.cost < 0.01 ? x.cost.toFixed(4) : x.cost.toFixed(2)}${x.costApprox ? ' at list price' : ''}` : ''}`;
+    const watched = r.rows.filter((x) => x.watched);
+    if (watched.length) {
+      out.push('', 'Vibe verdict (information only) — graded for now, the grades decide later tweaks');
+      for (const x of watched) out.push(verdictLine(x));
+    }
     const trial = r.rows.filter((x) => x.trial);
     if (trial.length) {
       out.push('', `Trial verdict (◆; needs ${RULES.minGraded} graded runs · VIABLE: pass ≥ ${RULES.viablePass * 100}% and stuck ≤ ${RULES.viableStuck * 100}% · MARGINAL: pass + rework ≥ ${RULES.marginalUsable * 100}% and stuck ≤ ${RULES.marginalStuck * 100}%)`);
       const ref = r.rows.filter((x) => !x.trial && x.graded >= 3).sort((a, b) => b.passRate - a.passRate)[0];
       for (const x of trial) {
         const h = r.headToHead.find((s) => s.delegate === x.delegate && s.model === x.model);
-        out.push(`  ${x.delegate} ${x.model}: ${x.verdict} — ${x.why}${x.cost > 0 ? ` · ${x.costApprox ? '≈ $' : 'billed $'}${x.cost < 0.01 ? x.cost.toFixed(4) : x.cost.toFixed(2)}${x.costApprox ? ' at list price' : ''}` : ''}`);
+        out.push(verdictLine(x));
         if (h) out.push(`      bake-offs vs other models: won ${h.won} · tied ${h.tied} · lost ${h.lost}`);
       }
       if (ref) out.push(`  reference: ${ref.delegate} ${ref.model} passes ${pct(ref.pass, ref.graded)} of ${ref.graded} graded run(s)`);
@@ -234,8 +244,8 @@ if (isMain) {
       if (r.bakeoffs.length > 8) out.push(`  … ${r.bakeoffs.length - 8} more (--json)`);
     }
     if (r.ungraded.length) {
-      out.push('', `Trial runs still ungraded (${r.ungraded.length}) — judge each with dispatch_grade:`);
-      for (const u of r.ungraded.slice(-10)) out.push(`  ${u.job} · ${u.status} · ${u.model} · ${u.label}`);
+      out.push('', `Runs still ungraded (${r.ungraded.length}) — judge each with dispatch_grade:`);
+      for (const u of r.ungraded.slice(-10)) out.push(`  ${u.job} · ${u.status} · ${u.delegate} ${u.model} · ${u.label}`);
     }
   }
   process.stdout.write(out.join('\n') + '\n');

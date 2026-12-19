@@ -3,11 +3,13 @@
 //   CODEX  : rate_limits from recent ~/.codex/sessions/**/*.jsonl  (real, local)
 //   CLAUDE : official 5h/weekly % (same endpoint as /usage) + ccusage block detail
 //   AGY    : `agy -p /usage` — real per-pool 5h + weekly % (gemini / claude / argon)
+//   VIBE   : monthly budget through Vibe’s own interpreter
 // Every wallet renders the SAME skeleton (label · bar · pct · status + detail) so
-// they read alike. Pure Node, cross-platform, no python3.
+// they read alike. Cross-platform.
 import { bar, fmtDur, barLine, dateStamp, nfmt, EMPTY, FULL } from '../../scripts/lib/mc.mjs';
-import { codexUsage, claudeUsage, claudeLimits, agyUsage, agyPoolState, piUsage, usdShort } from '../../scripts/lib/wallets.mjs';
+import { codexUsage, claudeUsage, claudeLimits, agyUsage, agyPoolState, vibeUsage, vibeSummary, piUsage, usdShort } from '../../scripts/lib/wallets.mjs';
 import { refreshUsage as accountsRefresh, snapshot as accountsSnapshot } from '../../scripts/lib/accounts.mjs';
+import { vibeCatalog, resolveVibeBands, vibeDate } from '../../scripts/lib/vibe.mjs';
 import { codexCatalog, resolveCodexBands, agyModels, resolveAgyTiers, piModels, resolvePiBands } from '../../scripts/lib/models.mjs';
 
 const RULE = '═'.repeat(56);
@@ -133,6 +135,19 @@ if (tiers.ok) {
   }
   for (const a of tiers.gemalt || []) p(`      gem-alt ${a.id}`);
 } else p('    tiers: agy CLI not found or not authenticated');
+
+// ── VIBE ──
+const vu = await vibeUsage();
+if (vu) {
+  p(); p('▌ VIBE  (Mistral — one monthly wallet for all models)');
+  if (vu.pct == null) p(barLine('monthly', EMPTY, 'n/a', vibeSummary(vu)));
+  else {
+    p(barLine('monthly', bar(vu.pct), `${vu.pct.toFixed(1)}%`, `${vu.exhausted ? 'EXHAUSTED · ' : ''}reset ${vibeDate(vu.reset)} · PAYG ${vu.payg ? 'on' : 'off'}`));
+    if (vu.plan) p(`    plan ${vu.plan}`);
+  }
+  const vb = resolveVibeBands(vibeCatalog());
+  if (vb.ok) for (const k of ['lo', 'med', 'hi']) p(`      ${k.padEnd(4)} ${vb[k].model}${vb[k].effort ? ' @ ' + vb[k].effort : ''}`);
+}
 
 // ── PI (optional; no quota — the wallet is unlimited, so the figure is spend) ──
 const pu = piUsage();

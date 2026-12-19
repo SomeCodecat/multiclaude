@@ -4,6 +4,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { HOME, run, newestFile, mtimeMs, which } from './mc.mjs';
+import { vibeAccount, vibeDate } from './vibe.mjs';
 import { loginStore } from './claudelogin.mjs';
 export { agyModels as agyTiers, resolveAgyTiers as resolveTiers } from './models.mjs';
 
@@ -258,7 +259,7 @@ const LAB = /label="([^"]+)"/;
 // day) and the last 7 days (today + 6 back, like the usage tracker), off the runner's run
 // log. `usd` adds what each run cost: what pi's provider reported, else the tokens at list
 // price (`approx`: at least one run was priced that way); a run with no price adds tokens only.
-export function piUsage({ now = Date.now(), file = path.join(process.env.XDG_CACHE_HOME || path.join(HOME, '.cache'), 'multiclaude', 'runs.jsonl') } = {}) {
+function runUsage(delegate, { now = Date.now(), file = path.join(process.env.XDG_CACHE_HOME || path.join(HOME, '.cache'), 'multiclaude', 'runs.jsonl') } = {}) {
   const d0 = new Date(now); d0.setHours(0, 0, 0, 0);
   const d7 = new Date(d0); d7.setDate(d7.getDate() - 6);
   const mk = () => ({ usd: 0, runs: 0, tokens: 0, approx: false });
@@ -266,17 +267,32 @@ export function piUsage({ now = Date.now(), file = path.join(process.env.XDG_CAC
   let text = '';
   try { text = readFileSync(file, 'utf8'); } catch { /* no run yet */ }
   for (const line of text.split('\n')) {
-    if (!line.includes('"pi"')) continue;
+    if (!line.includes(`"${delegate}"`)) continue;
     let r; try { r = JSON.parse(line); } catch { continue; }
     const ts = Date.parse(r?.ts);
-    if (r?.delegate !== 'pi' || !(ts >= d7.getTime())) continue;
+    if (r?.delegate !== delegate || !(ts >= d7.getTime())) continue;
     for (const b of ts >= d0.getTime() ? [today, week] : [week]) {
       b.runs++; b.tokens += +r.tokens || 0; b.usd += +r.cost || 0;
       if (r.cost > 0 && r.costKind === 'list') b.approx = true;
     }
   }
   for (const b of [today, week]) b.usd = +b.usd.toFixed(6);
-  return { installed: !!which('pi'), unlimited: true, today, d7: week };
+  return { installed: !!which(delegate), today, d7: week };
+}
+export const piUsage = (opts) => ({ ...runUsage('pi', opts), unlimited: true });
+
+// One monthly Vibe budget, including third-party models. The hook's fast
+// path and the probe card read local data only.
+export async function vibeUsage({ cached, ...opts } = {}) {
+  const runs = runUsage('vibe', opts);
+  const budget = cached !== undefined ? cached : (await vibeAccount()).budget;
+  if (!runs.installed && !runs.d7.runs && !budget) return null;
+  return { ...budget, ...runs, pct: budget?.pct ?? null };
+}
+export function vibeSummary(v) {
+  if (v.pct != null) return `mo ${Math.round(v.pct)}% (reset ${vibeDate(v.reset)})${v.exhausted ? ' EXHAUSTED' : v.payg ? ' · PAYG on' : ''}`;
+  const count = (b) => `${b.runs} run${b.runs === 1 ? '' : 's'} / ${b.tokens} tok`;
+  return `budget unknown · ${count(v.today)} today · ${count(v.d7)} 7d`;
 }
 // "$0.20" / "≈$0.20" — 4 decimals below one cent, like the proof line.
 export const usdShort = (b) => `${b.approx ? '≈' : ''}$${b.usd > 0 && b.usd < 0.01 ? b.usd.toFixed(4) : b.usd.toFixed(2)}`;

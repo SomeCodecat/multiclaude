@@ -1,6 +1,6 @@
 ---
 name: setup
-description: Verify or converge the multiclaude orchestration environment in one shot — codex + agy CLIs (installed AND authenticated), node + bunx/npx for the usage readout, the optional companion plugins (superpowers, claude-mem), the wallet-headroom hook, and ccusage reachability. `check` verifies and prints the exact fix for anything missing; `apply` only ADDS missing settings (never changes a value the user set; timestamped backup); `companions` is the menu to install or remove the optional companions. Run once after installing the plugin, or whenever a delegate/usage feature misbehaves.
+description: Verify or converge the multiclaude orchestration environment in one shot — codex + agy CLIs (installed AND authenticated), optional Vibe login, node + bunx/npx for the usage readout, the optional companion plugins (superpowers, claude-mem), the wallet-headroom hook, and ccusage reachability. `check` verifies and prints the exact fix for anything missing; `apply` only ADDS missing settings (never changes a value the user set; timestamped backup); `companions` is the menu to install or remove the optional companions. Run once after installing the plugin, or whenever a delegate/usage feature misbehaves.
 ---
 
 # Setup
@@ -38,7 +38,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs"
     runs `usage-snapshot.mjs --statusline`: a session line (model, context
     size, git branch and changes, from the JSON Claude Code pipes in) over
     the wallet rows — usage bars stretched to the terminal width, Claude and
-    Codex on top, Antigravity below (one row per provider on a narrow terminal); cached
+    Codex on top, Antigravity below and Vibe monthly where it fits; cached
     headroom, never the network. `--no-statusline` skips it.
   - **`--ccstatusline`** (optional companion): sets `statusLine` to
     `bunx -y ccstatusline@latest` (`npx` fallback) instead — replacing ours,
@@ -112,6 +112,8 @@ so. Accounts auto-switch is off by default (see `/multiclaude:accounts`).
   shared `lib/*.mjs` all present.
 - **Codex:** CLI installed and logged in (edit / implementation tasks).
 - **AGY:** CLI installed and authenticated (`agy models` reachable).
+- **Mistral Vibe** is optional. Check the CLI and sign-in with `setup.mjs check`.
+  Install with `uv tool install mistral-vibe`, then run `vibe --setup`.
 - **Companions (optional):** whether `superpowers` (workflow skills) and
   `claude-mem` (cross-session memory) are enabled, and whether ccstatusline is
   on top of the status line. Informational: nothing in multiclaude needs them,

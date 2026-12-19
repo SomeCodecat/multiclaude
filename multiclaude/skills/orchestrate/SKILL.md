@@ -1,12 +1,12 @@
 ---
 name: orchestrate
-description: Use at the start of any substantive task (implementation, review, research, analysis, heavy reasoning) to route work to Codex and AGY before spending Claude Code's own tokens. Claude acts as orchestrator - dispatch, verify with mechanical gates, synthesize.
+description: Use at the start of any substantive task (implementation, review, research, analysis, heavy reasoning) to route work to Codex, AGY and Mistral Vibe before spending Claude Code's own tokens. Claude acts as orchestrator - dispatch, verify with mechanical gates, synthesize.
 ---
 
 # Orchestrate
 
 Spend the wallet with headroom. Claude Code's own 5-hour quota is the scarce,
-shared resource; AGY and Codex run on separate, independently-paid quotas that
+shared resource; AGY, Codex and Vibe run on separate, independently-paid quotas that
 normally sit idle. Default to delegating substantive work to them and reserve
 Claude's own quota. Claude's job: classify, dispatch, verify cheaply,
 synthesize, spot-fix.
@@ -15,8 +15,8 @@ synthesize, spot-fix.
 > Workflow `agent()`, and every subagent run a **Claude driver on an Anthropic
 > model — your own quota** (by default the inherited main-loop model).
 > `agentType` / `subagent_type` swap only the system prompt and tools, **not the
-> provider**. Work lands on AGY / Codex quota ONLY when something actually
-> executes the `agy` / `codex` CLI. The plugin gives you exactly two ways that
+> provider**. Work lands on AGY / Codex / Vibe quota ONLY when something actually
+> executes the `agy` / `codex` / `vibe` CLI. The plugin gives you exactly two ways that
 > do: the **`dispatch` tool** (`mcp__multiclaude__dispatch`, no driver at all)
 > and the **`dispatch.mjs` runner** via Bash. A fan-out of N "rescue"
 > subagents is **N Claude drivers = N× your own quota**, not offload (observed:
@@ -52,6 +52,9 @@ the AI work this plugin pushes into code.
    - **availability** — `codex` / `agy` present or MISSING (with the exact install
      command), and whether the optional companion plugins (superpowers,
      claude-mem) are enabled — informational only; nothing below needs them.
+     The optional `vibe:` line reports Mistral Vibe availability. Skip it
+     when missing or signed out. The probe lists `lo`, `med` (default), `hi`
+     and explicit-id `alt` choices with their publishers and reasoning levels.
      A `pi:` line appears only when the `pi` CLI is installed: a **trial**
      delegate on a self-hosted model, with its own band block (`lo` / `med` /
      `hi`) and its scorecard verdict per model. No `pi:` line → there is no
@@ -84,13 +87,13 @@ the AI work this plugin pushes into code.
    - **`codex: present — QUOTA EXHAUSTED (… until …)`** → Codex is installed
      but its plan refuses every run (a run fails in ~2 s with `QUOTA` and only
      burns a turn). Treat it like a missing CLI until that time: do not pick
-     Codex, send its work to AGY as below, and say so once. The runner refuses
+     Codex, use Vibe within its scope or AGY as below, and say so once. The runner refuses
      it as well (`status=QUOTA … preflight pool=codex`).
    - **Missing CLI** → warn ONCE with the fix the probe printed, mark it
      unavailable for the whole session, re-route its work cross-agent:
-     - Codex missing → implementation tasks to AGY Sonnet/Opus tier (`edit: true`)
-     - AGY missing → review / heavy reasoning to Codex if suitable, else local
-     - Both missing → say so once, work normally without orchestration.
+     - Codex missing → small and ordinary tasks to Vibe when available, other implementation to AGY Sonnet/Opus tier (`edit: true`)
+     - AGY missing → scans, docs and second opinions to Vibe, heavy reasoning to Codex if suitable, else local
+     - Vibe missing → use Codex and AGY normally. If all suitable delegates are missing, work locally.
    - **Plugin not enabled** → run `node
      "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" apply` (idempotent).
    - **Tier `none`** → use the step-down the probe noted. **DEGRADED** (with
@@ -99,7 +102,7 @@ the AI work this plugin pushes into code.
    compact headroom line automatically — at session start and before every
    Agent/Task/Workflow dispatch:
    `[multiclaude wallets @ …] CODEX … | CLAUDE … | AGY gemini 5h N%/wk N% ·
-   claude 5h N%/wk N% · argon wk N% …`. Normally you run nothing: read that
+   claude 5h N%/wk N% · argon wk N% … | VIBE mo N% (reset <date>)`. Normally you run nothing: read that
    line from context and let it bias routing (§5). With pi installed it ends
    `| PI no quota · $… today / $… 7d …`: pi has no window to fill, which is
    **not** headroom to route to — pi gets work by §10 only. It carries:
@@ -110,6 +113,9 @@ the AI work this plugin pushes into code.
      not the number.
    - **Claude (own)** — official 5h + weekly utilization %, weekly by model,
      block cost and burn rate.
+   - **Vibe** — `| VIBE mo N% (reset <date>)` is the monthly percentage used
+     by all models together. With an unknown budget the line gives runs and
+     tokens today and over 7 days. These totals say nothing about headroom.
    - **AGY** — **real per-pool quota** from `agy -p /usage`: `gemini`
      (the Gemini families), `claude` (Claude Opus/Sonnet + GPT-OSS) and, on paid plans,
      a separate `argon` bucket (Gemini 4 Argon). Each pool has a 5h and a weekly
@@ -141,12 +147,14 @@ when one of these holds:
 
 If none hold, delegate — even when unsure.
 
-**Two task families:**
+**Route by task size and kind**
 
-- **Edit tasks** (write / refactor / test code) → Codex by default; AGY Claude
+- **Small tasks** → use Vibe for clearly-specced edits, mechanical work,
+  summaries, docs, scans and second opinions. Prefer it when it has headroom.
+- **Other edit tasks** (write / refactor / test code) → Codex by default; AGY Claude
   tier (`edit: true`) for rework/fallback. Codex idling is under-delegation just
   as much as AGY idling.
-- **Non-edit tasks** (review, research, analysis, architecture, heavy reasoning,
+- **Other non-edit tasks** (review, research, analysis, architecture, heavy reasoning,
   docs) → AGY: gem-med by default, gem-hi / gem-top or the Claude tiers by
   difficulty. These have no file surface and no mechanical gate, and are
   delegated anyway.
@@ -158,7 +166,7 @@ verify by reading the diff or judging the output (degraded, note it). Non-edit
 tasks never have them.
 
 **Self-check floor.** Before running a substantive task on your OWN quota, ask:
-would Codex or AGY handle this? If yes, route it out. AGY is the most-missed
+would Codex, AGY or Vibe handle this? If yes, route it out. AGY is the most-missed
 target, and its Claude tier the easiest to forget — heavy reasoning feels like
 your own job. Heavy-reasoning work that belongs on AGY Claude / gem-hi:
 multi-step planning, tricky-bug analysis, architecture trade-offs, synthesizing
@@ -172,6 +180,9 @@ resolves them to today's ids. Never type a slug or model id from memory.
 
 | Task type | Delegate | Band / tier (from probe) |
 |---|---|---|
+| Mechanical work otherwise on Codex `mech` or AGY `gem-lo`, small clearly-specced edits, scans, summaries | Vibe | `lo` |
+| Docs, bounded coding tasks and second opinions | Vibe | `med` (default) |
+| Ordinary work when Codex / AGY wallets are tight | Vibe | flagship `med` or `hi` |
 | Mechanical code: boilerplate, renames, config/doc edits, small clearly-specced fixes, formatting | Codex | `mech` |
 | Standard code: features, ordinary bug fixes, refactors, test writing, everyday implementation | Codex | `std` (the default) |
 | Hard code: complex refactors, tricky bugs, architecture, long agentic runs, security-sensitive | Codex | `hard` |
@@ -181,6 +192,12 @@ resolves them to today's ids. Never type a slug or model id from memory.
 | Heavy reasoning (would use own Sonnet) | AGY | `sonnet` |
 | Hardest reasoning (would use own Opus) | AGY | `opus` |
 | Implementation rework / Codex fallback | AGY | `sonnet` or `opus`, with `edit: true` |
+
+**Vibe is a normal route.** Keep hard-band tasks, security-sensitive work and
+architecture on Codex / AGY. Use the probe's `alt` models only by explicit
+id, with a listed level. All of them use the same Mistral wallet. Vibe is
+**graded for now, the grades decide later tweaks**. Its scorecard verdict
+never changes routing. No checkpoints, pi slots or shadows apply.
 
 **pi is not in this table.** It is a trial delegate, not a default route: it
 gets work only under the rules of §10 (small coding tasks, judged and graded).
@@ -214,6 +231,8 @@ and a bucket to avoid once the hook line shows it near its cap.
    ```
    dispatch({ delegate: "agy", model: "<probe id>", label: "review auth middleware",
               prompt: "<grounded task text>" })
+   dispatch({ delegate: "vibe", model: "<probe id>", effort: "<probe level>",
+              label: "summarize the diff", prompt: "<grounded task text>" })
    dispatch({ delegate: "codex", model: "<probe slug>", effort: "high",
               label: "add rate limiter", prompt: "<grounded task text>" })
    ```
@@ -236,6 +255,13 @@ and a bucket to avoid once the hook line shows it near its cap.
    80% mark wakes you: check its transcript and either
    `dispatch_extend({ id, seconds })` (you are woken again at 80% of the new
    limit) or `dispatch_cancel` a stuck one; doing nothing lets it time out.
+
+   **Vibe edits are unsandboxed.** `edit: true` enables `--auto-approve`.
+   Prefer `worktree: true` to separate edits, and give exact paths and scope.
+   A worktree cannot prevent writes outside the checkout. Without edit,
+   Vibe can read files and run read-only shell commands. Writes and some
+   commands are refused. Tell it to report a refusal and continue without
+   retrying. `maxTokens` is optional, with no default cap.
 
    `edit: true` (agy) lets the delegate run commands and modify files — without
    it agy may run only a read-only allowlist (git status/log/show/diff/blame,
@@ -265,7 +291,7 @@ and a bucket to avoid once the hook line shows it near its cap.
    **When the tool as listed is older than this skill.** A resumed
    conversation can keep the tool list it began with (seen to refresh after a
    compaction), so one that was started before a plugin update
-   can show a `dispatch` whose `delegate` lacks `"pi"`, no
+   can show a `dispatch` whose `delegate` lacks `"vibe"` or `"pi"`, no
    `maxSteps` / `checkpoint`, or no `dispatch_grade` at all. The plugin's
    code is current all the same. Make the call this skill describes once; if
    it is refused (the input is rejected, or the tool does not exist), send that
@@ -289,9 +315,10 @@ and a bucket to avoid once the hook line shows it near its cap.
    MC_TASK
    ```
 
-   (`codex` takes `--model <slug> --effort <e> [--sandbox …]`, `pi` takes
+   (`codex` takes `--model <slug> --effort <e> [--sandbox …]`, `vibe` takes
+   `--model <id> [--effort <level>] [--edit] [--max-tokens N]`, `pi` takes
    `--model <id> [--edit] [--max-steps N] [--checkpoint N]`; the prompt rides
-   stdin on all three — a quoted heredoc or `< file` — so no shell quoting
+   stdin on all four — a quoted heredoc or `< file` — so no shell quoting
    rules apply. `--job auto` registers the run in the Delegates pane and
    `dispatch_status`, with its full transcript; the runner prints
    `dispatch: job id <id>` first, and `dispatch_cancel({ id })` — or
@@ -301,7 +328,7 @@ and a bucket to avoid once the hook line shows it near its cap.
    error) · 2 bad usage (unknown id, agy prompt over ~120 KB) · 3 agy DENIED
    (needs `--edit`) · 124 timeout · 130 cancelled.
 
-3. **Fallback forwarders — `multiclaude:mc-agy` / `multiclaude:mc-codex` / `multiclaude:mc-pi`.**
+3. **Fallback forwarders — `multiclaude:mc-agy` / `multiclaude:mc-codex` / `multiclaude:mc-vibe` / `multiclaude:mc-pi`.**
    Thin Haiku drivers that make exactly one Bash call to the same runner. Use
    them ONLY where the `dispatch` tool isn't listed (a host that doesn't load
    plugin modules) and you cannot background a Bash call yourself. A listed
@@ -317,7 +344,7 @@ and a bucket to avoid once the hook line shows it near its cap.
 > agy-rescue's driver answers the task itself with `tool_uses: 0`), never use
 > the AGY MCP tools (`agy_rescue` / `agy_review` / …) or `--background` +
 > `agy_status` polling (their job files never leave `queued`), and never call
-> `agy` / `codex` by hand with a prompt on the command line — the runner exists
+> `agy` / `codex` / `vibe` by hand with a prompt on the command line — the runner exists
 > so that the prompt-as-argv, display-name-as-model, and silent-picker failure
 > classes cannot happen.
 
@@ -398,8 +425,8 @@ small tasks never trigger the question.
   of `${CLAUDE_PLUGIN_ROOT}` in your context; a Bash node has no such
   variable of its own.)
 
-- **All three wallets at once.** Nodes are independent — mix Codex nodes,
-  AGY nodes, and (sparingly) own-Claude nodes in the same
+- **Mix wallets.** Nodes are independent — mix Codex, Vibe,
+  AGY, and (sparingly) own-Claude nodes in the same
   `parallel()`/`pipeline()`. Two named patterns: a **cross-provider judge
   panel** (same question to Codex `hard`, AGY `gem-hi`, and one own-quota
   driver; majority or synthesis wins) and **headroom-weighted partitioning**
@@ -422,23 +449,24 @@ small tasks never trigger the question.
 `[dispatch <cli> model=<id> status=<S> tokens=<N> …]`:
 
 - `status=SUCCESS` with a token count → the work ran on the delegate's wallet.
-  Carry the id + tokens into §9 attribution.
+  Carry the id + tokens into §9 attribution. For Vibe, check `denied=N`.
+  Denied calls did not run even when the answer is successful. Verify that
+  any remaining claims are supported and run missing checks yourself.
 - `status=QUOTA` → a quota / rate-limit error. Not a quality failure: re-route
   per §5, no rework hop consumed. `preflight` on the line means the runner
   refused before spending anything (the pool was already empty;
-  `pool=codex until=…` = the Codex plan is shut until then).
-- `status=BUDGET` → an agy run hit its token cap (`maxTokens`; 350k by default
+  `pool=codex until=…` or `pool=vibe until=…` names the wallet and reset).
+- `status=BUDGET` → an agy or Vibe run hit its token cap (`maxTokens`; 350k by default
   on the AGY claude pool) and was stopped. Narrow the task or inline more of
   the ground truth, then re-dispatch; raise `maxTokens` only deliberately.
 - `status=LOOP` → the runner stopped a pi run that was going in circles (the
   same call three times with the same result, the same reply twice, four tool errors in a row, or — only
   when you set them — more than `maxSteps` steps or past `maxTokens`, cached input counted at a tenth); the line names which. A
   quality result: grade it `fail` (§10), reset what it left (§4.4), re-route.
-  `status=CANCELLED` → the run was killed (`dispatch_cancel`); grade a pi job
+  `status=CANCELLED` → the run was killed (`dispatch_cancel`); grade a pi or Vibe job
   `fail` when you stopped it because it was stuck.
-- `status=AUTH` → the CLI is signed out (agy asked for a login). Not the
-  prompt, not quota: tell the person to run `agy` in a terminal to sign in, and
-  route this job to another delegate meanwhile. Not graded.
+- `status=AUTH` → the CLI is signed out. Ask the person to run `agy` for
+  AGY or `vibe --setup` for Vibe in a terminal. Re-route and skip grading.
 - `status=CAPACITY` → the provider said the model is at capacity / overloaded.
   Transient, not quota and not the prompt: re-dispatch on another band or model
   of the same delegate (e.g. codex `std` ↔ `hard`), or the same one a minute
@@ -508,6 +536,15 @@ than none. (Observed: AGY's subagents invented a whole data model and DAL
 signatures after silent read failures; only a diff against the real files caught
 it.)
 
+**Grade each Vibe result once after §3, on every dispatch path.** Read the
+diff, run the relevant tests or build and check claims against the files.
+Use `dispatch_grade({ id, grade, gates: "checks and results", note: "why" })`
+with `pass` for accepted as delivered, `rework` for usable after a fix or
+`fail` for discarded work. Include timeouts and token stops. Skip infrastructure
+(`QUOTA`, `AUTH`, `CAPACITY`, failed starts), bad usage and unrelated cancels.
+The runner records the prompt and answer locally unless
+`MULTICLAUDE_VIBE_RECORD=off`. The grade is still required with recording off.
+
 ## 4. One-Writer Protocol
 
 1. Working tree MUST be clean before delegating an edit task (commit or stash
@@ -537,9 +574,9 @@ near-cap wallet is deprioritized, not banned, and a tiny task that obviously
 fits is still fine.
 
 - **An EXHAUSTED wallet is not a choice.** When the probe or the headroom line
-  says Codex or an AGY pool is EXHAUSTED, route the task straight to its §5
+  says Codex, Vibe or an AGY pool is EXHAUSTED, route the task straight to its §5
   alternative — never dispatch to it "to see", then re-route on the `QUOTA`.
-- **Don't start work a wallet can't finish.** A 5-hour or weekly window resets
+- **Don't start work a wallet can't finish.** A 5-hour, weekly or monthly window resets
   on a clock; a task that crosses an exhaustion boundary is killed mid-flight and
   the tokens already spent on it are wasted — the failure mode the snapshot
   exists to prevent. If a Codex window is near its cap (≳90%) with little time
@@ -562,6 +599,10 @@ fits is still fine.
 - **Watch your own block.** If the Claude snapshot shows a high burn rate or a
   projection that runs past the block with few minutes left, delegate harder and
   avoid local heavy reasoning — your own window is the scarce, shared one.
+- **Vibe has one monthly window.** All publishers draw on it. Keep long
+  work off it near reset if it might run out. At 100% with pay-as-you-go
+  off the runner refuses before starting. An unknown budget allows a run
+  but gives no reason to prefer Vibe. With PAYG on, respect spending limits.
 - **The AGY claude pool is small.** Agentic edit runs on `sonnet`/`opus`
   re-send their whole context every step: two parallel Sonnet edit jobs that
   `cat` whole files drained its full 5h window (and half the weekly one) in
@@ -585,10 +626,12 @@ fits is still fine.
 Exhaustion also shows up as `status=QUOTA` on a proof line (or a quota /
 rate-limit error from a CLI). On one:
 
+- **Vibe exhausted:** move edits to Codex `mech` / `std`, scans and docs to
+  AGY `gem-lo` / `gem-med`. Switching Vibe models cannot buy headroom.
 - **AGY pool exhausted:** step to the other pool first, either direction
   (gemini out → `sonnet`/`opus` or the Argon tier; claude out → `gem-hi`/`gem-top`). Both out →
-  re-evaluate: Codex-suitable? → Codex; else Claude does it locally.
-- **Codex exhausted:** re-evaluate: AGY-suitable? → AGY (implementation
+  use Vibe for suitable small or ordinary work, then Codex where suitable, else local.
+- **Codex exhausted:** use Vibe for suitable small and ordinary work. AGY-suitable? → AGY (implementation
   rework → `sonnet`/`opus` with `edit: true`, review/research → Gemini tier);
   else local.
 - **Everything exhausted:** work normally on own quota; tell the user ONCE
@@ -603,6 +646,7 @@ naturally.
 
 ## 6. Fallback summary (quality failures)
 
+Vibe fails gates → send edits to Codex and reviews or docs to AGY with the failure summary.
 Codex fails gates → AGY reworks (`sonnet`/`opus`, `edit: true`, failure summary
 in prompt).
 AGY fails gates → Codex reworks (failure summary in prompt).
@@ -716,8 +760,13 @@ jq -c '.. | objects
 ## 9. Attribution — make the executor visible
 
 Every delegated task must show who actually ran it — the provider, the
-**exact model id**, and (for Codex) the effort. It must be obvious at every
-moment that a non-Claude agent is executing. Four surfaces:
+**exact model id**, and (for Codex and Vibe) the effort. It must be obvious at every
+moment that a non-Claude agent is executing.
+
+For Vibe, name Mistral Vibe, the canonical id and actual effort from the
+proof. For a third-party model hosted by Mistral include its publisher from
+the probe and `publisher=` too, including in the label, subject, synthesis
+and trailer (`Implemented-by: <publisher> via Vibe (<id>, effort <level>)`).
 
 1. **Live dispatch line.** The `dispatch` tool's `label` and the Delegates
    pane / status line show `<provider> <model> · <elapsed> · <label>` while it

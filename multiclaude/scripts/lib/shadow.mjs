@@ -373,7 +373,7 @@ const overlap = (a, b) => {
 export function pairUp(records, { sinceMs = 0, ratings = null } = {}) {
   const by = new Map();
   for (const r of records) {
-    if (!r || !r.pair) continue;
+    if (!r || !r.pair || r.delegate === 'vibe') continue;   // standalone Vibe grades never go to pi review
     const p = by.get(r.pair) || { pair: r.pair, ts: r.ts, shadow: null, reference: null };
     const role = r.role === 'reference' ? 'reference' : 'shadow';
     if (!p[role] || !(r.ts < p[role].ts)) p[role] = r;   // a later line wins a tie

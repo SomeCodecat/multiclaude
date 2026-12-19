@@ -40,6 +40,7 @@
 import { readFileSync, writeFileSync, copyFileSync, existsSync, mkdirSync, renameSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { vibeAccount, vibeCatalog, vibeDownText } from './lib/vibe.mjs';
 import { HOME, isWin, which, run, dateStamp, inHerdr, herdrMascotsFlag, isWsl, herdrPipe, wslenvMissing } from './lib/mc.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -515,6 +516,16 @@ if (which('agy')) {
   fail('agy CLI', 'curl -fsSL https://antigravity.google/cli/install.sh | bash   (then authenticate)');
 }
 
+console.log('\n▌ Mistral Vibe — optional delegate');
+if (!which('vibe')) note('vibe CLI absent — uv tool install mistral-vibe, then vibe --setup');
+else {
+  pass('vibe installed');
+  const { signedIn } = await vibeAccount({ local: true });
+  if (signedIn) pass('vibe signed in (local credentials)');
+  else note(signedIn === false ? vibeDownText : 'vibe sign-in unknown — run vibe --setup if needed');
+  if (!vibeCatalog().models.length) note('no Vibe catalog yet — start vibe once, then re-run /multiclaude:probe');
+}
+
 console.log('\n▌ Companion plugins (optional — nothing in multiclaude needs them)');
 let settingsText = '';
 try { settingsText = readFileSync(SETTINGS, 'utf8'); } catch { /* none yet */ }
@@ -573,7 +584,7 @@ if (which('bunx') || which('npx')) {
 
 console.log('\n▌ Dispatch runner (orchestrate §2)');
 const disp = path.join(ROOT, 'scripts', 'dispatch.mjs');
-if (existsSync(disp) && (run(process.execPath, [disp], { timeout: 15000 }).stderr || '').includes('usage: dispatch.mjs')) pass('dispatch.mjs runs (validated, shell-free agy/codex runner)');
+if (existsSync(disp) && (run(process.execPath, [disp], { timeout: 15000 }).stderr || '').includes('usage: dispatch.mjs')) pass('dispatch.mjs runs (validated, shell-free agy/codex/vibe/pi runner)');
 else fail('dispatch.mjs not runnable', 'reinstall the multiclaude plugin / check node');
 
 console.log('\n▌ Usage snapshot hook (orchestrate §0/§5)');
