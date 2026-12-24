@@ -1,14 +1,14 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, MatchedEvent } from 'claude-code'
-import type { Job, Settings, View, UsagePeriod } from '../types'
+import type { Job, Settings, Tab, View, UsagePeriod } from '../types'
 import { checkPi, readAddons } from './shadows'
 import { usd as dollars } from '../scripts/lib/format.mjs'
 
 /** What a pane's drawing gets. */
 export type PaneRender = MatchedEvent<'ui.render', { component: 'Pane'; requestId: string }>
 
-export const PANE = 'delegates'
-export const PANE_TITLE = 'Delegates'
+export const PANE = 'multiclaude'
+export const PANE_TITLE = 'multiclaude'
 export const MAX_RUNNING = 6
 export const WAKE_INLINE_CHARS = 6000
 export const LOG_KEEP = 400
@@ -22,7 +22,7 @@ export const jobs = atom({ plugin: 'multiclaude', key: 'jobs' } as const, [] as 
 export const SETTINGS_KEY = 'settings'
 export const DEFAULT_SETTINGS: Settings = { openOnOrchestrate: true, openOnDispatch: true, autoClose: 0, show: 'all', tail: 2, steer: 'advise' }
 export const settings = atom({ plugin: 'multiclaude', key: 'settings' } as const, DEFAULT_SETTINGS, { shape: 'settings-2' })
-export const view = atom({ plugin: 'multiclaude', key: 'view' } as const, { mode: 'list' } as View, { shape: 'view-1' })
+export const view = atom({ plugin: 'multiclaude', key: 'view' } as const, { tab: 'jobs' } as View, { shape: 'view-2' })
 // When "clear finished" was last pressed: the scan no longer folds in a job file
 // that had ended by then (the files stay on disk for dispatch_status).
 export const cleared = atom({ plugin: 'multiclaude', key: 'cleared' } as const, 0, { shape: 'cleared-1' })
@@ -42,7 +42,7 @@ export async function saveSettings($: EngineInterface, patch: Partial<Settings>)
 }
 // Each session holds its own copy of the settings and the store is the one thing they share, so the
 // copy is read again every few seconds (the runner tick). Without it a setting changed in one chat —
-// /multiclaude:shadow on — reached no chat that was already open until its next reload: the switch
+// /multiclaude shadow on — reached no chat that was already open until its next reload: the switch
 // was stored and confirmed, and no shadow ever started. A save of this session's own goes first.
 export async function syncSettings($: EngineInterface) {
   if (run.settingsSaving) return
@@ -65,11 +65,6 @@ export async function syncWalletRows($: EngineInterface) {
 // The PreToolUse command hook cannot read $.store. Keep its cache file in sync even for the default.
 export async function syncSteer($: EngineInterface) {
   try { await $.process.run(['node', `${$.plugin.root}/scripts/usage-snapshot.mjs`, '--steer', run.cfg.steer], { timeoutMs: 15_000 }) } catch { /* next save */ }
-}
-export async function openPane($: EngineInterface, v?: View) {
-  if (v) await update($, view, () => v).catch(() => undefined)
-  run.paneOpenedAt = Date.now()
-  return $.ui.open({ id: PANE, title: PANE_TITLE })
 }
 
 export type Pending = {
@@ -194,9 +189,11 @@ export const run = {
   // the keyboard at its last draw, and when this module last opened it.
   cfg: DEFAULT_SETTINGS as Settings,
   paneFocused: false,
+  tab: 'jobs' as Tab,   // the tab last up in this session: a bare /multiclaude opens it again
+  tabDue: null as Tab | null,   // the tab just opened: the tick reads its figures at once
   paneOpenedAt: 0,
   // Inside herdr (asked once at session.start: usage-snapshot.mjs --herdr) its own panels already
-  // show the jobs and wallets, so no pane opens by itself; /delegates and /wallets still open them.
+  // show the jobs and wallets, so the window opens only when the person asks for it.
   inHerdr: false,
   // The store is shared by every session: a save takes what is stored now (another session may have
   // changed a setting since this one started) and changes only the keys of the patch.
@@ -205,7 +202,7 @@ export const run = {
   // The automatic review of the unrated shadow pairs (shadow.mjs auto): asked every 10 min while shadows are
   // on; the script decides whether one is due (6 unrated pairs, at most hourly) and holds a machine-wide lock.
   autoReviewBusy: false,
-  // `/multiclaude:shadow auto --force` hands its run to the tick: a process started from a command hook
+  // `/multiclaude shadow auto --force` hands its run to the tick: a process started from a command hook
   // ends with that hook, and a review takes minutes.
   autoReviewAsked: null as string[] | null,
   shadowLive: 0,

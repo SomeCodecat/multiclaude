@@ -67,7 +67,7 @@ test('off: wallet line, probe, card and quota name neither pi nor shadows; on: t
   const bin = path.join(env.PATH, 'pi');
   writeFileSync(bin, `#!${process.execPath}\nconsole.log('provider  model  context  max-out  thinking  images\\nlocal  coder  32k  8k  yes  no');\n`);
   chmodSync(bin, 0o755);
-  const said = () => [['usage-snapshot.mjs', '--force'], ['usage-snapshot.mjs', '--statusline'], ['probe.mjs'], ['probe.mjs', '--card'], ['../skills/quota/quota.mjs'], ['scorecard.mjs'], ['failures.mjs'], ['tracker.mjs', 'all']].map(([f, ...a]) => {
+  const said = () => [['usage-snapshot.mjs', '--force'], ['usage-snapshot.mjs', '--statusline'], ['probe.mjs'], ['probe.mjs', '--card'], ['quota.mjs'], ['setup.mjs'], ['scorecard.mjs'], ['failures.mjs'], ['tracker.mjs', 'all']].map(([f, ...a]) => {
     const r = spawnSync(process.execPath, [S(f), ...a], { env: { ...env, MULTICLAUDE_PRICES: 'off', MULTICLAUDE_WALLET_ROWS: 'on' }, encoding: 'utf8', input: '', timeout: 60_000 });
     return [f + a.join(' '), r.stdout + r.stderr];
   });
@@ -78,5 +78,18 @@ test('off: wallet line, probe, card and quota name neither pi nor shadows; on: t
   assert.match(on['probe.mjs'], /pi: +present — TRIAL/);
   assert.match(on['probe.mjs--card'], /^ {2}pi +trial/m);
   assert.match(on['scorecard.mjs'], /◆ pi/);
-  assert.match(on['../skills/quota/quota.mjs'], /▌ PI/);
+  assert.match(on['quota.mjs'], /▌ PI/);
+});
+
+test('off: a graded pi run and cached pi spend stay out of the scorecard and the wallets', (t) => {
+  const env = home(t);
+  writeFileSync(path.join(cacheDir(env), 'grades.jsonl'), JSON.stringify({ ts: new Date().toISOString(), job: 'j1', delegate: 'pi', model: 'coder', status: 'SUCCESS', grade: 'pass' }) + '\n');
+  writeFileSync(path.join(cacheDir(env), 'usage.json'), JSON.stringify({ at: Date.now(), pi: { installed: true, unlimited: true, today: { usd: 1, runs: 1 }, d7: { usd: 1, runs: 1 } } }));
+  const out = (f, ...a) => spawnSync(process.execPath, [S(f), ...a], { env, encoding: 'utf8', timeout: 20000 }).stdout;
+  setPi(false, env);
+  assert.deepEqual(JSON.parse(out('scorecard.mjs', 'all', '--json')).rows, []);
+  assert.equal(JSON.parse(out('usage-snapshot.mjs', '--json')).pi, undefined);
+  setPi(true, env);
+  assert.equal(JSON.parse(out('scorecard.mjs', 'all', '--json')).rows.length, 1);
+  assert.ok(JSON.parse(out('usage-snapshot.mjs', '--json')).pi);
 });

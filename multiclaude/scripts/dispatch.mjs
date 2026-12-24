@@ -104,6 +104,7 @@
 //
 // Pure Node, cross-platform.
 import { spawn, spawnSync } from 'node:child_process';
+import { piOn } from './lib/addons.mjs';
 import readline from 'node:readline';
 import { readFileSync, writeFileSync, appendFileSync, mkdirSync, mkdtempSync, readdirSync, statSync, unlinkSync, existsSync, rmSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -195,7 +196,7 @@ const live = {
   salvaging: null, salvagedAs: null, piSessionDir: null, scratchCopy: null, gitFile: null,
   piTrace: null, piRulesId: null,
 };
-// ── tracked-job files (--job): the Delegates pane and dispatch_status read these,
+// ── tracked-job files (--job): the Jobs tab and dispatch_status read these,
 // whichever way the runner was launched (tool, Bash, workflow node, forwarder).
 let jobFiles = null;   // { id, json, log, md }
 let jobMeta = null;
@@ -212,7 +213,7 @@ function jobLog(line) {
   try { appendFileSync(jobFiles.log, line + '\n'); } catch { /* ignore */ }
 }
 // ── failure log: one JSON line per run that did not succeed (failures.mjs reads
-// it; /multiclaude:failures summarizes it and proposes prompt fixes).
+// it; /multiclaude results summarizes it and proposes prompt fixes).
 const FAILURES_LOG = path.join(path.dirname(JOBS_DIR), 'failures.jsonl');
 // Never fail a run over its log.
 const log = (file, rec) => { try { appendCapped(file, JSON.stringify(rec), { maxBytes: 2 * 1024 * 1024 }); } catch { /* ignore */ } };
@@ -271,7 +272,7 @@ const o = { model: null, effort: null, edit: false, sandbox: null, timeout: null
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (a === '--job') o.job = argv[++i];   // tracked job: <id>.json progress + <id>.log transcript + <id>.md answer under the jobs dir ('auto' = generate an id)
-  else if (a === '--label') o.label = argv[++i];   // short task label for the Delegates pane
+  else if (a === '--label') o.label = argv[++i];   // short task label for the Jobs tab
   else if (a === '--jobs-dir') { process.stdout.write(JOBS_DIR + '\n'); process.exit(0); }
   else if (a === '--model') o.model = argv[++i];
   else if (a === '--effort') o.effort = argv[++i];
@@ -471,7 +472,7 @@ if (worktreePath) err(`dispatch: running in worktree ${worktreePath}${o.shadowOf
 const trialRecord = (which_ === 'pi' && !o.shadowOf && !o.reference && process.env.MULTICLAUDE_PI_RECORD !== 'off')
   || (which_ === 'vibe' && process.env.MULTICLAUDE_VIBE_RECORD !== 'off');
 // A run started outside the dispatch tool asks its chat's module for a shadow (shadow.mjs claim).
-const shadowReq = jobFiles && o.shadowRequest && which_ !== 'pi' && !o.shadowOf && !o.reference && process.env.MULTICLAUDE_SHADOW_REQUEST !== 'off'
+const shadowReq = jobFiles && piOn() && o.shadowRequest && which_ !== 'pi' && !o.shadowOf && !o.reference && process.env.MULTICLAUDE_SHADOW_REQUEST !== 'off'
   ? { file: path.join(JOBS_DIR, `${runId}.shadow-request`), claim: path.join(JOBS_DIR, `${runId}.shadowed`) } : null;
 if (shadowReq) {
   try {

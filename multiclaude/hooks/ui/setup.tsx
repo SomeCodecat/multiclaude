@@ -1,53 +1,35 @@
 import type { EngineInterface } from 'claude-code'
 import { companionAction, readCompanions, refreshCompanions } from '../loaders'
-import { HELP } from './help'
 import type { PaneRender } from '../state'
+import { gap, indent, note, row, section } from './kit'
+import type { Ui } from './kit'
 
-export async function drawSetup($: EngineInterface, e: PaneRender) {
-  const { Box, Text, Button } = $.ui.resolve(e)
+export async function setupTab($: EngineInterface, _e: PaneRender, ui: Ui) {
+  const { Box, Text } = ui
   const c = await readCompanions($)
-  if (!c) return <Box flexDirection="column"><Text dimColor>Reading the companions…</Text></Box>
-  const NAME = 14, STATE = 26
-  const fit = (t: string, n: number) => (t.length > n - 1 ? t.slice(0, n - 2) + '…' : t).padEnd(n)
-  const rows = c.list.map((x, i) => {
-    const key = String(i + 1)
-    const act = x.installed ? 'remove' : 'install'
-    const busy = c.busy === x.name
-    const heading = x.section && x.section !== c.list[i - 1]?.section ? x.section : ''
-    return (
-      <Box key={x.name} flexDirection="column">
-        {heading && i > 0 && <Text>{' '}</Text>}
-        {heading && <Text bold>{` ${heading}`}</Text>}
-        <Box flexDirection="row">
-          <Text color={x.enabled ? 'success' : undefined} bold={x.enabled}>{` ${x.enabled ? '✓' : '·'} ${fit(x.name, NAME)}`}</Text>
-          <Text dimColor={!x.enabled} color={x.enabled && /missing|not found/.test(x.state) ? 'warning' : undefined}>{fit(x.state, STATE)}</Text>
-          {busy
-            ? <Text color="warning">{`${act === 'install' ? 'installing' : 'removing'}…`}</Text>
-            : c.busy
-              ? <Text dimColor>{`${key} ${act}`}</Text>
-              : <Button key={`act-${x.name}`} hotkey={key} label={act} plain onPress={() => { void companionAction($, act === 'install' ? 'add' : 'remove', x.name).catch(() => undefined) }} />}
-        </Box>
-        <Text dimColor wrap="wrap">{`     ${x.what}`}</Text>
+  const keys = [{ do: 'refresh' as const, onPress: () => { void refreshCompanions($) } }]
+  if (!c) return { state: 'reading…', keys, body: note(ui, 'loading', 'Reading what is installed') }
+  return {
+    state: `add-ons · optional, nothing here is needed${c.busy ? ` · working on ${c.busy}…` : ''}`, keys,
+    body: (
+      <Box flexDirection="column">
+        {c.error && note(ui, 'error', c.error, 'r reads again.')}
+        {c.list.map((x, i) => (
+          <Box flexDirection="column">
+            {x.section && x.section !== c.list[i - 1]?.section ? <Box flexDirection="column">{i > 0 ? gap(ui) : null}{section(ui, x.section)}</Box> : null}
+            {row(ui, {
+              key: `act-${x.name}`, at: i, name: x.name, width: 16, value: c.busy === x.name ? (x.installed ? 'removing…' : 'installing…') : x.state, tone: x.enabled ? (/missing|not found/.test(x.state) ? 'warn' : 'good') : 'neutral',
+              hint: c.busy ? '' : x.installed ? 'press to remove' : 'press to install',
+              onPress: c.busy ? undefined : () => { void companionAction($, x.installed ? 'remove' : 'add', x.name).catch(() => undefined) },
+            })}
+            {indent(ui, x.what)}
+          </Box>
+        ))}
+        {c.note && gap(ui)}
+        {c.note && <Text wrap="wrap">{c.note}</Text>}
+        {gap(ui)}
+        <Text dimColor wrap="wrap">{c.cli ? 'A plugin loads at the next start of Claude Code.' : 'The claude command is not on PATH: adding writes the plugin to settings.json and Claude Code installs it at its next start.'}</Text>
       </Box>
-    )
-  })
-  return (
-    <Box flexDirection="column">
-      <Box flexDirection="row">
-        <Text dimColor>{'optional — nothing in multiclaude needs them  '}</Text>
-        <Button key="refresh" hotkey="r" label="refresh" plain onPress={() => { void refreshCompanions($) }} />
-        <Text>{'   '}</Text>
-        <Button key="help" hotkey="h" label="help" plain onPress={() => { void $.ui.open({ id: HELP, title: 'multiclaude help' }).catch(() => undefined) }} />
-      </Box>
-      <Text>{' '}</Text>
-      {rows}
-      <Text>{' '}</Text>
-      {c.note && <Text wrap="wrap">{` ${c.note}`}</Text>}
-      {c.error && <Text color="warning" wrap="wrap">{` ${c.error}`}</Text>}
-      <Text dimColor wrap="wrap">{c.cli
-        ? ' plugins install and uninstall through the claude CLI; a change loads at the next Claude Code start'
-        : ' no claude CLI on PATH: install adds the plugin to settings.json (Claude Code installs it at its next start), remove disables it there'}</Text>
-      <Text dimColor wrap="wrap">{' ccstatusline: install = setup apply --ccstatusline, remove = our own status line back (its config file stays); settings.json is backed up before every write'}</Text>
-    </Box>
-  )
+    ),
+  }
 }

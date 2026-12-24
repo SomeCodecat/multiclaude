@@ -51,6 +51,7 @@ export function readSlots({ dir = slotsDir(), now = Date.now(), isAlive = alive 
     const f = path.join(dir, n);
     const e = readJson(f), mtime = mtimeMs(f);
     if (!mtime) continue;   // gone
+    if (!e && now - mtime <= STALE_MS) continue;   // being written, or not readable this moment
     if (!e || !e.pid || !isAlive(e.pid) || now - mtime > STALE_MS) { try { unlinkSync(f); } catch { /* gone */ } continue; }
     out.push({ ...e, file: f });
   }

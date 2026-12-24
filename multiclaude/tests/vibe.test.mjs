@@ -306,7 +306,7 @@ test('Vibe monthly budget: hook, JSON, card, quota preflight, PAYG, bypass and m
   assert.match(snap('--hook', 'SessionStart'), /VIBE mo 100% · 50 of 50 \(reset 2099-01-03\) EXHAUSTED/);
   assert.match(s.invoke('probe.mjs', ['--card']).stdout, /Vibe +QUOTA EXHAUSTED.*default pine · everyday fir · \+1 more/);
   assert.match(s.invoke('probe.mjs', []).stdout, /pine = pine @ medium +\/\/ pine · forest · levels low\|medium\|high\|max .*\(default/);
-  assert.match(s.invoke('../skills/quota/quota.mjs', []).stdout, /VIBE[\s\S]*monthly.*100.0%.*EXHAUSTED/);
+  assert.match(s.invoke('quota.mjs', []).stdout, /VIBE[\s\S]*monthly.*100.0%.*EXHAUSTED/);
   const r = s.go('ok');
   assert.equal(r.status, 1);
   assert.match(r.stderr, /status=QUOTA.*preflight pool=vibe until=2099-01-03.*tier=pine family=pine/);

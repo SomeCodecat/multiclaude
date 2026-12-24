@@ -139,7 +139,7 @@ fixed colour). A family or kind it does not know draws as a generic delegate, ne
 
 ## Shadows (a pi run beside another agent)
 
-With Delegates setting 8 on (`/multiclaude:shadow on`, off by default), every Codex / AGY
+With setting 8 on (`/multiclaude shadow on`, off by default), every Codex / AGY
 dispatch and every Claude subagent also runs once on pi. That run — the **shadow** — is for the
 record only: its result is never used, it never wakes the chat and it is not graded. A mod should
 draw it as part of the agent it runs beside, not as a job of its own.
@@ -162,7 +162,7 @@ Drawing rules:
 - **One exception — `status=OUTSIDE`.** The shadow called a write tool on a file outside its
   throwaway worktree and was stopped; the proof line carries `outside="<path>"`. Show that one as a
   real error, with the path: a file in the person's checkout may have been changed.
-- Each chat runs 1–8 shadows at once (default 1, `/multiclaude:shadow parallel N`); more wait as
+- Each chat runs 1–8 shadows at once (default 1, `/multiclaude shadow parallel N`); more wait as
   `status: "queued"` (up to max(12, 6 × parallel)). Across all chats, pi runs also wait for a
   machine-wide slot (default 2 at once); such a run's step reads `⏳ waiting for a pi slot …`.
 

@@ -36,7 +36,7 @@ export const inputSchema = (pi: boolean) => ({
     },
     label: {
       type: 'string',
-      description: 'Short task label (≤ 60 chars) for the Delegates pane and the task tracker, e.g. "review auth middleware".',
+      description: 'Short task label (≤ 60 chars) for the Jobs tab and the task tracker, e.g. "review auth middleware".',
     },
     cwd: { type: 'string', description: 'Working directory for the delegate (default: the session cwd). Set it to the checkout or worktree a review is about: a read-only agy job cannot run `git -C <path>` (denied, ends the run), and its git commands read the branch this directory has checked out.' },
     worktree: {

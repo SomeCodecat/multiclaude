@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// multiclaude usage tracker — /multiclaude:usage and the Wallets pane's usage section.
+// multiclaude usage tracker — /multiclaude usage and the Wallets tab's usage section.
 //
 //   tracker.mjs [today|24h|7d|30d|all] [--json] [--no-scan] [--refresh-prices]
 //

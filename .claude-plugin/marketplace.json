@@ -10,7 +10,7 @@
   "plugins": [
     {
       "name": "multiclaude",
-      "description": "Orchestrator + quota: a native dispatch tool and Delegates pane that run Codex/AGY on their own quotas (no forwarder agents), model bands derived from the live catalogs, acceptance gates, quota re-routing, a usage readout (/multiclaude:quota) with real AGY pool % , a setup/health check (/multiclaude:setup), and wallet-headroom hooks before each dispatch.",
+      "description": "Orchestrator + quota: a native dispatch tool and Jobs tab that run Codex/AGY on their own quotas (no forwarder agents), model bands derived from the live catalogs, acceptance gates, quota re-routing, a usage readout (/multiclaude:quota) with real AGY pool % , a setup/health check (/multiclaude:setup), and wallet-headroom hooks before each dispatch.",
       "version": "2.22.5",
       "author": {
         "name": "SomeCodecat"

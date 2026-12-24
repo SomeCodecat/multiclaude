@@ -6,12 +6,12 @@
 //   VIBE   : monthly budget through Vibe’s own interpreter
 // Every wallet renders the SAME skeleton (label · bar · pct · status + detail) so
 // they read alike. Cross-platform.
-import { bar, fmtDur, barLine, dateStamp, nfmt, EMPTY, FULL } from '../../scripts/lib/mc.mjs';
-import { codexWallet, claudeUsage, claudeLimits, agyWallet, agyPoolState, vibeUsage, vibeSummary, vibeMoney, piUsage, usdShort } from '../../scripts/lib/wallets.mjs';
-import { refreshUsage as accountsRefresh, snapshot as accountsSnapshot } from '../../scripts/lib/accounts.mjs';
-import { resolveVibeTiers, vibeDate } from '../../scripts/lib/vibe.mjs';
-import { codexCatalog, resolveCodexBands, agyModels, resolveAgyTiers } from '../../scripts/lib/models.mjs';
-import { piOn } from '../../scripts/lib/addons.mjs';
+import { bar, fmtDur, barLine, dateStamp, nfmt, EMPTY, FULL } from './lib/mc.mjs';
+import { codexWallet, claudeUsage, claudeLimits, agyWallet, agyPoolState, vibeUsage, vibeSummary, vibeMoney, piUsage, usdShort } from './lib/wallets.mjs';
+import { refreshUsage as accountsRefresh, snapshot as accountsSnapshot } from './lib/accounts.mjs';
+import { resolveVibeTiers, vibeDate } from './lib/vibe.mjs';
+import { codexCatalog, resolveCodexBands, agyModels, resolveAgyTiers } from './lib/models.mjs';
+import { piOn } from './lib/addons.mjs';
 
 const RULE = '═'.repeat(56);
 const out = [];
@@ -168,7 +168,7 @@ if (pu && (pu.installed || pu.d7.runs)) {
   p('    $ = what the provider reported per run; ≈ = tokens at API list price, not a bill');
   if (!pu.installed) p('    pi CLI not found on this machine (runs above are from the run log)');
   else {
-    const { piModels, resolvePiBands } = await import('../../addons/pi/models.mjs');
+    const { piModels, resolvePiBands } = await import('../addons/pi/models.mjs');
     const pb = resolvePiBands(piModels());
     if (pb.ok) {
       p('    bands (pi\'s default model at three efforts — see probe.mjs):');

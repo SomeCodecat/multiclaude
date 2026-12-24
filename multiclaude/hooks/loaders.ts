@@ -6,21 +6,64 @@ import { checkMascots } from './herdr'
 import { run } from './state'
 import { usd } from '../scripts/lib/format.mjs'
 
-// The pane's scorecard view (key t): scripts/scorecard.mjs --json, kept 30 s per period; a new grade drops it.
+// ── Script-backed data of the window. A tab asks while it draws and never waits: it gets what is there
+// (old figures stay up while new ones are read, and when a read fails), one read per script and arguments
+// at a time, and the window is drawn again when the answer is in.
+export type Loaded<T> = { data: T | null; error?: string; busy: boolean; at: number }
+const loaded = new Map<string, Loaded<unknown>>()
+const asked = new Map<string, { script: string; args: string[]; parse: (out: string) => unknown }>()
+export function want<T>(script: string, args: string[], parse: (out: string) => T, maxAgeMs = 30_000): Loaded<T> {
+  const key = [script, ...args].join(' ')
+  const now = (loaded.get(key) ?? { data: null, busy: false, at: 0 }) as Loaded<T>
+  if (now.busy || (now.at && Date.now() - now.at < maxAgeMs)) return now
+  const reading: Loaded<T> = { ...now, busy: true }
+  loaded.set(key, reading)
+  asked.set(key, { script, args, parse })
+  return reading
+}
+/** The tick reads what a tab asked for: a process started while drawing is stopped by the next draw. */
+export function readAsked($: EngineInterface) {
+  for (const [key, a] of asked) {
+    asked.delete(key)
+    const old = loaded.get(key)
+    void $.process.run(['node', `${$.plugin.root}/scripts/${a.script}`, ...a.args], { timeoutMs: 60_000 })
+      .then((r): Loaded<unknown> => {
+        if (r.exitCode !== 0) throw new Error((r.stderr || r.stdout).trim().split('\n').pop() || `${a.script} exited ${r.exitCode}`)
+        return { data: a.parse(r.stdout), busy: false, at: Date.now() }
+      })
+      .catch((err: unknown): Loaded<unknown> => ({ data: old?.data ?? null, error: err instanceof Error ? err.message : String(err), busy: false, at: Date.now() }))
+      .then(next => { loaded.set(key, next); $.ui.invalidate('ui.render') })
+  }
+}
+/** The next draw reads this script again. */
+export function forget($: EngineInterface, script: string) {
+  for (const [k, v] of loaded) if (k.startsWith(script)) loaded.set(k, { ...v, at: 0 })
+  $.ui.invalidate('ui.render')
+}
 export type ScoreRow = { delegate: string; model: string; tier?: string; family?: string; trial?: boolean; watched?: boolean; runs: number; ok: number; infra: number; stuck: number; failed: number; pass: number; rework: number; fail: number; cost?: number; costApprox?: boolean; graded: number; medDur?: number | null; medTokens?: number | null; verdict?: string; why?: string }
-export type Score = { rows: ScoreRow[]; bakeoffs: unknown[]; ungraded: unknown[]; error?: string }
-export const scoreCache = new Map<string, { at: number; score: Score }>()
-export async function scoreOf($: EngineInterface, period: string): Promise<Score> {
-  const hit = scoreCache.get(period)
-  if (hit && Date.now() - hit.at < 30_000) return hit.score
-  let score: Score = { rows: [], bakeoffs: [], ungraded: [] }
-  try {
-    const r = await $.process.run(['node', `${$.plugin.root}/scripts/scorecard.mjs`, period, '--json'], { timeoutMs: 30_000 })
-    const j = JSON.parse(r.stdout) as Partial<Score>
-    score = { rows: Array.isArray(j.rows) ? j.rows : [], bakeoffs: Array.isArray(j.bakeoffs) ? j.bakeoffs : [], ungraded: Array.isArray(j.ungraded) ? j.ungraded : [] }
-  } catch { score = { ...score, error: 'could not read the scorecard — /multiclaude:scorecard prints it' } }
-  scoreCache.set(period, { at: Date.now(), score })
-  return score
+export type Score = { rows: ScoreRow[]; bakeoffs: unknown[]; ungraded: unknown[] }
+export function scoreOf(period: string): Loaded<Score> {
+  return want('scorecard.mjs', [period, '--json'], out => { const j = JSON.parse(out) as Partial<Score>; return { rows: j.rows ?? [], bakeoffs: j.bakeoffs ?? [], ungraded: j.ungraded ?? [] } })
+}
+export type Failure = { ts: string; delegate: string; model: string; label?: string; prompt?: string; class: string; why: string; fix: string }
+export function failuresOf(period: string): Loaded<Failure[]> {
+  return want('failures.mjs', [period, '--json'], out => { const j = JSON.parse(out) as Failure[]; return Array.isArray(j) ? j : [] })
+}
+export type ShadowRow = { model: string; rules: string | null; runs: number; rated: number; ratedPass: number; notModel: number; dur: number | null }
+export type ShadowPair = { pair: string; label?: string; status: string; grade?: string; reference?: string }
+export function shadowsOf(): Loaded<{ total: number; unrated: number; rows: ShadowRow[]; pairs: ShadowPair[] }> {
+  return want('shadow.mjs', ['30d', '9', '--json'], out => {
+    type Side = { model: string; status: string }
+    const j = JSON.parse(out) as { total?: number; unrated?: number; rows?: ShadowRow[]; pairs?: { pair: string; label?: string; shadow: Side; reference: Side | null; rating: { grade: string } | null }[] }
+    return { total: j.total ?? 0, unrated: j.unrated ?? 0, rows: j.rows ?? [], pairs: (j.pairs ?? []).map(p => ({ pair: p.pair, label: p.label, status: p.shadow.status, grade: p.rating?.grade, reference: p.reference?.model })) }
+  })
+}
+export function pairText(id: string): Loaded<string> { return want('shadow.mjs', ['pair', id], out => out.trimEnd(), 300_000) }
+export function rulesText(): Loaded<string> { return want('shadow.mjs', ['rules'], out => out.trimEnd(), 300_000) }
+export async function rateRun($: EngineInterface, id: string, grade: string) {
+  const r = await $.process.run(['node', `${$.plugin.root}/scripts/shadow.mjs`, 'rate', id, grade], { timeoutMs: 20_000 }).catch((err: unknown) => ({ exitCode: 1, stdout: '', stderr: String(err) }))
+  $.ui.toast(r.exitCode === 0 ? `${id}: ${grade} recorded` : `not recorded: ${(r.stderr || r.stdout).trim().split('\n').pop()}`)
+  forget($, 'shadow.mjs')
 }
 // A row's dollar figure: a runner job's proof line (cost=$… billed, cost≈$… at list price), a subagent's ≈$….
 export const costOf = (j: Job): { usd: number; approx: boolean } | null => {
@@ -32,15 +75,9 @@ export const costOf = (j: Job): { usd: number; approx: boolean } | null => {
 export const ONBOARDED = 'onboarded'
 export const ONBOARD_TEXT = 'multiclaude is installed and has changed nothing in your setup. Run /multiclaude:setup for a read-only check; "setup apply --dry-run" lists what it would ADD (it never overwrites a value you set).'
 
-// ── Wallets pane: cached figures only (usage-snapshot --json never hits the network;
-// a stale cache refreshes in the background), re-read every 30 s while the pane is open.
-export const WALLETS = 'wallets'
+// ── Wallets tab: cached figures only (usage-snapshot --json never hits the network;
+// a stale cache refreshes in the background), read again every 30 s while the tab is up.
 export const wallets = atom({ plugin: 'multiclaude', key: 'wallets' } as const, null as Wallets | null, { shape: 'wallets-1' })
-export function openWallets($: EngineInterface) {
-  void refreshWallets($)
-  void read($, usageView).then(v => refreshUsage($, v.period)).catch(() => undefined)
-  return $.ui.open({ id: WALLETS, title: 'Wallets' })
-}
 export async function refreshWallets($: EngineInterface, opts: { refresh?: boolean } = {}) {
   if (run.walletsBusy) return
   run.walletsBusy = true
@@ -56,8 +93,8 @@ export async function refreshWallets($: EngineInterface, opts: { refresh?: boole
     type Facts = {
       ageSec?: number | null
       claude?: { pool: number; fiveHour: number | null; sevenDay: number | null; fiveHourReset?: number | null; active: string | null; auto: boolean }
-      codex?: { windows: { label: string; pct: number | null }[]; exhausted?: boolean; until?: number | null } | null
-      agy?: Record<string, { fiveHour: number | null; weekly: number | null; exhausted: boolean }> | null
+      codex?: { windows: { label: string; pct: number | null; reset?: number | null }[]; exhausted?: boolean; until?: number | null } | null
+      agy?: Record<string, { fiveHour: number | null; weekly: number | null; fiveHourReset?: number | null; weeklyReset?: number | null; exhausted: boolean }> | null
       vibe?: Wallets['vibe']
       pi?: { installed?: boolean; today?: Partial<PiSpend>; d7?: Partial<PiSpend> } | null
     }
@@ -80,25 +117,16 @@ export async function refreshWallets($: EngineInterface, opts: { refresh?: boole
       })),
       codex: f.codex?.windows ?? [],
       codexOut: f.codex?.exhausted ? { until: f.codex.until ?? null } : null,
-      agy: Object.entries(f.agy ?? {}).map(([pool, p]) => ({ pool, fiveHour: p.fiveHour, weekly: p.weekly, exhausted: !!p.exhausted })),
+      agy: Object.entries(f.agy ?? {}).map(([pool, p]) => ({ pool, fiveHour: p.fiveHour, weekly: p.weekly, fiveHourReset: p.fiveHourReset ?? null, weeklyReset: p.weeklyReset ?? null, exhausted: !!p.exhausted })),
       vibe: f.vibe ?? null,
       pi: f.pi && (f.pi.installed || (f.pi.d7?.runs ?? 0) > 0) ? { installed: !!f.pi.installed, today: spend(f.pi.today), d7: spend(f.pi.d7) } : null,
     }
     await update($, wallets, () => w).catch(() => undefined)
   } finally { run.walletsBusy = false }
 }
-// ── Setup pane: the companions menu (/multiclaude:setup companions). setup.mjs
-// `companions --json` lists the optional extras (superpowers, claude-mem, the codex
-// and agy plugins, ccstatusline; under "herdr" the herdr-mascots publisher) with their state; a key installs or removes one
-// through `setup.mjs companions add|remove <name>` (plugins via the claude CLI,
-// ccstatusline via apply --ccstatusline / our own status line back). Plugin
-// changes load at the next Claude Code start; the pane says so.
-export const COMPANIONS = 'multiclaude-setup'
+// ── Setup tab: setup.mjs `companions --json` lists the optional extras with their state; a number key
+// installs or removes one through `companions add|remove <name>`. Plugin changes load at the next start.
 export const companions = atom({ plugin: 'multiclaude', key: 'companions' } as const, null as Companions | null, { shape: 'companions-1' })
-export function openCompanions($: EngineInterface) {
-  void refreshCompanions($)
-  return $.ui.open({ id: COMPANIONS, title: 'multiclaude setup — companions' })
-}
 export async function refreshCompanions($: EngineInterface, patch: Partial<Companions> = {}) {
   let next: Companions
   try {
@@ -116,7 +144,7 @@ export async function companionAction($: EngineInterface, action: 'add' | 'remov
   const cur = await read($, companions).catch(() => null)
   if (cur?.busy) return
   await update($, companions, c => ({ ...(c ?? { readAt: Date.now(), cli: false, list: [] }), busy: name, note: undefined, error: undefined })).catch(() => undefined)
-  $.ui.status(`multiclaude: ${action === 'add' ? 'installing' : 'removing'} ${name}…`)
+  $.ui.status(`${action === 'add' ? 'installing' : 'removing'} ${name}…`)
   let note: string
   try {
     const r = await $.process.run(['node', `${$.plugin.root}/scripts/setup.mjs`, 'companions', action, name], { timeoutMs: 300_000 })
@@ -129,13 +157,21 @@ export async function companionAction($: EngineInterface, action: 'add' | 'remov
   if (name === 'herdr-mascots') await checkMascots($)   // on / off in this session right away
   await refreshCompanions($, { busy: undefined, note })
 }
-// ── Usage tracker (Wallets pane section + /multiclaude:usage): tracker.mjs scans what
+// ── Usage tab: tracker.mjs scans what
 // the CLIs recorded (incremental) and reports tokens + ≈ API list-price spend per
-// wallet, account and model. Re-scanned every 5 min while the pane is open.
+// wallet, account and model. Re-scanned every 5 min while the tab is up.
 export const usage = atom({ plugin: 'multiclaude', key: 'usage' } as const, null as Usage | null, { shape: 'usage-1' })
 export const USAGE_VIEW_KEY = 'usageView'
 export const PERIOD_ORDER: UsagePeriod[] = ['today', '7d', '30d', 'all']
 export const usageView = atom({ plugin: 'multiclaude', key: 'usageView' } as const, { period: '7d', split: false } as UsageView, { shape: 'usage-view-1' })
+export const nextPeriod = (p: UsagePeriod): UsagePeriod => PERIOD_ORDER[(PERIOD_ORDER.indexOf(p) + 1) % PERIOD_ORDER.length]!
+/** The period (shared by Usage and Results) and the split, kept across sessions. */
+export async function setUsageView($: EngineInterface, patch: Partial<UsageView>) {
+  const next = { ...(await read($, usageView)), ...patch }
+  await update($, usageView, () => next).catch(() => undefined)
+  await $.store.set(USAGE_VIEW_KEY, next).catch(() => undefined)
+  if (patch.period) void refreshUsage($, patch.period, { scan: false })
+}
 export async function refreshUsage($: EngineInterface, period: UsagePeriod, opts: { scan?: boolean } = {}) {
   if (run.usageBusy) { run.usagePending = period; return }
   run.usageBusy = true
@@ -173,11 +209,6 @@ export async function refreshUsage($: EngineInterface, period: UsagePeriod, opts
   }
 }
 export const dollars = (r: UsageRow) => (r.usd > 0 || !r.unpriced ? usd(r.usd) : '–') + (r.usd > 0 && r.unpriced ? '+' : '')
-export const pctColor = (v: number | null) => (v == null ? 'subtle' : v >= 85 ? 'error' : v >= 60 ? 'warning' : 'success')
-export const bar = (v: number | null, width: number) => {
-  const n = v == null ? 0 : Math.max(0, Math.min(width, Math.round((v / 100) * width)))
-  return ['█'.repeat(n), '░'.repeat(width - n)] as const
-}
 export const shortUntil = (at: number | null | undefined) => {
   if (!at || at <= Date.now()) return ''
   const m = Math.round((at - Date.now()) / 60_000)
@@ -188,22 +219,19 @@ export const shortUntil = (at: number | null | undefined) => {
 export const splitArgs = (args: string | undefined) =>
   ((args ?? "").match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) ?? []).map(t => t.replace(/"([^"]*)"|'([^']*)'/g, '$1$2'))
 
-// Run one of the plugin's report scripts and hand its output back as the
-// command's text. `$.process.run` in flight does not count against the hook's
-// own-time budget, so a slow read (ccusage, agy /usage, a smoke test) is fine.
-export async function runScript($: EngineInterface, rel: string, args: string[], busy: string, timeoutMs: number) {
-  $.ui.status(`multiclaude: ${busy}`)
+// Run one of the plugin's scripts for a typed command. `$.process.run` in flight does not count against the
+// hook's own-time budget, so a slow read is fine. A script that fails is one line with its reason; one that
+// answers and exits non-zero (setup check with something missing, accounts auto on hold) is an answer.
+export async function runScript($: EngineInterface, script: string, args: string[], busy: string, timeoutMs: number): Promise<{ text: string; ok: boolean }> {
+  $.ui.status(busy)
   try {
-    const r = await $.process.run(['node', `${$.plugin.root}/${rel}`, ...args], { timeoutMs })
-    // A multi-line block starts on its own line: the host draws the first line
-    // after a `⎿ ` prefix, which would shift a leading rule to the right.
-    const block = (s: string) => (s.includes('\n') ? '\n' + s : s)
-    const out = block(r.stdout.trimEnd())
-    const errTail = r.stderr.trim().split('\n').slice(-12).join('\n')
-    if (r.exitCode === 0) return { text: out || errTail || '(no output)' }
-    return { text: `${out}${out ? '\n\n' : ''}exit ${r.exitCode}${errTail ? '\n' + errTail : ''}` }
+    const r = await $.process.run(['node', `${$.plugin.root}/scripts/${script}`, ...args], { timeoutMs })
+    const out = r.stdout.trimEnd(), err = r.stderr.trim().split('\n').pop() ?? ''
+    if (r.exitCode !== 0 && (err || !out)) return { ok: false, text: `${out ? out + '\n\n' : ''}multiclaude: ${script} failed: ${err || `exit ${r.exitCode}`}` }
+    // A multi-line block starts on its own line: the host draws the first line after a `⎿ ` prefix.
+    return { ok: true, text: out ? (out.includes('\n') ? '\n' + out : out) : err || '(no output)' }
   } catch (err) {
-    return { text: `${rel} did not finish: ${err instanceof Error ? err.message : String(err)}` }
+    return { ok: false, text: `multiclaude: ${script} failed: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}` }
   } finally {
     $.ui.status(undefined)
   }

@@ -155,22 +155,27 @@ test('resolveAgyTiers: gem-top by effort ceiling, the other families of that gen
 });
 
 test('a runner job started outside the tool asks for a shadow; the claimed one writes its reference record', { skip: !unix }, (t) => {
+  const piOn = (s) => { mkdirSync(path.join(s.home, 'config', 'multiclaude'), { recursive: true }); writeFileSync(path.join(s.home, 'config', 'multiclaude', 'pi.on'), ''); return s; };
+  // pi add-on off: nobody will ask for it, so no copy of the task and no snapshot of the tree is kept
+  const off = sandbox(t, 'login');
+  const jo = off.job(off.go('--model', 'fake-gem-flash'));
+  assert.throws(() => readFileSync(path.join(off.home, 'cache', 'multiclaude', 'jobs', jo.id + '.shadow-request')));
   const records = (home) => { try { return readFileSync(path.join(home, 'shadow', 'records.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
   // nobody claims it: the request stays for the module's next scan, no record
-  const a = sandbox(t, 'login');
+  const a = piOn(sandbox(t, 'login'));
   const ra = a.go('--model', 'fake-gem-flash');
   const ja = a.job(ra);
   const req = JSON.parse(readFileSync(path.join(a.home, 'cache', 'multiclaude', 'jobs', ja.id + '.shadow-request'), 'utf8'));
   assert.deepEqual([req.of, req.session, req.delegate, req.cwd, req.prompt], [ja.id, 'sess-1', 'agy', a.work, 'Review a.txt.']);
   assert.equal(records(a.home).length, 0);
   // claimed mid-run: the run is the reference of the pair
-  const b = sandbox(t, 'claimed');
+  const b = piOn(sandbox(t, 'claimed'));
   const rb = b.go('--model', 'fake-gem-flash');
   const jb = b.job(rb);
   const recs = records(b.home);
   assert.deepEqual(recs.map((r) => [r.pair, r.role, r.delegate]), [[jb.id, 'reference', 'agy']], rb.stderr);
   // the module's own jobs pass --no-shadow-request
-  const c = sandbox(t, 'login');
+  const c = piOn(sandbox(t, 'login'));
   const jc = c.job(c.go('--model', 'fake-gem-flash', '--no-shadow-request'));
   assert.throws(() => readFileSync(path.join(c.home, 'cache', 'multiclaude', 'jobs', jc.id + '.shadow-request')));
 });

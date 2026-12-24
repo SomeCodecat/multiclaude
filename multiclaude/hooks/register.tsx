@@ -6,7 +6,7 @@
 //   mcp__multiclaude__dispatch_cancel stop a running job (its own: kill; any other runner job: an <id>.cancel request)
 //   mcp__multiclaude__dispatch_extend add time to a running job
 //   mcp__multiclaude__dispatch_grade  record the orchestrator's verdict on a finished job (scripts/scorecard.mjs)
-//   /delegates                         the Delegates pane: live provider · model · elapsed · step
+//   /multiclaude [tab]                the window: jobs, wallets, usage, results, settings, setup, help (ui/)
 //
 // Vibe is graded for now. It runs without pi checkpoints or shadows.
 // pi is a TRIAL delegate: the chat is also woken at every runner checkpoint of a
@@ -29,17 +29,14 @@ import { FORWARDER, agentRows, agentStepAt, agentUsd, isAgentRow, orchestrateAsk
 import { MASCOT_HOLD_MS, actorOf, actors, checkInbox, checkMascots, inboxCallEnd, inboxCallStart, inboxCheck, inboxTurnEnd, inboxTurnStart, publishInbox, publishMascots, setActor, setInbox, thinkLater, toolState, writeInbox, writeMascots } from './herdr'
 import { answerOf, cancelJob, enqueueDispatch, extendJob, jobFileStatus, listAllJobs, maybeAutoClose, pump, resultLines, scanRunnerJobs, transcriptOf } from './jobs'
 import type { DispatchInput } from './jobs'
-import { ONBOARDED, ONBOARD_TEXT, PERIOD_ORDER, USAGE_VIEW_KEY, WALLETS, autoSwitchTick, noteModel, openCompanions, openWallets, probeCard, readUsageView, refreshUsage, refreshWallets, runScript, scoreCache, splitArgs, updateUsageView } from './loaders'
-import { NO_SHADOW, PI_OFF, READ_ONLY_AGENT, autoReview, checkPi, enqueueShadow, recordReference, reviewJobs, readAddons, shadowParallel, shadowWaiting, shadowed, shadowedOnce, shadowsOn, structuredOut } from './shadows'
-import { DEFAULT_SETTINGS, SETTINGS_KEY, TAIL_LINES, answers, briefOf, costText, fmtDur, hardKill, isLive, logPush, openPane, patchJob, queue, readJobs, run, running, saveSettings, summary, syncSettings, syncSteer, syncWalletRows, updateJobs, updateSettings, withCost } from './state'
+import { ONBOARDED, ONBOARD_TEXT, PERIOD_ORDER, USAGE_VIEW_KEY, autoSwitchTick, noteModel, probeCard, runScript, forget, updateUsageView, readAsked } from './loaders'
+import { NO_SHADOW, READ_ONLY_AGENT, autoReview, checkPi, enqueueShadow, recordReference, readAddons, shadowed, shadowedOnce, shadowsOn, structuredOut } from './shadows'
+import { DEFAULT_SETTINGS, SETTINGS_KEY, TAIL_LINES, answers, briefOf, costText, fmtDur, hardKill, isLive, logPush, patchJob, queue, readJobs, run, running, summary, syncSettings, syncSteer, syncWalletRows, updateJobs, updateSettings, withCost } from './state'
 import { CANCEL_DESCRIPTION, EXTEND_DESCRIPTION, STATUS_DESCRIPTION, dispatchDescription, gradeDescription, inputSchema } from './tools'
 import { CAUSES, KINDS } from '../scripts/lib/words.mjs'
-import { shown } from './ui/colors'
-import { HELP, helpText } from './ui/help'
-import { drawDelegates } from './ui/delegates'
-import { drawSetup } from './ui/setup'
-import { drawWallets } from './ui/wallets'
-import { drawHelp } from './ui/help-pane'
+import { COMMANDS, COMMAND_FAILED, setupCommand, windowCommand } from './commands'
+import { drawWindow } from './ui/window'
+import { refreshShown } from './window'
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
@@ -95,22 +92,7 @@ export const register: Register = on => {
         required: ['id', 'seconds'],
       },
     })
-    await $.command.register({
-      name: 'delegates',
-      description: 'Open the Delegates pane: live delegate jobs with model, elapsed time and current step',
-      immediate: true,   // opens mid-turn too, without waiting for (or starting) a model turn
-      argumentHint: '[settings]',
-    })
-    await $.command.register({
-      name: 'multiclaude:help',
-      description: 'multiclaude help: every command, pane hotkey and model tool, in a pane',
-      immediate: true,
-    }).catch(() => undefined)
-    await $.command.register({
-      name: 'wallets',
-      description: 'Open the Wallets pane: live Claude (per account) / Codex / AGY usage bars, from the cached snapshot',
-      immediate: true,
-    })
+    for (const c of COMMANDS) await $.command.register(c).catch(() => undefined)
     try {
       const uv = (await $.store.get(USAGE_VIEW_KEY)) as Partial<UsageView> | undefined
       if (uv && typeof uv === 'object') await updateUsageView($, v => ({ period: PERIOD_ORDER.includes(uv.period as UsagePeriod) ? uv.period as UsagePeriod : v.period, split: typeof uv.split === 'boolean' ? uv.split : v.split }))
@@ -134,7 +116,7 @@ export const register: Register = on => {
     const onboarded = await $.store.get(ONBOARDED).catch(() => true)
     if (!onboarded) {
       $.ui.toast(ONBOARD_TEXT)
-      $.ui.status('multiclaude: not set up yet — /multiclaude:setup (read-only check)')
+      $.ui.status('not set up yet: /multiclaude setup')
     }
     // Mark rows a previous module instance left running (a reload dropped them).
     await updateJobs($, list => list.map((j): Job => isLive(j) && j.source !== 'runner' && !isAgentRow(j) && !running.has(j.id) && !queue.some(p => p.id === j.id)
@@ -157,14 +139,8 @@ export const register: Register = on => {
       if (run.inHerdr && Date.now() >= run.mascotsCheckAt) void checkMascots($)
       if (run.mascotsOn) void publishMascots($, tick % 2 === 0).catch(() => undefined)
       if (run.inboxOn) void publishInbox($).catch(() => undefined)
-      if (Date.now() >= run.walletsNextAt) {
-        run.walletsNextAt = Date.now() + 30_000
-        void $.ui.panes().then(ps => { if (ps.some(p => p.id === WALLETS)) void refreshWallets($) }).catch(() => undefined)
-      }
-      if (Date.now() >= run.usageNextAt) {
-        run.usageNextAt = Date.now() + 300_000
-        void $.ui.panes().then(async ps => { if (ps.some(p => p.id === WALLETS)) void refreshUsage($, (await readUsageView($)).period) }).catch(() => undefined)
-      }
+      readAsked($)
+      if (run.tabDue || Date.now() >= Math.min(run.walletsNextAt, run.usageNextAt)) void refreshShown($).catch(() => undefined)
       void readJobs($).then(list => {
         if (list.some(isLive)) $.ui.invalidate('ui.render')
       }).catch(() => undefined)
@@ -172,40 +148,11 @@ export const register: Register = on => {
     return next(e)
   })
 
-  on('command.run', { command: 'delegates' }, async ($, e) => {
-    const opened = await openPane($, /^\s*settings\b/.test(e.args ?? '') ? { mode: 'settings' } : { mode: 'list' })
-    return { text: opened.isPlaced ? 'Delegates pane opened.' : `Delegates pane waits: ${opened.reason}` }
-  })
-  on('command.run', { command: 'wallets' }, async $ => {
-    const opened = await openWallets($)
-    return { text: opened.isPlaced ? 'Wallets pane opened.' : `Wallets pane waits: ${opened.reason}` }
-  })
-  // /multiclaude:help: the help pane; as text where no pane can be placed.
-  on('command.run', { command: 'multiclaude:help' }, async $ => {
-    const opened = await $.ui.open({ id: HELP, title: 'multiclaude help' }).catch(() => ({ isPlaced: false }))
-    return opened.isPlaced ? { text: 'multiclaude help opened in a pane (d Delegates · w Wallets).' } : shown($, { text: helpText(!!run.piOn) })
-  }).catch(($, e, next) => next(e))
-
-  // ── Stats commands answered by the module: the script runs and its output is
-  // printed as the command's own output — no model turn, no tokens. Each
-  // command is also a skill (skills/<name>/SKILL.md), which stays the fallback
-  // on hosts that do not load plugin modules and whenever this hook fails.
-  on('command.run', { command: 'multiclaude:quota' }, async ($, e) =>
-    shown($, await runScript($, 'skills/quota/quota.mjs', splitArgs(e.args), 'reading wallet quotas…', 180_000)),
-  ).catch(($, e, next) => next(e))
-  on('command.run', { command: 'multiclaude:usage' }, async ($, e) =>
-    shown($, await runScript($, 'scripts/tracker.mjs', splitArgs(e.args), 'counting tokens…', 300_000)),
-  ).catch(($, e, next) => next(e))
-  on('command.run', { command: 'multiclaude:setup' }, async ($, e) => {
-    if (/^\s*companions\s*$/.test(e.args ?? '')) {
-      const opened = await openCompanions($).catch(() => ({ isPlaced: false as const, reason: 'no pane surface' }))
-      if (opened.isPlaced) return { text: 'Setup pane opened: the companions menu (a key installs or removes one).' }
-      return shown($, await runScript($, 'scripts/setup.mjs', ['companions'], 'listing the companions…', 30_000))
-    }
-    const r = await runScript($, 'scripts/setup.mjs', splitArgs(e.args), 'checking the multiclaude environment…', 300_000)
-    await $.store.set(ONBOARDED, Date.now()).catch(() => undefined)
-    return shown($, r)
-  }).catch(($, e, next) => next(e))
+  // ── Typed commands. None starts a model turn, none falls through to a skill: a failure is one line.
+  on('command.run', { command: 'multiclaude' }, ($, e) => windowCommand($, e.args ?? '')).catch(() => COMMAND_FAILED)
+  on('command.run', { command: 'delegates' }, ($, e) => windowCommand($, /^\s*settings\b/.test(e.args ?? '') ? 'settings' : 'jobs')).catch(() => COMMAND_FAILED)
+  on('command.run', { command: 'wallets' }, $ => windowCommand($, 'wallets')).catch(() => COMMAND_FAILED)
+  on('command.run', { command: 'multiclaude:setup' }, ($, e) => setupCommand($, e.args ?? '')).catch(() => COMMAND_FAILED)
   // A bare command shows a short card without a model turn. Only the next turn
   // gets the full probe and the rules. With a task the skill runs as usual.
   on('command.run', { command: 'multiclaude:orchestrate' }, async ($, e, next) => {
@@ -213,7 +160,7 @@ export const register: Register = on => {
     if ((e.args ?? '').trim()) return next(e)
     const root = $.plugin.root
     const [full, card] = await Promise.all([
-      runScript($, 'scripts/probe.mjs', [], 'probing delegates…', 120_000),
+      runScript($, 'probe.mjs', [], 'probing delegates…', 120_000),
       probeCard($),
     ])
     const probe = full.text.replaceAll('${CLAUDE_PLUGIN_ROOT}', root)
@@ -227,84 +174,11 @@ export const register: Register = on => {
       'Delegating is the default and needs no confirmation: do not ask whether to delegate, which delegate to use or whether to split — classify, dispatch and report (§1–§2). ' +
       "Only the Workflow fan-out question of §2 is still asked. §0.1 is already done: the probe block below is this session's result — do not run the probe again; act on it per §0.2." +
       (underWay ? " This covers the work already under way in this conversation: when the person's next message continues it, split what is left across the delegates and dispatch it without asking first." : '')
-    return shown($, {
+    return {
+      isTextDisplayOnly: true,   // the person's card; `context` is what the model reads
       text: `${card ? card + '\n\n' : ''}Orchestration is on for this chat (no model turn spent): your next message is routed to the delegates.`,
       context: [`${intro}\n\n${probe}\n\n${skill}`],
-    })
-  }).catch(($, e, next) => next(e))
-  // /multiclaude:failures [N] [--since 7d] — the runner's failure log, why each
-  // class happens and what to change in the prompt (no model turn).
-  // /multiclaude:failures review — one AGY job reads the log against the
-  // orchestrate prompt rules and proposes fixes; its answer wakes the chat.
-  on('command.run', { command: 'multiclaude:failures' }, async ($, e) => {
-    const args = splitArgs(e.args)
-    if (args[0] !== 'review') return shown($, await runScript($, 'scripts/failures.mjs', args, 'reading the failure log…', 60_000))
-    const r = await runScript($, 'scripts/failures.mjs', ['--review-prompt', ...args.slice(1)], 'building the review prompt…', 60_000)
-    if (/^NO_FAILURES/.test(r.text)) return { text: `No failed runs to review (${r.text.replace(/^NO_FAILURES\s*/, '')}).` }
-    if (!/^You are reviewing/.test(r.text)) return r   // the script failed: show why
-    const q = await enqueueDispatch($, { delegate: 'agy', prompt: r.text, label: 'failure log review' })
-    return { text: 'deny' in q ? q.deny : `Failure log review queued on AGY (default band) as job ${q.id}. Its report arrives as a message when it finishes; progress in /delegates.` }
-  }).catch(($, e, next) => next(e))
-  // /multiclaude:shadow [7d|30d|all] — the shadow pairs: how pi did beside the real agents, per rules version (no model turn).
-  // /multiclaude:shadow on|off — setting 8. /multiclaude:shadow auto on|off — the automatic review of the
-  // unrated pairs (on by default while shadows are on; bare `auto` asks the script whether one is due — --dry —, `auto --force` runs one in the background).
-  // /multiclaude:shadow review [N] — one AGY job reads the newest pairs and
-  // proposes changes to the pi working rules; its answer wakes the chat.
-  on('command.run', { command: 'multiclaude:shadow' }, async ($, e) => {
-    if (run.piOn === false) return { text: PI_OFF }
-    const args = splitArgs(e.args)
-    if (args[0] === 'parallel') {
-      if (args.length > 2 || (args.length === 2 && (!/^[+-]?\d+$/.test(args[1]!) || !Number.isFinite(Number(args[1])))))
-        return { text: 'Usage: /multiclaude:shadow parallel [N] — integer N, clamped to 1–8.' }
-      if (args.length === 2) await saveSettings($, { shadowParallel: shadowParallel(Number(args[1])) })
-      else await syncSettings($)
-      return { text: `Shadows: up to ${shadowParallel()} at once, ${shadowWaiting()} may wait — in every open chat within a few seconds.` }
     }
-    if (args[0] === 'auto' && (args[1] === 'on' || args[1] === 'off') && args.length === 2) {
-      await saveSettings($, { shadowAutoReview: args[1] === 'on' })
-      return { text: args[1] === 'on'
-        ? 'Automatic review on: while shadows are on, the unrated pairs (the shadow and the agent it ran beside) go to one AGY job when 6 wait, at most hourly — or one has waited a day — and its verdicts (grade, cause, task kind) are recorded as ratings by review:<model>. Task text, both answers and the shadow\'s steps go to that provider. /multiclaude:shadow auto shows whether one is due; auto --force runs one now.'
-        : 'Automatic review off: unrated pairs wait for /multiclaude:shadow review or a rating by hand.' }
-    }
-    // Bare `auto` (any flags but --force) only asks whether a review is due (--dry). A run is long — one
-    // AGY job, then headless Claude — so `auto --force` hands it to the tick (autoReviewAsked), which runs it in the background.
-    if (args[0] === 'auto') {
-      if (!args.includes('--force')) return shown($, await runScript($, 'scripts/shadow.mjs', [...args.filter(a => a !== '--dry'), '--dry'], 'reading the shadow records…', 60_000))
-      if (run.autoReviewBusy || run.autoReviewAsked) return { text: 'An automatic review is already running in this chat.' }
-      run.autoReviewAsked = args
-      return { text: 'Shadow review started in the background: the unrated pairs (task, both answers, the shadow\'s steps) go to one AGY job, else headless Claude; its verdicts are recorded as ratings. /multiclaude:shadow shows them when it ends.' }
-    }
-    if (args[0] === 'on' || args[0] === 'off') {
-      await saveSettings($, { shadow: args[0] === 'on' })
-      if (args[0] === 'off') return { text: 'Shadows are off: no pi run is started beside an agent. The records stay (/multiclaude:shadow).' }
-      const ok = await checkPi($)
-      return { text: ok
-        ? `Shadows are on: every Codex / AGY job (dispatch tool, Bash runner, forwarder) and every Claude subagent also runs once on pi, up to ${shadowParallel()} at once per chat (${shadowWaiting()} may wait), and both results are recorded — in this chat now, in every other open chat within a few seconds, and in later ones. Each shadow is a paid pi run. /multiclaude:shadow off stops it everywhere.`
-        : 'Shadows are switched on, but pi is not installed or lists no model (pi --list-models), so nothing is started.' }
-    }
-    if (args[0] !== 'review') return shown($, await runScript($, 'scripts/shadow.mjs', args, 'reading the shadow records…', 60_000))
-    const r = await runScript($, 'scripts/shadow.mjs', ['review-prompt', ...args.slice(1)], 'building the review prompt…', 60_000)
-    if (/^NO_PAIRS/.test(r.text)) return { text: `No pairs to review (${r.text.replace(/^NO_PAIRS\s*/, '')}).` }
-    if (!/^You are tuning/.test(r.text)) return r   // the script failed: show why
-    const q = await enqueueDispatch($, { delegate: 'agy', prompt: r.text, label: 'shadow pairs review' })
-    if (!('deny' in q)) reviewJobs.add(q.id)
-    return { text: 'deny' in q ? q.deny : `Shadow review queued on AGY (default band) as job ${q.id}: the newest pairs (task, both answers, the shadow's steps) go to that provider. Its verdicts are recorded as ratings of those pi runs; its proposals for the pi working rules arrive as a message, and nothing is changed by itself.` }
-  }).catch(($, e, next) => next(e))
-  // /multiclaude:scorecard [7d|30d|all] [--delegate d] — runs, grades, bake-offs and the trial verdict (no model turn).
-  on('command.run', { command: 'multiclaude:scorecard' }, async ($, e) =>
-    shown($, await runScript($, 'scripts/scorecard.mjs', splitArgs(e.args).filter(a => a !== 'grade'), 'reading the scorecard…', 60_000)),
-  ).catch(($, e, next) => next(e))
-  on('command.run', { command: 'multiclaude:probe' }, async ($, e) =>
-    shown($, await runScript($, 'scripts/probe.mjs', splitArgs(e.args), 'probing delegates…', 720_000)),
-  ).catch(($, e, next) => next(e))
-  on('command.run', { command: 'multiclaude:accounts' }, async ($, e) => {
-    const a = splitArgs(e.args)
-    // `run` needs the terminal and plain `auto` loops forever; neither belongs in a command's output.
-    if (a[0] === 'run' || (a[0] === 'auto' && !a.includes('--once')))
-      return { text: `Run this in a terminal instead:\n  node "${$.plugin.root}/scripts/accounts.mjs" ${a.join(' ')}\n(auto-switch already runs inside Claude Code every 60 s: /multiclaude:accounts auto --once --dry-run shows its next decision)` }
-    const r = await runScript($, 'scripts/accounts.mjs', a, 'reading Claude accounts…', 90_000)
-    if (a[0] === 'switch' || a[0] === 'add') run.autoNextAt = Date.now() + 20_000
-    return shown($, r)
   }).catch(($, e, next) => next(e))
 
   // ── Claude subagents: a row per spawn, its tool calls as live steps, ended by its last turn ──
@@ -520,7 +394,7 @@ export const register: Register = on => {
     if (g.cause && !Object.hasOwn(CAUSES, g.cause)) return { result: `dispatch_grade: cause is one of ${Object.keys(CAUSES).join(', ')}` }
     for (const k of ['gates', 'note', 'vs', 'kind', 'cause'] as const) if (g[k]) argv.push(`--${k}`, String(g[k]).slice(0, 600))
     const r = await $.process.run(argv, { timeoutMs: 20_000 })
-    scoreCache.clear()
+    forget($, 'scorecard.mjs')
     return { result: (r.exitCode === 0 ? r.stdout : r.stderr || r.stdout).trim() || `scorecard exited ${r.exitCode}` }
   }).catch(($, e, next) => (next.called ? next(e) : { deny: `${$.plugin.name}: grade could not be recorded` }))
 
@@ -529,11 +403,6 @@ export const register: Register = on => {
     return { result: await extendJob($, String(id ?? ''), Number(seconds)) }
   }).catch(($, e, next) => (next.called ? next(e) : { deny: `${$.plugin.name}: extend failed` }))
 
-  // ── the Delegates pane: list · one job · settings ──
-
-  // ── the Wallets pane: Claude pool + each account, Codex windows, AGY pools ──
-  on('ui.render', { component: 'Pane', requestId: 'delegates' }, ($, e) => drawDelegates($, e))
-  on('ui.render', { component: 'Pane', requestId: 'multiclaude-setup' }, ($, e) => drawSetup($, e))
-  on('ui.render', { component: 'Pane', requestId: 'wallets' }, ($, e) => drawWallets($, e))
-  on('ui.render', { component: 'Pane', requestId: 'multiclaude-help' }, ($, e) => drawHelp($, e))
+  // ── the window: one pane, one tab up at a time (ui/window.tsx) ──
+  on('ui.render', { component: 'Pane', requestId: 'multiclaude' }, ($, e) => drawWindow($, e))
 }

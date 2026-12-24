@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// multiclaude failure log reader — /multiclaude:failures.
+// multiclaude failure log reader — /multiclaude results.
 //
 // dispatch.mjs appends one JSON line per run that did not succeed to
 // <cache>/multiclaude/failures.jsonl (status, model, denied actions, error,
@@ -30,7 +30,7 @@ const ADVICE = {
   AUTH: ['The delegate CLI is signed out: a headless run cannot log in, so the runner stopped it (agy: `agy models` refused, or the run asked for a login).',
     'Nothing to change in the prompt. Tell the person to sign in (agy: run `agy` in a terminal, Vibe: `vibe --setup`) and route the work to another delegate until then.'],
   QUOTA: ['The wallet was out of quota. This is routing, not the prompt.',
-    'Re-route per orchestrate §5 (other pool / delegate); check /wallets before re-dispatching to the same pool. All Vibe models share one monthly budget.'],
+    'Re-route per orchestrate §5 (other pool / delegate); check /multiclaude wallets before re-dispatching to the same pool. All Vibe models share one monthly budget.'],
   TOO_COMPLEX: ['Codex hit its complexity limit: the task was too big for one run.',
     'Split it into independently verifiable steps (one file / one concern each) and dispatch them separately.'],
   PATCH_FAILED: ['The patch did not match the file: the prompt\'s excerpt was stale or paraphrased.',
@@ -44,12 +44,12 @@ const ADVICE = {
   LOOP: ['The pi loop guard stopped the run: the same tool call three times, the same reply twice, four tool errors in a row, or more steps / tokens than allowed.',
     'A self-hosted model loops on tasks that are too wide. Narrow it to one file or one concern, name the exact files and the test command, paste the failing output; if it loops again, grade it fail and re-route to Codex / AGY.'],
   NO_RESULT: ['The CLI ended without a result (no model call, or an empty envelope): login, gateway or model access, not the prompt.',
-    'Run /multiclaude:probe --smoke; for a self-hosted model, check that its own CLI answers and that the model id is still listed.'],
+    'Run node scripts/probe.mjs --smoke; for a self-hosted model, check that its own CLI answers and that the model id is still listed.'],
   EMPTY: ['The delegate finished without a final answer.',
     'End the prompt with an explicit deliverable ("finish with a report listing …"); keep the anti-fabrication clause.'],
   FAILED: ['The CLI failed: see the error text.',
-    'For Vibe, re-probe a rejected id and check the Available list. Other failures may involve auth, CLI version or flags. Run /multiclaude:probe --smoke; change the prompt only if the error names it.'],
-  ERROR: ['The delegate returned an error status.', 'See the error text; run /multiclaude:probe --smoke if it repeats.'],
+    'For Vibe, re-probe a rejected id and check the Available list. Other failures may involve auth, CLI version or flags. Run node scripts/probe.mjs --smoke; change the prompt only if the error names it.'],
+  ERROR: ['The delegate returned an error status.', 'See the error text; run node scripts/probe.mjs --smoke if it repeats.'],
 };
 const adviceFor = (status) => ADVICE[String(status || '').split(/[/\s]/)[0].toUpperCase()] || ADVICE.FAILED;
 
@@ -74,10 +74,9 @@ const pi = piOn();
 const rows = readJsonl(LOG, (r) => (pi || r.delegate !== 'pi') && !(Date.parse(r.ts) < period.sinceMs) && (!session || r.session === session))
   .sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
 
-if (json) { process.stdout.write(JSON.stringify(rows) + '\n'); process.exit(0); }
-
 // Older runners logged a provider overload as plain FAILED; class it by its text.
 const statusKey = (r) => { const k = String(r.status || 'FAILED').split(/[/\s]/)[0].toUpperCase(); return k === 'FAILED' && /at capacity|overloaded/i.test(r.error || '') ? 'CAPACITY' : k; };
+if (json) { process.stdout.write(JSON.stringify(rows.map((r) => { const c = statusKey(r), [why, fix] = adviceFor(c); return { ...r, class: c, why, fix }; })) + '\n'); process.exit(0); }
 const count = (f) => { const m = new Map(); for (const r of rows) { const k = f(r); m.set(k, (m.get(k) || 0) + 1); } return [...m].sort((a, b) => b[1] - a[1]); };
 const span = since === 'all' ? 'in the whole log' : since === 'today' ? 'today' : `in the last ${since}`;
 
@@ -129,5 +128,5 @@ for (const r of rows.slice(0, limit)) {
   const detail = r.denied ? `denied ${r.denied}` : r.error ? r.error : r.hint || '';
   out.push(`  ${when(r.ts)}  ${r.delegate} ${one(r.model, 28)}${r.effort ? '@' + r.effort : ''}${r.edit ? ' edit' : ''}  ${r.status}  "${one(r.label || r.prompt, 50)}"${detail ? `  — ${one(detail, 90)}` : ''}${r.job ? `  [${r.job}]` : ''}`);
 }
-out.push('', '/multiclaude:failures review — AGY reads the log against the prompt rules and proposes prompt fixes (its own quota).');
+out.push('', '/multiclaude results, key g: AGY reads the log against the prompt rules and proposes prompt fixes (its own quota).');
 process.stdout.write(out.join('\n') + '\n');

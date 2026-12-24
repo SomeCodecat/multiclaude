@@ -748,7 +748,7 @@ test('shadow.mjs: record takes a reference on stdin; the summary, a pair and the
   assert.match(cli(['ready']).stdout, /pi: ready — lo fake-coder-low · med fake-coder-medium · hi fake-coder-xhigh/);
   assert.match(cli(['rules']).stdout, /version [0-9a-f]{8}/);
   // ratings: by hand, and from the VERDICT lines of a review answer
-  assert.match(pair, /Not rated\. \/multiclaude:shadow rate agent-42/);
+  assert.match(pair, /Not rated\. \/multiclaude shadow rate agent-42/);
   const rated = cli(['rate', 'agent-42', 'rework', '--note', 'forgot the trailing newline']);
   assert.equal(rated.status, 0, rated.stderr);
   assert.match(rated.stdout, /^rated agent-42 \(pi fake-coder-medium · rules [0-9a-f]{8}\): rework by user/);

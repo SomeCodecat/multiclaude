@@ -1,4 +1,4 @@
-// multiclaude shadow runs — the record behind /multiclaude:shadow.
+// multiclaude shadow runs — the record behind /multiclaude shadow.
 //
 // A shadow is a pi run of a task another agent is doing for real (a Codex / AGY
 // job, a Claude subagent). Its result is never used: it is recorded next to the

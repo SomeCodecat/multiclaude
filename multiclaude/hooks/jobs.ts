@@ -1,7 +1,8 @@
 import type { EngineInterface } from 'claude-code'
 import type { Job } from '../types'
 import { SHADOW_PROMPT_MAX, claimShadowRequests, enqueueShadow, reviewJobs, shadowParallel, shadowQueue, shadowWaiting, shadowsOn } from './shadows'
-import { CANCEL_GRACE_MS, MAX_RUNNING, PANE, TAIL_LINES, WAKE_INLINE_CHARS, answers, autoOpen, briefOf, delegateOf, fmtDur, hardKill, isLive, jobModel, logPush, logs, openPane, otherDir, patchJob, poolOf, queue, readCleared, readJobs, run, running, shortId, stripStamp, updateCleared, updateJobs } from './state'
+import { CANCEL_GRACE_MS, MAX_RUNNING, PANE, TAIL_LINES, WAKE_INLINE_CHARS, answers, autoOpen, briefOf, delegateOf, fmtDur, hardKill, isLive, jobModel, logPush, logs, otherDir, patchJob, poolOf, queue, readCleared, readJobs, run, running, shortId, stripStamp, updateCleared, updateJobs } from './state'
+import { openWindow } from './window'
 import type { Delegate, Pending, RunnerMeta } from './state'
 
 // ── the runner (timer context: outlives every dispatch) ──
@@ -113,7 +114,7 @@ export async function runJob($: EngineInterface, p: Pending) {
     ...(ran && j.model.startsWith('(') ? { model: ran[1], effort: ran[2] ?? j.effort } : {}),
     ...(ran && j.delegate === 'pi' ? { effort: ran[2] } : {}), ...vibe,
   }))
-  if (p.shadow) {   // recorded, not reported (/multiclaude:shadow has it) — unless it wrote where it must not
+  if (p.shadow) {   // recorded, not reported (/multiclaude shadow has it) — unless it wrote where it must not
     const where = /\boutside="([^"]*)"/.exec(proof)?.[1]
     if (where) {
       $.ui.toast(`pi shadow stopped: it wrote outside its worktree — ${where}`)
@@ -131,7 +132,7 @@ export async function runJob($: EngineInterface, p: Pending) {
   if (reviewJobs.delete(p.id) && status === 'done' && outFile) {
     try {
       const r = await $.process.run(['node', `${$.plugin.root}/scripts/shadow.mjs`, 'rate', '--from', outFile, '--by', `review:${ran ? ran[1] + (ran[2] ? '@' + ran[2] : '') : 'agy'}`], { timeoutMs: 30_000 })
-      if (r.exitCode === 0 && r.stdout.trim()) rated = `\n${r.stdout.trim()} (/multiclaude:shadow shows them per rules version).`
+      if (r.exitCode === 0 && r.stdout.trim()) rated = `\n${r.stdout.trim()} (/multiclaude shadow shows them per rules version).`
     } catch { /* the review still arrives; the verdicts can be recorded by hand */ }
   }
 
@@ -152,7 +153,7 @@ export async function runJob($: EngineInterface, p: Pending) {
     const until = Date.parse(/\buntil=([^\s\]]+)/.exec(proof)?.[1] ?? '')
     quotaHit.set(p.delegate === 'agy' ? /\bpool=(\w+)/.exec(proof)?.[1] ?? poolOf(ran?.[1] ?? '') : p.delegate, { at: Date.now(), until: Number.isFinite(until) && until > Date.now() ? until : Date.now() + QUOTA_HOLD_MS })
   }
-  const logged = status === 'done' || status === 'cancelled' ? '' : '\nLogged to the failure log — /multiclaude:failures shows why runs fail and what to change in the prompt.'
+  const logged = status === 'done' || status === 'cancelled' ? '' : '\nLogged to the failure log — /multiclaude results shows why runs fail and what to change in the prompt.'
   // Vibe gets the same grading request as pi, without the trial controls.
   const looped = /status=LOOP/.test(proof)
   const infra = /status=(QUOTA|CAPACITY|AUTH|NO_RESULT)|could not start |infra=start/.test(proof)
@@ -294,7 +295,7 @@ export async function resultLine($: EngineInterface, j: Job) {
 // Close the pane once every job has ended and `autoClose` seconds passed, only after a job
 // ended while it was open, and never while the person has it focused.
 export async function maybeAutoClose($: EngineInterface) {
-  if (!(run.cfg.autoClose > 0) || run.paneFocused) return
+  if (!(run.cfg.autoClose > 0) || run.paneFocused || run.tab !== 'jobs') return
   const list = await readJobs($)
   if (!list.length || list.some(isLive)) return
   const last = Math.max(...list.map(j => j.endedAt ?? 0))
@@ -304,7 +305,7 @@ export async function maybeAutoClose($: EngineInterface) {
   await $.ui.close({ id: PANE })
 }
 
-// Queue one dispatch job (the dispatch tool's body; /multiclaude:failures review uses it too).
+// Queue one dispatch job (the dispatch tool's body; the Results tab's review uses it too).
 export type DispatchInput = {
   delegate: Delegate; prompt: string; model?: string; effort?: string; edit?: boolean
   sandbox?: string; label?: string; cwd?: string; timeout?: number
@@ -407,7 +408,7 @@ export async function enqueueDispatch($: EngineInterface, input: DispatchInput):
   const sharing = before.filter(j => isLive(j) && j.delegate !== 'claude' && poolFor(j.delegate, j.model) === pool)
   await updateJobs($, list => [...list.filter(j => j.id !== id), job].slice(-80))
   queue.push({ id, argv, cwd: input.cwd ? String(input.cwd) : undefined, prompt, delegate, label })
-  if (autoOpen(run.cfg.openOnDispatch)) void openPane($)
+  if (autoOpen(run.cfg.openOnDispatch)) void openWindow($, 'jobs').catch(() => undefined)
   pump($)
   const shadowId = shadowIt
     ? await enqueueShadow($, {

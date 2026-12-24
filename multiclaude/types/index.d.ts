@@ -37,7 +37,7 @@ export type Job = {
   shadowOf?: string
 }
 
-/** Delegates pane settings, kept in `$.store` ('settings') across sessions and edited in the pane's settings view. */
+/** The settings, kept in `$.store` ('settings') across sessions and edited on the Settings tab. */
 export type Settings = {
   /** Open the pane when the orchestrate skill is loaded (typed /multiclaude:orchestrate or run by the model). */
   openOnOrchestrate: boolean
@@ -63,24 +63,26 @@ export type Settings = {
   shadowAutoReview?: boolean
 }
 
-/** What the pane shows: the job list, one job's detail, or the settings. */
-export type View = { mode: 'list' | 'job' | 'settings' | 'scorecard'; id?: string; /** the scorecard view's period */ period?: '7d' | '30d' | 'all' }
+/** The window's tabs. `shadows` only with the pi add-on. */
+export type Tab = 'jobs' | 'wallets' | 'usage' | 'results' | 'settings' | 'setup' | 'help' | 'shadows'
+/** What the window shows: the tab, and the row opened on it (a job, a shadow pair). */
+export type View = { tab: Tab; id?: string }
 
 /** `cleared`: epoch ms of the last "clear finished"; job files that ended before it stay out of the pane. */
 
 /** One used-% window: `pct` 0–100 (null = unknown), `resetsAt` epoch ms. */
 export type Window = { pct: number | null; resetsAt?: number | null }
-/** The Wallets pane's figures: from `usage-snapshot.mjs --json` (cache only) and `accounts.mjs list --json`. */
+/** The Wallets tab's figures: from `usage-snapshot.mjs --json` (cache only) and `accounts.mjs list --json`. */
 export type Wallets = {
   readAt: number
   /** Age of the cached figures, seconds (null = no cache yet). */
   ageSec: number | null
   claude: { pool: number; fiveHour: Window; sevenDay: Window; active: string | null; auto: boolean } | null
   accounts: { slot: string; label: string; active: boolean; disabled: boolean; fiveHour: Window; sevenDay: Window }[]
-  codex: { label: string; pct: number | null }[]
+  codex: { label: string; pct: number | null; reset?: number | null }[]
   /** Set when Codex refuses runs (usage limit hit / a window full); `until` = the retry time, ms. */
   codexOut?: { until: number | null } | null
-  agy: { pool: string; fiveHour: number | null; weekly: number | null; exhausted: boolean }[]
+  agy: { pool: string; fiveHour: number | null; weekly: number | null; fiveHourReset?: number | null; weeklyReset?: number | null; exhausted: boolean }[]
   /** Vibe has one monthly pool. Unknown budget → local run totals. */
   vibe?: { name: string; installed: boolean; pct: number | null; reset?: number | null; payg?: boolean; exhausted?: boolean; plan?: string | null; used?: number; amount?: number; currency?: string; budgetAt?: number; stale?: boolean; signedIn?: false; budgetError?: { kind: string; code?: number; ms?: number; detail?: string; tries: number; at: number }; today: PiSpend; d7: PiSpend } | null
   /** pi has no quota (an unlimited wallet): its spend instead. Absent / null when pi is not installed and has not run this week. */
@@ -92,7 +94,7 @@ export type PiSpend = { usd: number; runs: number; tokens: number; approx: boole
 /** One usage bucket from `tracker.mjs --json`: `input` = all input (fresh + cache reads + cache writes), `cached` = the cache part, `usd` ≈ API list price (`unpriced` = tokens with no known price). */
 export type UsageRow = { input: number; cached: number; out: number; total: number; usd: number; unpriced: number; calls: number }
 export type UsagePeriod = 'today' | '7d' | '30d' | 'all'
-/** The Wallets pane's usage section: tokens and ≈ API spend per wallet, account and model over one period. */
+/** The Wallets tab's usage section: tokens and ≈ API spend per wallet, account and model over one period. */
 export type Usage = {
   readAt: number
   period: UsagePeriod
@@ -110,7 +112,7 @@ export type Usage = {
 /** How the usage section shows: the period, and in/out combined (total) or split (input · cached · output). Kept in `$.store` ('usageView'). */
 export type UsageView = { period: UsagePeriod; split: boolean }
 
-/** The Setup pane's companions menu: `setup.mjs companions --json` — each optional companion (plugins and ccstatusline) with its state; `busy` names the one an install / remove is running for. */
+/** The Setup tab's companions menu: `setup.mjs companions --json` — each optional companion (plugins and ccstatusline) with its state; `busy` names the one an install / remove is running for. */
 export type Companions = {
   readAt: number
   /** A `claude` CLI is on PATH (plugins install / uninstall through it; otherwise settings.json is edited add-only). */

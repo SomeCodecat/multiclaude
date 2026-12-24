@@ -1,14 +1,15 @@
 import type { EngineInterface } from 'claude-code'
 import type { Job, Settings } from '../types'
 import { READ_ONLY_AGENT } from './shadows'
-import { autoOpen, costText, isLive, openPane, patchJob, readJobs, run, updateJobs, withCost } from './state'
+import { openWindow } from './window'
+import { autoOpen, costText, isLive, patchJob, readJobs, run, updateJobs, withCost } from './state'
 
-// Orchestration requested: open the Delegates pane, when the setting allows. Typed
+// Orchestration requested: open the Jobs tab, when the setting allows. Typed
 // (/multiclaude:orchestrate …) it arrives as command.run; loaded by the model, as a Skill
 // tool call (the tool.call hook). Not skill.prompt: a built-in plugin keeps that event from
 // other plugins.
 export function orchestrateAsked($: EngineInterface) {
-  if (autoOpen(run.cfg.openOnOrchestrate)) void openPane($, { mode: 'list' }).catch(() => undefined)
+  if (autoOpen(run.cfg.openOnOrchestrate)) void openWindow($, 'jobs').catch(() => undefined)
 }
 
 // ── Claude subagents (Agent tool) as rows beside the delegates ──

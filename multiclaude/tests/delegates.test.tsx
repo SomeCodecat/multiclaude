@@ -3,9 +3,9 @@ import { expect, mock, test } from 'claude-code/testing'
 const PANE = {
   plugin: 'multiclaude',
   component: 'Pane',
-  requestId: 'delegates',
+  requestId: 'multiclaude',
   props: {
-    title: 'Delegates',
+    title: 'multiclaude',
     isFocused: false,
     bodyColumns: 60,
     placement: 'dock',
@@ -14,22 +14,22 @@ const PANE = {
   },
 } as const
 
-test('session start registers the dispatch tool and the /delegates command', async ($, on) => {
+test('session start registers the tools and the three typed commands, two of them hidden', async ($, on) => {
   const registered: string[] = []
   on('tool.register', (_, e) => { registered.push(`tool:${e.name}`); return { value: { tool: `mcp__multiclaude__${e.name}` } } })
-  on('command.register', (_, e) => { registered.push(`command:${e.name}`); return { value: { command: e.name } } })
+  on('command.register', (_, e) => { registered.push(`${e.isHidden ? 'hidden' : 'command'}:${e.name}`); return { value: { command: e.name } } })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
 
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
   expect(registered).toContain('tool:dispatch')
-  expect(registered).toContain('command:delegates')
+  expect(registered.filter(x => !x.startsWith('tool:'))).toEqual(['command:multiclaude', 'hidden:delegates', 'hidden:wallets'])
 })
 
 test('the empty pane explains itself on every surface', async $ => {
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    const row = await ui.find({ type: 'Text', text: /No external dispatches yet/ })
+    const row = await ui.find({ type: 'Text', text: /No jobs in this chat yet/ })
     expect(row).toBeDefined()
     await ui.unmount()
   }
@@ -38,19 +38,8 @@ test('the empty pane explains itself on every surface', async $ => {
 test('a value an earlier version stored is declined', async ($, on) => {
   on('state.get', () => ({ value: { value: [{ id: 'x', delegate: 'agy' }], version: 1 } }))
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect((await ui.find({ type: 'Text', text: /No external dispatches yet/ }))).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: /No jobs in this chat yet/ }))).toBeDefined()
   await ui.unmount()
-})
-
-test('/multiclaude:quota prints the script output itself, no model turn', async ($, on) => {
-  const ran: string[][] = []
-  on('process.run', (_, e) => {
-    ran.push([...e.argv])
-    return { value: { exitCode: 0, stdout: 'QUOTA REPORT\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
-  })
-  const r = await $.command.run({ command: 'multiclaude:quota' })
-  expect(r.text).toBe('QUOTA REPORT')
-  expect(ran[0]?.[1]).toMatch(/skills\/quota\/quota\.mjs$/)
 })
 
 test('/multiclaude:setup passes its arguments through, quotes kept together', async ($, on) => {
@@ -61,8 +50,7 @@ test('/multiclaude:setup passes its arguments through, quotes kept together', as
   })
   const r = await $.command.run({ command: 'multiclaude:setup', args: 'apply --set env.X="a b"' })
   expect(ran[0]?.slice(2)).toEqual(['apply', '--set', 'env.X=a b'])
-  expect(r.text).toContain('exit 1')
-  expect(r.text).toContain('boom')
+  expect(r.text).toBe('checks\n\nmulticlaude: setup.mjs failed: boom')
 })
 
 test('dispatch_extend hands the runner an <id>.extend request in the jobs dir', async ($, on) => {
@@ -99,22 +87,22 @@ test('dispatch_cancel reaches a runner job this tool did not start: an <id>.canc
   expect(writes.length).toBe(1)
 })
 
-test('/multiclaude:accounts runs the accounts script with its arguments', async ($, on) => {
+test('/multiclaude accounts runs the accounts script with its arguments', async ($, on) => {
   const ran: string[][] = []
   on('process.run', (_, e) => {
     ran.push([...e.argv])
     return { value: { exitCode: 0, stdout: 'Switched to #2\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
-  const r = await $.command.run({ command: 'multiclaude:accounts', args: 'switch work' })
+  const r = await $.command.run({ command: 'multiclaude', args: 'accounts switch work' })
   expect(r.text).toBe('Switched to #2')
   expect(ran[0]?.[1]).toMatch(/scripts\/accounts\.mjs$/)
   expect(ran[0]?.slice(2)).toEqual(['switch', 'work'])
 })
 
-test('/multiclaude:accounts run is sent to a terminal, never spawned', async ($, on) => {
+test('/multiclaude accounts run is sent to a terminal, never spawned', async ($, on) => {
   const ran: string[][] = []
   on('process.run', (_, e) => { ran.push([...e.argv]); return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } })
-  const r = await $.command.run({ command: 'multiclaude:accounts', args: 'run 2 -- --resume' })
+  const r = await $.command.run({ command: 'multiclaude', args: 'accounts run 2 -- --resume' })
   expect(ran).toEqual([])
   expect(r.text).toContain('scripts/accounts.mjs" run 2 -- --resume')
 })
@@ -155,7 +143,7 @@ const ENGINE = (on: Parameters<Parameters<typeof test>[1]>[1], opened: string[] 
   on('ui.status', () => ({ value: undefined }))
 }
 
-test('loading the orchestrate skill opens the Delegates pane; the setting turns it off', async ($, on) => {
+test('loading the orchestrate skill opens the Jobs tab; the setting turns it off', async ($, on) => {
   const opened: string[] = []
   const stored: Record<string, unknown> = {}
   const ran: string[][] = []
@@ -168,19 +156,18 @@ test('loading the orchestrate skill opens the Delegates pane; the setting turns 
   // loaded by the model: a Skill tool call (skill.prompt never reaches a third-party plugin)
   const call = { tool: 'Skill', skill: 'multiclaude:orchestrate', args: 'split the release work' }
   await $.tool.call(call as never)
-  expect(opened).toEqual(['delegates'])
+  expect(opened).toEqual(['multiclaude'])
   // another skill opens nothing
   opened.length = 0
   await $.tool.call({ tool: 'Skill', skill: 'multiclaude:quota' } as never)
   expect(opened).toEqual([])
   // typed with a task: the pane opens and the skill itself still runs
   expect((await $.command.run({ command: 'multiclaude:orchestrate', args: 'split the release work' })).text).toBe('the skill runs')
-  expect(opened).toEqual(['delegates'])
+  expect(opened).toEqual(['multiclaude'])
 
   // settings view: key 1 cycles "Open when orchestration starts" to off, saved to the store
   await $.command.run({ command: 'delegates', args: 'settings' })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /Delegates settings/ })).toBeDefined()
   await ui.press({ key: 'set-1' })
   expect((stored.settings as { openOnOrchestrate: boolean }).openOnOrchestrate).toBe(false)
   // key 7 switches the wallet rows of the status line off: saved, and the script told (it owns the flag file)
@@ -195,7 +182,7 @@ test('loading the orchestrate skill opens the Delegates pane; the setting turns 
   expect(opened).toEqual([])
 })
 
-test('inside herdr no pane opens by itself; /delegates still opens it', async ($, on) => {
+test('inside herdr no pane opens by itself; /multiclaude jobs still opens it', async ($, on) => {
   const opened: string[] = []
   ENGINE(on, opened, {}, true)
   on('process.run', (_, e) => ({ value: { exitCode: 0, stdout: e.argv.includes('--herdr') ? 'herdr\n' : '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
@@ -205,7 +192,7 @@ test('inside herdr no pane opens by itself; /delegates still opens it', async ($
   await $.tool.call({ tool: 'Skill', skill: 'multiclaude:orchestrate' } as never)
   expect(opened).toEqual([])
   await $.command.run({ command: 'delegates', args: '' })
-  expect(opened).toEqual(['delegates'])
+  expect(opened).toEqual(['multiclaude'])
 })
 
 test('a job row opens its detail view; a failed job shows its transcript tail', async ($, on) => {
@@ -224,11 +211,11 @@ test('a job row opens its detail view; a failed job shows its transcript tail', 
   await ui.unmount()
 })
 
-test('the Wallets pane draws the Claude pool, each account and the AGY pools', async ($, on) => {
+test('the Wallets tab draws the Claude pool, each account and the AGY pools', async ($, on) => {
   ENGINE(on, [], {}, true)
   on('process.run', (_, e) => {
     const out = e.argv.some(a => /usage-snapshot/.test(a))
-      ? JSON.stringify({ ageSec: 12, claude: { pool: 2, fiveHour: 20, sevenDay: 40, active: '2', auto: true }, codex: { windows: [{ label: 'wk', pct: 63 }] }, agy: { gemini: { fiveHour: 5, weekly: 18, exhausted: false } }, vibe: { name: 'Mistral Vibe', pct: 36, reset: Date.parse('2099-01-03T00:00:00Z'), payg: true }, pi: { installed: true, unlimited: true, today: { usd: 0.2, runs: 1, tokens: 38054, approx: false }, d7: { usd: 1.354, runs: 6, tokens: 250000, approx: true } } })
+      ? JSON.stringify({ ageSec: 12, claude: { pool: 2, fiveHour: 20, sevenDay: 40, active: '2', auto: true }, codex: { windows: [{ label: '5h', pct: 7, reset: Date.now() + 65 * 60_000 }, { label: 'wk', pct: 63, reset: Date.now() + 9000_000 }] }, agy: { gemini: { fiveHour: 5, weekly: 18, fiveHourReset: Date.now() + 125 * 60_000, exhausted: false } }, vibe: { name: 'Mistral Vibe', pct: 36, reset: Date.parse('2099-01-03T00:00:00Z'), payg: true }, pi: { installed: true, unlimited: true, today: { usd: 0.2, runs: 1, tokens: 38054, approx: false }, d7: { usd: 1.354, runs: 6, tokens: 250000, approx: true } } })
       : e.argv.some(a => /accounts\.mjs/.test(a))
         ? JSON.stringify({ accounts: [{ slot: '1', email: 'a@x', active: false, disabled: false, usage: { fiveHour: { pct: 0 }, sevenDay: { pct: 73 } } }, { slot: '2', email: 'b@x', active: true, disabled: false, usage: { fiveHour: { pct: 39 }, sevenDay: { pct: 6 } } }] })
         : ''
@@ -237,23 +224,24 @@ test('the Wallets pane draws the Claude pool, each account and the AGY pools', a
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run({ command: 'wallets' })
   for (const surface of ['terminal', 'desktop'] as const) {
-    const ui = await $.ui.mount({ ...PANE, requestId: 'wallets', props: { ...PANE.props, title: 'Wallets' }, surface })
+    const ui = await $.ui.mount({ ...PANE, surface })
     expect(await ui.find({ type: 'Text', text: /pool of 2/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /▶2 b/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /▶2: b/ })).toBeDefined()
     expect(await ui.find({ type: 'Button', key: 'switch-1' })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /gemini/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /1h0[45]/ })).toBeDefined()    // Codex 5 h is back in
+    expect(await ui.find({ type: 'Text', text: /2h0[45]/ })).toBeDefined()    // AGY 5 h
     expect((await ui.findAll({ type: 'Text', text: /^Mistral Vibe$/ })).length).toBe(1)
-    expect(await ui.find({ type: 'Text', text: /monthly · PAYG on/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /reset 2099-01-03/ })).toBeDefined()
-    // pi has no quota: ∞, and the spend — $ reported by the provider, ≈$ when a run was priced at list price
-    expect(await ui.find({ type: 'Text', text: /trial · no quota/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /\$0\.20 today · ≈\$1\.35 7d/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /per month · resets 2099-01-03 · PAYG on/ })).toBeDefined()
+    // pi has no quota: the spend instead: $ reported by the provider, ≈$ when a run was priced at list price
+    expect(await ui.find({ type: 'Text', text: /no quota/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /\$0\.20 today · ≈\$1\.35 in 7 days/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /· 6 runs/ })).toBeDefined()
     await ui.unmount()
   }
 })
 
-test('Refresh in the Wallets pane re-reads the snapshot now (--force), not only the accounts; an exhausted Codex is marked', async ($, on) => {
+test('Refresh on the Wallets tab re-reads the snapshot now (--force), not only the accounts; an exhausted Codex is marked', async ($, on) => {
   ENGINE(on, [], {}, true)
   const snaps: string[][] = []
   on('process.run', (_, e) => {
@@ -266,7 +254,7 @@ test('Refresh in the Wallets pane re-reads the snapshot now (--force), not only 
   })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run({ command: 'wallets' })
-  const ui = await $.ui.mount({ ...PANE, requestId: 'wallets', props: { ...PANE.props, title: 'Wallets' }, surface: 'terminal' })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: /out of quota until 11-11 13:28 UTC/ })).toBeDefined()
   expect(snaps.some(a => a.includes('--force'))).toBe(false)
   await ui.press({ key: 'refresh' })
@@ -283,7 +271,7 @@ const TRACKER = JSON.stringify({
   models: [{ wallet: 'claude', model: 'claude-opus-5-5', priced: true, ...ROW(10, 2_000_000) }, { wallet: 'codex', model: 'mystery-model', priced: false, ...ROW(0, 1_000_000), unpriced: 1_000_000 }],
 })
 
-test('the Wallets pane shows token usage and spend: combined or split, per wallet, account and model', async ($, on) => {
+test('the Usage tab shows tokens and spend: combined or split, per wallet, account and model', async ($, on) => {
   ENGINE(on, [], {}, true)
   const tracker: string[][] = []
   on('process.run', (_, e) => {
@@ -292,14 +280,14 @@ test('the Wallets pane shows token usage and spend: combined or split, per walle
     return { value: { exitCode: 0, stdout: out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  await $.command.run({ command: 'wallets' })
-  const ui = await $.ui.mount({ ...PANE, requestId: 'wallets', props: { ...PANE.props, title: 'Wallets' }, surface: 'terminal' })
+  await $.command.run({ command: 'multiclaude', args: 'usage' })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(tracker[0]).toContain('7d')
   expect(await ui.find({ type: 'Text', text: /7d, from 2026-10-29/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /in\+out/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /tokens/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /3\.0M\s+\$12\.50/ })).toBeDefined()     // ALL: combined total + spend
   expect(await ui.find({ type: 'Text', text: /claude-opus-5-5/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /mystery-model \(no \$\)/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /mystery-model \(no price\)/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /claude unattributed/ })).toBeDefined()  // claude has 2 accounts → by account
   expect(await ui.find({ type: 'Text', text: /codex codex/ })).toBeUndefined()        // one codex account → no row
   await ui.press({ key: 'split' })
@@ -307,44 +295,8 @@ test('the Wallets pane shows token usage and spend: combined or split, per walle
   expect(await ui.find({ type: 'Text', text: /3\.0M\s+3\.0M\s+100\s+\$12\.50/ })).toBeDefined()
   await ui.press({ key: 'period' })
   expect(tracker.at(-1)).toEqual(expect.arrayContaining(['30d', '--no-scan']))
-  expect((await ui.find({ type: 'Button', key: 'period' }))?.text).toBe('period: 30d')   // view kept in $.state + $.store
+  expect((await ui.find({ type: 'Button', key: 'period' }))?.text).toBe('period 30d')   // view kept in $.state + $.store
   await ui.unmount()
-})
-
-test('/multiclaude:usage prints the tracker report itself, no model turn', async ($, on) => {
-  ENGINE(on, [], {}, true)
-  let argv: string[] = []
-  on('process.run', (_, e) => { argv = [...e.argv]; return { value: { exitCode: 0, stdout: '[multiclaude usage] today\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } })
-  const r = await $.command.run({ command: 'multiclaude:usage', args: 'today' })
-  expect(r.text).toMatch(/multiclaude usage/)
-  expect(argv.at(-1)).toBe('today')
-  expect(argv.some(a => /scripts\/tracker\.mjs$/.test(a))).toBe(true)
-})
-
-test('chat commands get colour in the terminal, with the text itself unchanged', async ($, on) => {
-  ENGINE(on, [], {}, true)
-  const plain = '▌ CODEX  (ChatGPT)\n  weekly   ████████░░   91%  · resets in 6d20h\n  ✓ codex logged in\n  ✗ agy CLI\n      fix: agy login\n    std  = gpt-6-astra @ high   // workhorse'
-  on('process.run', () => ({ value: { exitCode: 0, stdout: plain + '\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
-  let surfaces: ('terminal' | 'desktop')[] = ['terminal']
-  on('session.surfaces', () => ({ value: surfaces }))
-  const r = await $.command.run({ command: 'multiclaude:quota', args: '' })
-  expect(r.text).toContain('\x1b[38;2;')
-  expect(r.text.replace(/\x1b\[[0-9;]*m/g, '')).toBe('\n' + plain)   // a block starts on its own line (host prefix)
-  expect(r.text).toMatch(/\x1b\[38;2;224;108;117m91%/)   // ≥ 85 % used → red
-  surfaces = ['terminal', 'desktop']                       // an app attached: plain text
-  expect((await $.command.run({ command: 'multiclaude:quota', args: '' })).text).toBe('\n' + plain)
-})
-
-test('Vibe scorecard tier text uses the pane family colour consistently across siblings', async ($, on) => {
-  ENGINE(on, [], {}, true)
-  const plain = '  vibe oak-fast (grove-oak-2-fast)\n  vibe oak-small (grove-oak-2-small)\n  vibe pine (pine-5)'
-  on('process.run', () => ({ value: { exitCode: 0, stdout: plain, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
-  on('session.surfaces', () => ({ value: ['terminal'] }))
-  const { text } = await $.command.run({ command: 'multiclaude:scorecard' })
-  const colors = [...text.matchAll(/\x1b\[38;2;([\d;]+)m(?:oak-fast|oak-small|pine)\b/g)].map(m => m[1])
-  expect(colors.length).toBe(3)
-  expect(colors[0]).toBe(colors[1])
-  expect(colors[0]).not.toBe(colors[2])
 })
 
 test('dispatch_status by id finds another chat\'s job from its file; no id lists only this chat\'s', async ($, on) => {
@@ -381,12 +333,12 @@ test('clear finished keeps a runner job file from folding the row back in', asyn
 
   await $.tool.call({ tool: 'mcp__multiclaude__dispatch_status' } as never)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /old review/ })).toBeDefined()
+  expect(await ui.find({ type: 'Button', text: /old review/ })).toBeDefined()
   await ui.press({ key: 'clear' })
   // the next scan (dispatch_status runs one) must not bring it back
   await $.tool.call({ tool: 'mcp__multiclaude__dispatch_status' } as never)
-  expect(await ui.find({ type: 'Text', text: /old review/ })).toBeUndefined()
-  expect(await ui.find({ type: 'Text', text: /No external dispatches yet/ })).toBeDefined()
+  expect(await ui.find({ type: 'Button', text: /old review/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /No jobs in this chat yet/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -421,7 +373,7 @@ test('bare /multiclaude:orchestrate shows the card and keeps the full probe and 
   expect(ctx).not.toContain('Delegate status')
   expect(ctx).not.toContain('name: orchestrate')
   expect(ctx).not.toContain('${CLAUDE_PLUGIN_ROOT}')
-  expect(opened).toEqual(['delegates'])
+  expect(opened).toEqual(['multiclaude'])
 
   // with a task, the skill runs as usual
   const r2 = await $.command.run({ command: 'multiclaude:orchestrate', args: 'fix the login bug' })
@@ -467,27 +419,31 @@ test('an empty, failed or unsupported --card leaves only the confirmation', asyn
   }
 })
 
-test('/multiclaude:failures prints the log summary; review queues one AGY job with the review prompt', async ($, on) => {
-  ENGINE(on, [], {}, true)
+test('the Results tab lists the failures with what to change; g twice queues one AGY job with the review prompt', async ($, on) => {
+  const toasts: string[] = []
+  ENGINE(on, [], {}, true, toasts)
   const ran: string[][] = []
   on('process.run', (_, e) => {
     ran.push([...e.argv])
     const a = e.argv.join(' ')
     const stdout = a.includes('--jobs-dir') ? '/jobs\n'
       : a.includes('--review-prompt') ? 'You are reviewing why delegated runs failed…\n'
-      : a.includes('failures.mjs') ? '[multiclaude failures] 2 failed runs\n' : ''
+      : a.includes('failures.mjs') ? JSON.stringify([{ ts: '2026-12-24T10:00:00Z', delegate: 'agy', model: 'gemini-test', label: 'read it', class: 'DENIED', why: 'a command was denied', fix: 'paste the diff' }])
+      : a.includes('scorecard.mjs') ? '{"rows":[]}' : ''
     return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-
-  const r = await $.command.run({ command: 'multiclaude:failures', args: '20 --since all' })
-  expect(r.text).toContain('[multiclaude failures] 2 failed runs')
-  expect(ran.find(a => /failures\.mjs$/.test(a[1] ?? ''))?.slice(2)).toEqual(['20', '--since', 'all'])
-
-  const r2 = await $.command.run({ command: 'multiclaude:failures', args: 'review' })
-  expect(r2.text).toMatch(/queued on AGY .* as job \S+/)
+  await $.command.run({ command: 'multiclaude', args: 'results' })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /failure log review/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /DENIED ×1 {2}a command was denied/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /→ paste the diff/ })).toBeDefined()
+  await ui.press({ key: 'review' })
+  expect((await ui.find({ type: 'Button', key: 'review' }))?.text).toMatch(/one AGY job/)   // says what it costs first
+  expect(ran.some(a => a.includes('--review-prompt'))).toBe(false)
+  await ui.press({ key: 'review' })
+  await until(() => toasts.some(t => /queued on AGY/.test(t)))
+  await $.command.run({ command: 'multiclaude', args: 'jobs' })
+  expect(await ui.find({ type: 'Button', text: /failure log review/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -599,12 +555,12 @@ test('Claude subagents get a row: steps from their tool calls, ended by their la
   await $.tool.call({ tool: 'Grep', pattern: 'refreshToken', agentId: 'ag-map-the-auth-flow' } as never)
 
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /map the auth flow ·Explore/ })).toBeDefined()
+  expect(await ui.find({ type: 'Button', text: /map the auth flow ·Explore/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /claude-sonnet-5-5/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /Grep refreshToken/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /forward to codex/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Button', text: /forward to codex/ })).toBeUndefined()
 
-  expect(await ui.find({ type: 'Text', text: /for these jobs/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /at API list price/ })).toBeUndefined()
   // the turn's own token counts priced at list price (scripts/price.mjs --usage) → ≈$… on the
   // row and in the pane's sum; an agent with no row is not priced
   const usage = { model: 'claude-sonnet-5-5', input_tokens: 1200, output_tokens: 800, cache_read_input_tokens: 90000, cache_creation_input_tokens: 4000 }
@@ -618,13 +574,13 @@ test('Claude subagents get a row: steps from their tool calls, ended by their la
   expect(JSON.parse(priced[0]![1]!)).toEqual(usage)
   for (let i = 0; i < 50 && !(await ui.find({ type: 'Text', text: /≈\$0\.42/ })); i++) await new Promise(r => setTimeout(r, 10))
   expect(await ui.find({ type: 'Text', text: /answered · 800 output tokens · 4s · ≈\$0\.42/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /≈ \$0\.42 for these jobs at API list price/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /≈ \$0\.42 at API list price/ })).toBeDefined()
 
   // settings 6 hides Claude rows
   await $.command.run({ command: 'delegates', args: 'settings' })
   await ui.press({ key: 'set-6' })
-  await ui.press({ key: 'back' })
-  expect(await ui.find({ type: 'Text', text: /map the auth flow/ })).toBeUndefined()
+  await $.command.run({ command: 'multiclaude', args: 'jobs' })
+  expect(await ui.find({ type: 'Button', text: /map the auth flow/ })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -636,51 +592,13 @@ test('a subagent that calls dispatch folds into the job it started', async ($, o
   await $.tool.call({ tool: 'mcp__multiclaude__dispatch', delegate: 'agy', model: 'gemini-test', prompt: 'review the api', label: 'agy:review api', agentId: 'drv1' } as never)
 
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /agy:review api/ })).toBeDefined()
+  expect(await ui.find({ type: 'Button', text: /agy:review api/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /via general-purpose “node: review api”/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /^node: review api/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Button', text: /node: review api/ })).toBeUndefined()
   await ui.unmount()
 })
 
-test('/multiclaude:help opens the help pane; d / w open Delegates and Wallets; h in the panes opens help', async ($, on) => {
-  const opened: string[] = []
-  ENGINE(on, opened)
-  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  const r = await $.command.run({ command: 'multiclaude:help', args: '' })
-  expect(opened).toContain('multiclaude-help')
-  expect(r.text).toMatch(/help opened/)
-  const help = await $.ui.mount({ ...PANE, requestId: 'multiclaude-help', props: { ...PANE.props, title: 'multiclaude help' }, surface: 'terminal' })
-  for (const name of [/\/multiclaude:orchestrate/, /\/multiclaude:setup/, /\/delegates/, /\/wallets/, /dispatch_status/])
-    expect(await help.find({ type: 'Text', text: name })).toBeDefined()
-  await help.press({ key: 'delegates' })
-  await help.press({ key: 'wallets' })
-  expect(opened).toEqual(['multiclaude-help', 'delegates', 'wallets'])
-  await help.unmount()
-
-  opened.length = 0
-  const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  await pane.press({ key: 'help' })
-  await pane.unmount()
-  const wallets = await $.ui.mount({ ...PANE, requestId: 'wallets', props: { ...PANE.props, title: 'Wallets' }, surface: 'terminal' })
-  await wallets.press({ key: 'help' })
-  await wallets.unmount()
-  expect(opened).toEqual(['multiclaude-help', 'multiclaude-help'])
-})
-
-test('/multiclaude:help prints the help as text where no pane can be placed', async ($, on) => {
-  on('command.register', (_, e) => ({ value: { command: e.name } }))
-  on('store.get', (_, e) => ({ value: e.key === 'onboarded' ? 1 : undefined }))
-  on('ui.open', () => ({ value: { isPlaced: false, reason: 'no room' } }))
-  const r = await $.command.run({ command: 'multiclaude:help', args: '' })
-  expect(r.text).toMatch(/^\[multiclaude help\]/)
-  expect(r.text).toMatch(/\/multiclaude:accounts/)
-  expect(r.text).toMatch(/Pane hotkeys/)
-  expect(r.text).toContain('status card')
-  expect(r.text).toContain('0 subagent steering')
-  expect(r.text).toContain('off → advise → enforce')
-})
-
-test('/multiclaude:setup companions opens the Setup pane; a key installs or removes one through setup.mjs', async ($, on) => {
+test('/multiclaude:setup opens the Setup tab; a key installs or removes one through setup.mjs', async ($, on) => {
   const opened: string[] = []
   const ran: string[][] = []
   ENGINE(on, opened, {}, true)
@@ -697,10 +615,9 @@ test('/multiclaude:setup companions opens the Setup pane; a key installs or remo
   })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const r = await $.command.run({ command: 'multiclaude:setup', args: 'companions' })
-  expect(opened).toContain('multiclaude-setup')
-  expect(r.text).toMatch(/companions menu/)
-  const ui = await $.ui.mount({ ...PANE, requestId: 'multiclaude-setup', props: { ...PANE.props, title: 'multiclaude setup — companions' }, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /superpowers/ })).toBeDefined()
+  expect(opened).toContain('multiclaude')
+  expect(r.text).toBeUndefined()
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await ui.find({ type: 'Button', key: 'act-superpowers' })).toBeDefined()
   expect(await ui.find({ type: 'Button', key: 'act-claude-mem' })).toBeDefined()
   await ui.press({ key: 'act-superpowers' })
@@ -791,8 +708,7 @@ test('a Vibe runner job shows its tier, details and family and publishes its id 
   const actor = docs.at(-1)!.actors.find(a => a.kind === 'vibe')!
   expect([actor.model, actor.tier, actor.family]).toEqual([meta.model, meta.tier, meta.family])
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /^oak-fast$/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /■ oak / })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /oak-fast @high · vibe/ })).toBeDefined()
   await ui.press({ key: 'open-jtree' })
   expect(await ui.find({ type: 'Text', text: /id grove-oak-2-fast · tier oak-fast · family oak · publisher grove/ })).toBeDefined()
   await ui.unmount()
@@ -817,7 +733,7 @@ test('herdr-mascots: off by default — nothing is written to herdr-core', async
   expect(sets).toBe(0)
 })
 
-test('the Setup pane groups the companions: a herdr heading above herdr-mascots', async ($, on) => {
+test('the Setup tab groups the companions: a herdr heading above herdr-mascots', async ($, on) => {
   ENGINE(on, [], {}, true)
   on('process.run', (_, e) => {
     const out = e.argv.includes('--json')
@@ -830,9 +746,9 @@ test('the Setup pane groups the companions: a herdr heading above herdr-mascots'
   })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run({ command: 'multiclaude:setup', args: 'companions' })
-  const ui = await $.ui.mount({ ...PANE, requestId: 'multiclaude-setup', props: { ...PANE.props, title: 'multiclaude setup — companions' }, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /^ herdr$/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /^ plugins & status line$/ })).toBeDefined()
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /^herdr$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^plugins & status line$/ })).toBeDefined()
   expect(await ui.find({ type: 'Button', key: 'act-herdr-mascots' })).toBeDefined()
   await ui.unmount()
 })
@@ -924,7 +840,7 @@ test('a pi run the loop guard stopped says so; a Codex result asks for no grade'
   expect(submitted.at(-1)).not.toMatch(/dispatch_grade|TRIAL/)
 })
 
-test('dispatch_grade records the verdict through the scorecard script; /multiclaude:scorecard prints it', async ($, on) => {
+test('dispatch_grade records the verdict through the scorecard script', async ($, on) => {
   ENGINE(on, [], {}, true)
   const ran: string[][] = []
   on('process.run', (_, e) => {
@@ -943,13 +859,9 @@ test('dispatch_grade records the verdict through the scorecard script; /multicla
 
   const bad = await $.tool.call({ tool: 'mcp__multiclaude__dispatch_grade', id: 'jab1', grade: 'great' } as never)
   expect(String((bad as { result?: string }).result)).toMatch(/pass \| rework \| fail/)
-
-  const c = await $.command.run({ command: 'multiclaude:scorecard', args: '7d --delegate pi' })
-  expect(c.text).toContain('[multiclaude scorecard]')
-  expect(ran.find(a => /scorecard\.mjs$/.test(a[1] ?? '') && a[2] !== 'grade')?.slice(2)).toEqual(['7d', '--delegate', 'pi'])
 })
 
-test('the Delegates pane has a scorecard view: t opens it from scorecard.mjs --json, p changes the period', async ($, on) => {
+test('the Results tab shows each model from scorecard.mjs --json; p changes the period', async ($, on) => {
   ENGINE(on, [], {}, true)
   const ran: string[][] = []
   on('process.run', (_, e) => {
@@ -964,21 +876,17 @@ test('the Delegates pane has a scorecard view: t opens it from scorecard.mjs --j
   })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  await ui.press({ key: 'scorecard' })
-  expect(await ui.find({ type: 'Text', text: /Scorecard · last 7d/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /^local-coder-medium$/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /6 runs · ok 83% · stuck 17% · fail 0%/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /judged 4\/1\/1 · pass 67% · 1m35s · 38\.1k tok · ≈\$1\.35/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /^pine$/ })).toBeDefined()
+  await $.command.run({ command: 'multiclaude', args: 'results' })
+  expect(await ui.find({ type: 'Text', text: /7d · 10 runs/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /local-coder-medium/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^ {2}67%$/ })).toBeDefined()    // 4 of 6 checked runs passed
+  expect(await ui.find({ type: 'Text', text: /^17%$/ })).toBeDefined()        // stuck
+  expect(await ui.find({ type: 'Text', text: /pi · MARGINAL — pass 67%, stuck 17% · usually 1m35s · 38\.1k tokens · ≈ \$1\.35 in all/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /UNDECIDED \(information only\)/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /MARGINAL — pass 67%, stuck 17%/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /judged – · 10m00s · 473\.9k tok$/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /1 bake-off — \/multiclaude:scorecard/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /1 comparison of models on the same task/ })).toBeDefined()
   await ui.press({ key: 'period' })
-  expect(await ui.find({ type: 'Text', text: /Scorecard · last 30d/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /30d · 10 runs/ })).toBeDefined()
   expect(ran.filter(a => /scorecard\.mjs$/.test(a[1] ?? '')).map(a => a[2])).toEqual(['7d', '30d'])
-  await ui.press({ key: 'back' })
-  expect(await ui.find({ type: 'Text', text: /No external dispatches yet/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -1035,7 +943,7 @@ test('Vibe has no shadow or checkpoints, asks for a grade on delivery only, and 
   expect(submitted[0]).toMatch(/§3 gates.*dispatch_grade/)
   expect(submitted[0]).toMatch(/vibe pine \(pine-5\)/)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /^pine$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /pine · vibe|pine @/ })).toBeDefined()
   await ui.unmount()
   expect(submitted[0]).not.toMatch(/TRIAL/)
   const id = flag(args, '--job')
@@ -1059,7 +967,7 @@ for (const parallel of [undefined, 3]) {
       return { value: { code: 0, signal: null } }
     })
     await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-    await $.command.run({ command: 'multiclaude:shadow', args: 'on' })
+    await $.command.run({ command: 'multiclaude', args: 'shadow on' })
     const slots = parallel ?? 1
     const waiting = Math.max(12, 6 * slots)
     const send = async (i: number) => String((await $.tool.call({ tool: 'mcp__multiclaude__dispatch', delegate: 'codex', model: 'gpt-test', prompt: `task ${i}`, label: `task ${i}` } as never) as { result?: string }).result)
@@ -1083,7 +991,7 @@ test('shadow parallel shows, saves, clamps integers and rejects malformed argume
   const stored: Record<string, unknown> = {}
   SHADOW_ENGINE(on, { stored })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  const command = async (args: string) => (await $.command.run({ command: 'multiclaude:shadow', args })).text
+  const command = async (args: string) => (await $.command.run({ command: 'multiclaude', args: `shadow ${args}` })).text
   expect(await command('parallel')).toBe('Shadows: up to 1 at once, 12 may wait — in every open chat within a few seconds.')
   expect(stored.settings).toBeUndefined()
   for (const [input, slots] of [['3', 3], ['99', 8], ['0', 1], ['-2', 1]] as const) {
@@ -1113,17 +1021,19 @@ test('with the pi add-on off nothing the module shows or offers names pi or shad
   await $.tool.call({ tool: 'mcp__multiclaude__dispatch', delegate: 'codex', prompt: 'task', label: 'one' } as never)
   await until(() => spawned.length > 0)
   const shown = [...tools, ...toasts]
-  await $.command.run({ command: 'delegates', args: 'settings' })
-  for (const requestId of ['delegates', 'multiclaude-help', 'wallets']) {
-    const ui = await $.ui.mount({ ...PANE, requestId, surface: 'terminal' })
+  for (const tab of ['jobs', 'wallets', 'usage', 'results', 'settings', 'setup', 'help']) {
+    await $.command.run({ command: 'multiclaude', args: tab })
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
     for (const t of await ui.findAll({ type: 'Text' })) shown.push(t.text ?? '')
     for (const b of await ui.findAll({ type: 'Button' })) shown.push(b.text ?? '')
     await ui.unmount()
   }
+  shown.push((await $.command.run({ command: 'multiclaude', args: 'shadows' })).text ?? '')
+  shown.splice(-1, 1, shown.at(-1)!.replace('No tab "shadows"', ''))   // the word typed is quoted back
   expect(tools.length).toBeGreaterThan(3)
   expect(shown.filter(t => /\bpi\b|shadow/i.test(t))).toEqual([])
   expect(spawned.length).toBe(1)   // shadows are switched on in the settings, the add-on is not: no shadow run
-  expect((await $.command.run({ command: 'multiclaude:shadow', args: '' })).text).toMatch(/add-on, and it is off/)
+  expect((await $.command.run({ command: 'multiclaude', args: 'shadow' })).text).toMatch(/add-on, and it is off/)
 })
 
 test('the first start after an update says once that pi stays on, and offers it', async ($, on) => {
@@ -1140,7 +1050,7 @@ test('settings key 9 shows non-preset parallel values and cycles 1, 2, 4, 8', as
   await $.command.run({ command: 'delegates', args: 'settings' })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: /^3$/ })).toBeDefined()
-  await $.command.run({ command: 'multiclaude:shadow', args: 'parallel 1' })
+  await $.command.run({ command: 'multiclaude', args: 'shadow parallel 1' })
   for (const slots of [2, 4, 8, 1]) {
     await ui.press({ key: 'set-9' })
     await until(() => (stored.settings as { shadowParallel?: number }).shadowParallel === slots)
@@ -1167,7 +1077,7 @@ test('shadows are off by default: a dispatch and a subagent start no pi run', as
   expect(spawned.some(a => a.includes('--shadow-of'))).toBe(false)
 })
 
-test('/multiclaude:shadow on: a dispatch gets --reference and a silent pi shadow of the same task, folded under it in the pane', async ($, on) => {
+test('/multiclaude shadow on: a dispatch gets --reference and a silent pi shadow of the same task, folded under it in the pane', async ($, on) => {
   const stored: Record<string, unknown> = {}
   const { spawned, submitted, ran } = SHADOW_ENGINE(on, { stored })
   const prompts: string[] = []
@@ -1185,7 +1095,7 @@ test('/multiclaude:shadow on: a dispatch gets --reference and a silent pi shadow
     return { value: { code: 0, signal: null } }
   })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  expect((await $.command.run({ command: 'multiclaude:shadow', args: 'on' })).text).toMatch(/Shadows are on: .*Each shadow is a paid pi run/)
+  expect((await $.command.run({ command: 'multiclaude', args: 'shadow on' })).text).toMatch(/Shadows are on: .*Each shadow is a paid pi run/)
   expect((stored.settings as { shadow?: boolean }).shadow).toBe(true)
   expect(ran.some(x => /shadow\.mjs ready$/.test(x.argv.join(' ')))).toBe(true)
 
@@ -1218,7 +1128,7 @@ test('/multiclaude:shadow on: a dispatch gets --reference and a silent pi shadow
 
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: /◌ shadow · pi / })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /^shadow · off-by-one/ })).toBeUndefined()   // no row of its own
+  expect(await ui.find({ type: 'Button', text: /shadow · off-by-one/ })).toBeUndefined()   // no row of its own
   await ui.unmount()
 
   // a pi dispatch gets no shadow of itself; a read-only Codex run gets a read-only one
@@ -1231,7 +1141,7 @@ test('/multiclaude:shadow on: a dispatch gets --reference and a silent pi shadow
   expect(ro).not.toContain('--edit')
   expect(flag(ro, '--band')).toMatch(/^(med|hi)$/)        // never the low band
 
-  expect((await $.command.run({ command: 'multiclaude:shadow', args: 'off' })).text).toMatch(/Shadows are off/)
+  expect((await $.command.run({ command: 'multiclaude', args: 'shadow off' })).text).toMatch(/Shadows are off/)
   expect((stored.settings as { shadow?: boolean }).shadow).toBe(false)
 })
 
@@ -1241,10 +1151,10 @@ test('a save changes its own setting only: what another session stored meanwhile
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   // another session switches shadows on and sets the tail after this one has read its settings
   stored.settings = { openOnOrchestrate: true, openOnDispatch: true, autoClose: 0, show: 'all', tail: 5, shadow: true }
-  await $.command.run({ command: 'multiclaude:shadow', args: 'off' })
+  await $.command.run({ command: 'multiclaude', args: 'shadow off' })
   expect(stored.settings).toMatchObject({ shadow: false, tail: 5 })
   stored.settings = { ...(stored.settings as object), shadow: true, tail: 3 }
-  await $.command.run({ command: 'multiclaude:shadow', args: 'on' })
+  await $.command.run({ command: 'multiclaude', args: 'shadow on' })
   expect(stored.settings).toMatchObject({ shadow: true, tail: 3 })
 })
 
@@ -1266,7 +1176,7 @@ test('a chat that was already open follows the switch another chat stored: shado
   await until(() => spawned.length === 1)
   expect(ran.some(x => /shadow\.mjs ready$/.test(x.argv.join(' ')))).toBe(false)
   expect(shadows().length).toBe(0)
-  // another chat types /multiclaude:shadow on: only the store changes
+  // another chat types /multiclaude shadow on: only the store changes
   stored.settings = { shadow: true, tail: 5 }
   await clock.advance(10_000)
   await until(() => ran.some(x => /shadow\.mjs ready$/.test(x.argv.join(' '))))
@@ -1337,7 +1247,7 @@ test('a shadow that wrote outside its worktree is the one that speaks: a toast a
     return { value: { code: 0, signal: null } }
   })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  await $.command.run({ command: 'multiclaude:shadow', args: 'on' })
+  await $.command.run({ command: 'multiclaude', args: 'shadow on' })
   await $.tool.call({ tool: 'mcp__multiclaude__dispatch', delegate: 'agy', model: 'gemini-test', edit: true, prompt: 'rename foo', label: 'rename' } as never)
   await until(() => submitted.some(t => /outside its throwaway worktree/.test(t)))
   const wake = submitted.find(t => /outside its throwaway worktree/.test(t)) ?? ''
@@ -1346,7 +1256,7 @@ test('a shadow that wrote outside its worktree is the one that speaks: a toast a
   expect(flag(spawned.find(a => a[2] === 'pi') ?? [], '--band')).toMatch(/^(med|hi)$/)
 })
 
-test('/multiclaude:shadow: pi missing → on says nothing starts; the report is printed; review queues one AGY job or says there are no pairs', async ($, on) => {
+test('/multiclaude shadow: pi missing → on says nothing starts; the report is printed; review queues one AGY job or says there are no pairs', async ($, on) => {
   const { spawned, ran, submitted } = SHADOW_ENGINE(on, { ready: false, review: 'You are tuning the working rules a small self-hosted coding model gets…\n' })
   on('process.spawn', async function* (_, e) {
     spawned.push([...e.argv])
@@ -1354,14 +1264,14 @@ test('/multiclaude:shadow: pi missing → on says nothing starts; the report is 
     return { value: { code: 0, signal: null } }
   })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  expect((await $.command.run({ command: 'multiclaude:shadow', args: 'on' })).text).toMatch(/pi is not installed or lists no model/)
+  expect((await $.command.run({ command: 'multiclaude', args: 'shadow on' })).text).toMatch(/pi is not installed or lists no model/)
   const r = await $.tool.call({ tool: 'mcp__multiclaude__dispatch', delegate: 'codex', model: 'gpt-test', prompt: 'do it', label: 'plain' } as never)
   expect(String((r as { result?: string }).result)).not.toMatch(/Shadow:/)
 
-  expect((await $.command.run({ command: 'multiclaude:shadow', args: '7d 3' })).text).toContain('[multiclaude shadow] 3 shadow runs')
+  expect((await $.command.run({ command: 'multiclaude', args: 'shadow 7d 3' })).text).toContain('[multiclaude shadow] 3 shadow runs')
   expect(ran.find(x => /shadow\.mjs$/.test(x.argv[1] ?? '') && x.argv[2] === '7d')?.argv.slice(2)).toEqual(['7d', '3'])
-  const q = await $.command.run({ command: 'multiclaude:shadow', args: 'review 4' })
-  expect(q.text).toMatch(/Shadow review queued on AGY .* as job \S+: the newest pairs .* go to that provider/)
+  const q = await $.command.run({ command: 'multiclaude', args: 'shadow review 4' })
+  expect(q.text).toMatch(/Shadow review queued on AGY as job \S+: the newest pairs .* go to that provider/)
   expect(ran.find(x => x.argv.includes('review-prompt'))?.argv.slice(2)).toEqual(['review-prompt', '4'])
   await until(() => spawned.some(a => a[2] === 'agy'))
   expect(spawned.some(a => a.includes('--shadow-of'))).toBe(false)
@@ -1369,30 +1279,30 @@ test('/multiclaude:shadow: pi missing → on says nothing starts; the report is 
   // the review's verdicts are recorded as ratings when its answer is in, and the wake says so
   await until(() => submitted.some(t => /verdicts recorded/.test(t)))
   expect(ran.find(x => x.argv[2] === 'rate')?.argv.slice(2)).toEqual(['rate', '--from', '/jobs/review.md', '--by', 'review:gemini-test'])
-  expect(submitted.find(t => /shadow pairs review/.test(t)) ?? '').toMatch(/2 verdicts recorded as ratings by review:gemini-test \(\/multiclaude:shadow shows them per rules version\)\./)
+  expect(submitted.find(t => /shadow pairs review/.test(t)) ?? '').toMatch(/2 verdicts recorded as ratings by review:gemini-test \(\/multiclaude shadow shows them per rules version\)\./)
   expect(q.text).toMatch(/verdicts are recorded as ratings/)
 })
 
-test('/multiclaude:shadow auto on|off is the automatic review setting; a bare auto goes to the script', async ($, on) => {
+test('/multiclaude shadow auto on|off is the automatic review setting; a bare auto goes to the script', async ($, on) => {
   const stored: Record<string, unknown> = {}
   const { ran, spawned } = SHADOW_ENGINE(on, { stored, clock: true })
   const clock = mock.clock(on, { now: 1_000 })
   on('process.spawn', async function* (_, e) { spawned.push([...e.argv]); return { value: { code: 0, signal: null } } })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  expect((await $.command.run({ command: 'multiclaude:shadow', args: 'auto off' })).text).toMatch(/^Automatic review off/)
+  expect((await $.command.run({ command: 'multiclaude', args: 'shadow auto off' })).text).toMatch(/^Automatic review off/)
   expect((stored.settings as { shadowAutoReview?: boolean }).shadowAutoReview).toBe(false)
-  expect((await $.command.run({ command: 'multiclaude:shadow', args: 'auto on' })).text).toMatch(/^Automatic review on: .* go to that provider/)
+  expect((await $.command.run({ command: 'multiclaude', args: 'shadow auto on' })).text).toMatch(/^Automatic review on: .* go to that provider/)
   expect((stored.settings as { shadowAutoReview?: boolean }).shadowAutoReview).toBe(true)
   expect(ran.some(x => x.argv[2] === 'auto')).toBe(false)
-  await $.command.run({ command: 'multiclaude:shadow', args: 'auto --dry' })
+  await $.command.run({ command: 'multiclaude', args: 'shadow auto --dry' })
   expect(ran.find(x => x.argv[2] === 'auto')?.argv.slice(2)).toEqual(['auto', '--dry'])
   // bare auto only asks whether a review is due; it never runs one
   ran.length = 0
-  await $.command.run({ command: 'multiclaude:shadow', args: 'auto' })
+  await $.command.run({ command: 'multiclaude', args: 'shadow auto' })
   expect(ran.filter(x => x.argv[2] === 'auto').map(x => x.argv.slice(2))).toEqual([['auto', '--dry']])
   // --force runs one, in the background, and says so
   ran.length = 0
-  expect((await $.command.run({ command: 'multiclaude:shadow', args: 'auto --force' })).text).toMatch(/^Shadow review started in the background/)
+  expect((await $.command.run({ command: 'multiclaude', args: 'shadow auto --force' })).text).toMatch(/^Shadow review started in the background/)
   expect(spawned.some(x => x[2] === 'auto')).toBe(false)   // the tick starts it
   await clock.advance(1_000)
   await until(() => spawned.some(x => x[2] === 'auto'))
@@ -1411,11 +1321,11 @@ test('dispatch_grade: cause and kind are fixed words, passed to the scorecard', 
   expect(flag(argv, '--kind')).toBe('ops')
 })
 
-test('/multiclaude:shadow review with nothing recorded says so and queues nothing', async ($, on) => {
+test('/multiclaude shadow review with nothing recorded says so and queues nothing', async ($, on) => {
   const { spawned } = SHADOW_ENGINE(on)
   on('process.spawn', async function* (_, e) { spawned.push([...e.argv]); return { value: { code: 0, signal: null } } })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  expect((await $.command.run({ command: 'multiclaude:shadow', args: 'review' })).text).toMatch(/^No pairs to review/)
+  expect((await $.command.run({ command: 'multiclaude', args: 'shadow review' })).text).toMatch(/^No pairs to review/)
   expect(spawned.length).toBe(0)
 })
 
@@ -1435,8 +1345,8 @@ test('a job dispatched with another cwd stays this chat\'s: the runner gets the 
 
   expect(spawned[0]?.env?.MC_PROJECT_DIR).toBe('/home/me/proj')
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /outside job/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /home job/ })).toBeDefined()
+  expect(await ui.find({ type: 'Button', text: /outside job/ })).toBeDefined()
+  expect(await ui.find({ type: 'Button', text: /home job/ })).toBeDefined()
   expect((await ui.findAll({ type: 'Text', text: /cwd: …\/scratchpad\/demo\/src/ })).length).toBe(1)
   expect(await ui.find({ type: 'Text', text: /cwd: .*proj/ })).toBeUndefined()   // the project itself is no detail
   await ui.unmount()

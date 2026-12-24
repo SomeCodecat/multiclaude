@@ -24,6 +24,16 @@ test('mayStart: room left, first in line; a real job goes before an older shadow
   assert.equal(mayStart([run, e('r2', 'running', 0), job], job, 2), false);   // full
 });
 
+test('readSlots: an entry that cannot be read right now is left alone until it is stale', (t) => {
+  const dir = tmp(t), f = path.join(dir, 'half.json');
+  writeFileSync(f, '{"pid": 12');   // caught in the middle of a write
+  assert.deepEqual(readSlots({ dir }), []);
+  assert.deepEqual(readdirSync(dir), ['half.json']);
+  utimesSync(f, new Date(Date.now() - 120_000), new Date(Date.now() - 120_000));
+  readSlots({ dir });
+  assert.deepEqual(readdirSync(dir), []);
+});
+
 test('readSlots: a dead process or an entry not touched for 90 s is removed', (t) => {
   const dir = tmp(t);
   const put = (n, pid, ago = 0) => {

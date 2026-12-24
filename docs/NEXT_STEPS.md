@@ -17,7 +17,7 @@ unless stated otherwise.
   `mcp__multiclaude__dispatch` (returns a job id; a session-lifetime runner
   tick executes the job; the plugin wakes the chat with the proof line +
   answer), `dispatch_status` (progress + live transcript + answer),
-  `dispatch_cancel`, and the `/delegates` pane. No Haiku driver. Runner jobs
+  `dispatch_cancel`, and the `/multiclaude jobs` pane. No Haiku driver. Runner jobs
   started any other way with `--job auto` (Bash, workflow nodes, forwarders)
   are folded into the same pane from their `<id>.json` files.
 - **Proactive AGY quota** — `agy -p /usage --output-format json` gives real
@@ -63,6 +63,6 @@ the root `CLAUDE.md` and the README are kept current. Do not "fix" them.
 ## 5. Restart required to pick up 2.7.0
 
 A running session keeps the plugin snapshot it started with (the `dispatch`
-tool and `/delegates` only appear after a restart, since `$.tool.register`
+tool and `/multiclaude jobs` only appear after a restart, since `$.tool.register`
 runs at `session.start`). Update with `/plugin marketplace update multiclaude`
 + `/plugin update multiclaude@multiclaude`, then restart.

@@ -141,10 +141,10 @@ test('grade writes grades.jsonl and the table shows the model; a bad grade or jo
   assert.equal(g.model, 'm');
   assert.notEqual(c.card('grade', 'jabc123', 'great').status, 0);
   assert.notEqual(c.card('grade', 'nosuchjob', 'pass').status, 0);
-  const table = c.card('all');
+  const table = c.card('all', '--delegate', 'pi');
   assert.equal(table.status, 0, table.stderr);
   assert.match(table.stdout, /UNDECIDED/);
-  const json = JSON.parse(c.card('all', '--json').stdout);
+  const json = JSON.parse(c.card('all', '--delegate', 'pi', '--json').stdout);
   assert.equal(json.rows[0].rework, 1);
 });
 
@@ -156,7 +156,7 @@ test('a job killed before the runner logged it is graded from its job file as CA
   const r = c.card('grade', 'jdead01', 'fail', '--note', 'edited the same file four times');
   assert.equal(r.status, 0, r.stderr);
   assert.equal(c.grades()[0].status, 'CANCELLED');
-  const json = JSON.parse(c.card('all', '--json').stdout);
+  const json = JSON.parse(c.card('all', '--delegate', 'pi', '--json').stdout);
   assert.equal(json.rows[0].stopped, 1);
   // a runner that is still alive is not graded
   writeFileSync(path.join(c.dir, 'jobs', 'jlive01.json'), JSON.stringify({ id: 'jlive01', delegate: 'pi', model: 'm', status: 'running', pid: process.pid, startedAt: Date.now() }));

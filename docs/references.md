@@ -14,7 +14,7 @@ requirement. They are listed for pointers when a feature is worth copying.
     `/multiclaude:setup apply` installs as the status line itself, under a
     session line of ours in ccstatusline's design;
   - the module's `$.ui.status`;
-  - the Delegates and Wallets panes.
+  - the Delegates and Wallets tabs.
 - **Still an optional extra (v2.12):** `setup apply --ccstatusline` puts
   ccstatusline on top — its session line stays configurable through its TUI —
   and adds our wallet rows as `custom-command` widgets, one per line, from the

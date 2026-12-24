@@ -32,8 +32,8 @@ const cacheDir = cacheDirOf();
 const cacheFile = path.join(cacheDir, 'usage.txt');
 const lockDir = path.join(cacheDir, 'refresh.lock');
 const factsFile = path.join(cacheDir, 'usage.json');   // raw figures for --statusline
-const rowsOffFile = path.join(cacheDir, 'statusline.off');   // present = the wallet rows are switched off (/delegates settings 7)
-const steerFile = path.join(cacheDir, 'steer');   // /delegates settings 0, absent = advise
+const rowsOffFile = path.join(cacheDir, 'statusline.off');   // present = the wallet rows are switched off (/multiclaude settings 7)
+const steerFile = path.join(cacheDir, 'steer');   // /multiclaude settings 0, absent = advise
 const facts = { readAt: {} };   // readAt: when each wallet was read
 try { mkdirSync(cacheDir, { recursive: true }); } catch { /* ignore */ }
 
@@ -42,7 +42,7 @@ const hi = args.indexOf('--hook');
 const hookEvent = hi >= 0 ? (args[hi + 1] || '') : '';
 const isRefresh = args.includes('--refresh');
 const isStatusline = args.includes('--statusline');
-const isJson = args.includes('--json');   // raw cached figures for the Wallets pane
+const isJson = args.includes('--json');   // raw cached figures for the Wallets tab
 // --fresh <codex|vibe|an AGY pool>: with --json, read THAT wallet live now (dispatch asks before it starts a job).
 const freshOf = args.includes('--fresh') ? args[args.indexOf('--fresh') + 1] || '' : '';
 const isForce = args.includes('--force');   // with --json: refresh NOW and print the new figures (a pane's Refresh)
@@ -50,7 +50,7 @@ const isForce = args.includes('--force');   // with --json: refresh NOW and prin
 // --herdr: prints `herdr` when running inside herdr, else `no` (the hooks module asks at session.start).
 if (args.includes('--herdr')) { console.log(inHerdr() ? 'herdr' : 'no'); process.exit(0); }
 
-// --wallet-rows on|off: the Delegates settings toggle. Off writes a flag the status-line
+// --wallet-rows on|off: the settings toggle. Off writes a flag the status-line
 // modes honour (the rows print nothing; a --session line still shows); on removes it.
 const wr = args.indexOf('--wallet-rows');
 if (wr >= 0) {
@@ -312,7 +312,7 @@ async function refreshed() {
 // ── serve cache, refresh in background ──────────────────
 const age = existsSync(cacheFile) ? (Date.now() - mtime(cacheFile)) / 1000 : Infinity;
 
-// Wallets pane: the cached figures as JSON (+ ageSec, ttlSec); never the network,
+// Wallets tab: the cached figures as JSON (+ ageSec, ttlSec); never the network,
 // a stale cache refreshes in the background.
 if (isJson) {
   // --force (a pane's Refresh): plain --json only serves the cache and refreshes it in the
@@ -334,6 +334,7 @@ if (isJson) {
   if (freshOf) f = settleFacts(await freshWallet(freshOf, f));
   const fAge = f?.at ? Math.round((Date.now() - f.at) / 1000) : null;
   if (f?.vibe) f.vibe.name = 'Mistral Vibe';   // also for caches written before the wallet had a name
+  if (f?.pi && !piOn()) delete f.pi;   // figures kept from before the add-on was switched off
   console.log(JSON.stringify({ ...(f || {}), ageSec: fAge, ttlSec: TTL }));
   if (!isForce && (!f?.at || age > TTL || fAge > TTL)) startRefresh();
   process.exit(0);
@@ -415,7 +416,7 @@ if (isStatusline) {
   // Rows: Claude + Codex on top, Antigravity on its own row below. When the top row has no
   // room for 3-cell bars Codex takes a row of its own, so a narrow terminal gets one per provider.
   const rows = [];
-  // Off when switched off in /delegates settings, or inside herdr (its own panels show the wallets;
+  // Off when switched off in /multiclaude settings, or inside herdr (its own panels show the wallets;
   // lib/mc.mjs inHerdr). MULTICLAUDE_WALLET_ROWS=on|off overrides both.
   const force = (process.env.MULTICLAUDE_WALLET_ROWS || '').toLowerCase();
   const rowsOff = force === 'on' ? false : force === 'off' ? true : inHerdr() || existsSync(rowsOffFile);   // no rows, no refresh

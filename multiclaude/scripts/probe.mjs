@@ -62,7 +62,7 @@ function cardLines() {
   if (seen.pi) l.push(`  pi      ${seen.pi}`);
   const w = walletLine();
   if (w) l.push(`  Used    ${w}`);
-  l.push('  More    /delegates (jobs)  ·  /wallets (limits)  ·  /multiclaude:probe (all bands and tiers)');
+  l.push('  More    /multiclaude (jobs, wallets, settings, setup, help)');
   return l;
 }
 

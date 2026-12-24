@@ -5,11 +5,11 @@ import { briefOf, run, shortId, updateJobs } from './state'
 import type { Pending } from './state'
 
 // ── shadows: a pi run of a task another agent is doing for real, recorded and never used
-// (addons/pi/shadow.mjs, /multiclaude:shadow). 1–8 at once per chat (default 1), with
+// (addons/pi/shadow.mjs, /multiclaude shadow). 1–8 at once per chat (default 1), with
 // max(12, 6 × parallel) waiting, and silent. Off unless setting 8
 // is on and pi resolves its bands (asked in the background: session.start, the toggle).
 export const shadowQueue: Pending[] = []
-// the AGY jobs /multiclaude:shadow review queued: the verdicts in their answer become ratings
+// the AGY jobs /multiclaude shadow review queued: the verdicts in their answer become ratings
 export const reviewJobs = new Set<string>()
 export async function autoReview($: EngineInterface, args: string[] = ['auto']) {
   if (run.autoReviewBusy) return

@@ -127,7 +127,7 @@ the AI work this plugin pushes into code.
    The snapshot is cached and refreshed in the background, so it can lag a few
    minutes and the first of a session may read `CLAUDE refreshing` / `AGY
    refreshing` — never block on it. If the line is absent, run it by hand; the
-   full readout is always at `/multiclaude:quota`:
+   full readout is always at `/multiclaude wallets`:
 
    ```bash
    node "${CLAUDE_PLUGIN_ROOT}/scripts/usage-snapshot.mjs"
@@ -307,8 +307,8 @@ and a bucket to avoid once the hook line shows it near its cap.
    `sandbox` (codex) defaults to `workspace-write`. The job
    runs the CLI through `scripts/dispatch.mjs`, so the model id is validated
    against the live catalog before anything is spent and the prompt never
-   touches a shell. While it runs, the **Delegates pane** (it opens when this skill
-   loads; `/delegates` reopens it, `/wallets` shows the wallets) and the status line show provider · model · elapsed · current step —
+   touches a shell. While it runs, the **Jobs tab** of the multiclaude window (it opens when this skill
+   loads; `/multiclaude jobs` reopens it, `/multiclaude wallets` shows the wallets) and the status line show provider · model · elapsed · current step —
    non-Claude execution is always visible, and it costs you zero driver
    tokens. Several dispatches run concurrently (§7). Edit jobs still obey the
    one-writer rule (§4): don't touch the tree while one runs.
@@ -344,7 +344,7 @@ and a bucket to avoid once the hook line shows it near its cap.
    `[--model <tier or id>] [--effort <level>] [--edit] [--max-tokens N]`, `pi` takes
    `--model <id> [--edit] [--max-steps N] [--checkpoint N]`; the prompt rides
    stdin on all four — a quoted heredoc or `< file` — so no shell quoting
-   rules apply. `--job auto` registers the run in the Delegates pane and
+   rules apply. `--job auto` registers the run in the Jobs tab and
    `dispatch_status`, with its full transcript; the runner prints
    `dispatch: job id <id>` first, and `dispatch_cancel({ id })` — or
    `dispatch.mjs --cancel <id>` — stops it.) Nothing wakes you at a
@@ -427,7 +427,7 @@ small tasks never trigger the question.
 - **Node shape (the only supported one):** default workflow subagent,
   `model: 'haiku'`, `effort: 'low'`, and a command-shaped prompt that runs
   the runner through Bash **synchronously** (`--job auto` registers it in
-  the Delegates pane and `dispatch_status`) and returns its raw output. Not
+  the Jobs tab and `dispatch_status`) and returns its raw output. Not
   the `dispatch` tool — that one returns a job id and wakes the *main* chat,
   which a workflow node cannot wait on:
 
@@ -446,7 +446,7 @@ small tasks never trigger the question.
   raw text in the script's plain JS. Each node is a Haiku driver that makes
   one Bash call: the work lands on the external wallet, `/workflows` shows
   every node live under its `label` (`<provider>:<model>:<item>`), and the
-  Delegates pane shows the same runs tagged `·bash`. That is as close as the
+  Jobs tab shows the same runs tagged `·bash`. That is as close as the
   Workflow UI gets to a non-Claude executor — the harness only tracks Claude
   agents, so the thin driver is the price of the native card; the `dispatch`
   tool outside a workflow costs no driver at all. (`PLUGIN_ROOT` = the value
@@ -621,7 +621,7 @@ fits is still fine.
   blocked — wait for the reset. Size every dispatch to the headroom you saw.
 - **Several Claude accounts are ONE wallet.** When the snapshot reads
   `CLAUDE pool of N acct …`, the numbers are the mean used % across the
-  stored accounts (`/multiclaude:accounts`), and auto-switch keeps the accounts'
+  stored accounts (`/multiclaude accounts`), and auto-switch keeps the accounts'
   weeks in step (the login goes to the account furthest behind its weekly pace)
   and moves it before the active one hits its line. Judge Claude headroom by
   the pool line, not by the active account alone. Claude is exhausted only when
@@ -892,7 +892,7 @@ with `dispatch.mjs --extend <id> <seconds>` when it is getting somewhere.
   to hold a task you know is short. `checkpoint` (every 8 tool steps) wakes
   you in between.
 - **A machine-wide slot first.** Every pi run on this machine (shadows and pi
-  jobs of all chats) takes one of a few slots (`/multiclaude:shadow slots`,
+  jobs of all chats) takes one of a few slots (`/multiclaude shadow slots`,
   default 2), a job ahead of a shadow. A run that shows `⏳ waiting for a pi
   slot` is queued, not stuck; its time limit starts once it has a slot. After
   30 min of waiting it ends `CAPACITY` (infra: never graded).
@@ -931,7 +931,7 @@ dispatch_grade({ id, grade: "pass" | "rework" | "fail",
 - `fail` — wrong, incomplete, stuck or stopped; the work was redone elsewhere.
 
 Every grade is kept for good, with the run it judges and the version of the
-working rules that run got (`/multiclaude:shadow` shows them): the note and
+working rules that run got (`/multiclaude shadow` shows them): the note and
 the gates are what the rules are tuned from later, so write what was wrong,
 not only that something was. `cause` and `kind` are fixed words so the
 grades add up to where pi falls short: give the main cause, not every one.
@@ -954,7 +954,7 @@ comparison as you go:
   baseline on the same scale.
 
 **Read the verdict before routing more.** The probe prints one scorecard line
-per pi model; `/multiclaude:scorecard` has the full table (runs, pass /
+per pi model; `/multiclaude results` has the full table (runs, pass /
 rework / fail, stuck rate, tokens, time, cost, head-to-head results).
 
 - `UNDECIDED` — too few graded runs: keep sending small tasks and bake-offs.
@@ -967,8 +967,8 @@ Tell the user the verdict whenever it changes, and include pi's graded runs
 in the synthesis (§9: `[pi · <model id>]`, commit trailer
 `Implemented-by: pi (<model id>)`).
 
-**Shadows are not delegate results.** With Delegates setting 8 on
-(`/multiclaude:shadow on`, off by default) every Codex / AGY job (the `dispatch` tool, a backgrounded runner `--job`) and
+**Shadows are not delegate results.** With setting 8 on
+(`/multiclaude shadow on`, off by default) every Codex / AGY job (the `dispatch` tool, a backgrounded runner `--job`) and
 every Claude subagent also runs once on pi, for the record only; the dispatch
 result then names a `Shadow: pi job <id>`. That run is none of the above: it is
 never a route, you never wait for it, read it, use its answer or grade it, and
@@ -979,14 +979,31 @@ writes outside the worktree refused), and it works only in a throwaway worktree
 made from a snapshot of the real agent's tree. At its time limit a judge (one AGY
 job, else headless Haiku) extends it, up to 40 min, or stops it and rates it fail;
 that is not your job, and nothing about it wakes you.
-Concurrency is 1–8 per chat (default 1), set with `/multiclaude:shadow parallel N`
+Concurrency is 1–8 per chat (default 1), set with `/multiclaude shadow parallel N`
 or settings key `9`; max(12, 6 × parallel) may wait, and task texts over 150k characters get none.
 Every pi run on the machine — shadows and pi jobs of all chats — also needs one of the
-machine-wide pi slots (`/multiclaude:shadow slots`, default 2); a pi job goes first.
+machine-wide pi slots (`/multiclaude shadow slots`, default 2); a pi job goes first.
 One exception: a wake saying a shadow wrote **outside its worktree** — check
 the named file at once (`git status` / `git diff` for that path), restore it
 if the change is not part of the real agent's work, and tell the user.
-`/multiclaude:shadow` reads the recorded pairs; they are for tuning the pi
+`/multiclaude shadow` reads the recorded pairs; they are for tuning the pi
 working rules, not for this session's work. When the user says how a shadow
-did, record it: `/multiclaude:shadow rate <id> <pass|rework|fail> --note "…"`
+did, record it: `/multiclaude shadow rate <id> <pass|rework|fail> --note "…"`
 (a rating in that record, not a `dispatch_grade`).
+
+## 11. Asked in words about multiclaude itself
+
+The person has one window, `/multiclaude`, which costs no tokens. When they ask in
+words instead, run the script and answer from its output; name the tab once.
+
+| They ask about | Run (`node "${CLAUDE_PLUGIN_ROOT}/scripts/…"`) |
+|---|---|
+| what is running, an answer they missed | `dispatch_status`, or `show.mjs jobs` |
+| limits, quota, headroom | `show.mjs wallets` |
+| tokens, cost | `show.mjs usage 7d` (`today`, `30d`, `all`) |
+| how a model does, why runs fail | `show.mjs results` |
+| which model does what, which delegates work | `probe.mjs` (`--smoke` sends each CLI one tiny prompt) |
+| Claude accounts | `accounts.mjs list`, `switch <id>`, `config set auto.enabled true`; adding one: `accounts.mjs add` right after they logged in with it |
+| what multiclaude can do | `show.mjs help` |
+| something is broken or missing | the `setup` skill |
+| shadow runs (pi add-on) | `shadow.mjs`, `shadow.mjs pair <id>`, `shadow.mjs rate <id> <pass\|rework\|fail>` |

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// multiclaude shadow runs — /multiclaude:shadow.
+// multiclaude shadow runs — /multiclaude shadow.
 //
-// With Delegates setting 8 on, every agent that starts (a Codex / AGY dispatch, a
+// With setting 8 on, every agent that starts (a Codex / AGY dispatch, a
 // Claude subagent) gets a pi run of the same task beside it: the shadow. Its
 // result is never used. Both ends are recorded as a pair (addons/pi/shadow.mjs), so
 // the working rules pi gets and the way tasks are written for it can be tuned:
@@ -227,7 +227,7 @@ if (cmd === 'slots') {
     (lim.from === 'MULTICLAUDE_PI_PARALLEL' && n != null ? ' (the env var wins over what was just saved)' : '')];
   lines.push(`  running ${running.length}: ${running.map((e) => `${e.job}${e.shadow ? ' (shadow)' : ''} ${age(e.startedAt || e.ts)}`).join(' · ') || '—'}`);
   lines.push(`  waiting ${waiting.length}: ${waiting.map((e) => `${e.job}${e.shadow ? ' (shadow)' : ''} ${age(e.ts)}`).join(' · ') || '—'}`);
-  lines.push('Every pi run of every chat takes a slot (a job of its own before a shadow); a run waits up to 30 min, then ends CAPACITY. `/multiclaude:shadow slots N` sets it (1–' + MAX_LIMIT + ').');
+  lines.push('Every pi run of every chat takes a slot (a job of its own before a shadow); a run waits up to 30 min, then ends CAPACITY. `/multiclaude shadow slots N` sets it (1–' + MAX_LIMIT + ').');
   process.stdout.write(lines.join('\n') + '\n');
   process.exit(0);
 }
@@ -282,7 +282,7 @@ if (cmd === 'rate') {
   if (opt.cause != null && !causeOf(opt.cause)) { process.stderr.write(`shadow rate: --cause is one of ${Object.keys(CAUSES).join(', ')}\n`); process.exit(2); }
   if (opt.kind != null && !kindOf(opt.kind)) { process.stderr.write(`shadow rate: --kind is one of ${KINDS.join(', ')}\n`); process.exit(2); }
   const p = pairUp(readRecords(), { ratings: readRatings() }).find((x) => x.pair === pos[0] || x.shadow.job === pos[0]);
-  if (!p) { process.stdout.write(`No recorded pi run ${pos[0]} in ${recordsFile()} (a pair id or the pi job id; /multiclaude:shadow lists them).\n`); process.exit(1); }
+  if (!p) { process.stdout.write(`No recorded pi run ${pos[0]} in ${recordsFile()} (a pair id or the pi job id; /multiclaude shadow lists them).\n`); process.exit(1); }
   const w = putRating(p, { grade: pos[1], by: opt.by || 'user', note: opt.note || null, gates: opt.gates || null, cause: opt.cause ?? (pos[1] === 'pass' ? 'none' : null), kind: opt.kind });
   process.stdout.write(w ? `rated ${p.pair} (pi ${p.shadow.model} · rules ${p.shadow.rules || '?'}): ${w.grade}${w.cause ? ` (${w.cause})` : ''}${w.kind ? ` · ${w.kind}` : ''} by ${w.by} — kept in ${ratingsFile()}\n` : 'not recorded\n');
   process.exit(w ? 0 : 1);
@@ -368,7 +368,7 @@ if (cmd === 'pair') {
   const tl = traceLines(s.trace, 60);
   if (tl.length) { say(''); say('STEPS'); say(tl.join('\n')); }
   if (p.ratings.length) { say(''); say('RATINGS'); for (const g of p.ratings) say(`  ${when(g.ts)}  ${g.grade}${g.cause ? ` (${g.cause})` : ''}${g.kind && g.kind !== 'trial' && g.kind !== 'shadow' ? ` · ${g.kind}` : ''} by ${g.by}${g.note ? ` — ${one(g.note, 400)}` : ''}${g.gates ? `\n      checked: ${one(g.gates, 400)}` : ''}`); }
-  else { say(''); say(`Not rated. /multiclaude:shadow rate ${p.pair} <pass|rework|fail> --note "…" records your judgement.`); }
+  else { say(''); say(`Not rated. /multiclaude shadow rate ${p.pair} <pass|rework|fail> --note "…" records your judgement.`); }
   process.exit(0);
 }
 
@@ -378,7 +378,7 @@ function slim(r) { return { job: r.job, delegate: r.delegate, model: r.model, ef
 
 say(`[multiclaude shadow] ${sum.shadows} shadow run${sum.shadows === 1 ? '' : 's'} ${span}, ${sum.paired} with the real agent's result · ${sum.trials} pi run${sum.trials === 1 ? '' : 's'} of ${sum.trials === 1 ? 'its' : 'their'} own · ${sum.rated} rated   records: ${recordsFile()}`);
 if (!sum.total) {
-  say('  nothing recorded. Shadows are off by default: /multiclaude:shadow on (or /delegates settings → 8) starts one pi run beside every agent.');
+  say('  nothing recorded. Shadows are off by default: /multiclaude shadow on (or /multiclaude settings → 8) starts one pi run beside every agent.');
   process.exit(0);
 }
 say('');
@@ -395,7 +395,7 @@ if (sum.rated) {
   if (Object.keys(sum.notModel || {}).length) say(`Not the model's doing, counted for nobody: ${tally(sum.notModel)} (env = the shadow lacked a file, login or tool the real agent had; infra = provider / gateway)`);
   say(`By task kind (? = not given): ${Object.entries(sum.kinds).sort((a, b) => b[1].rated - a[1].rated).map(([k, v]) => `${k} ${v.pass}/${v.rated} pass${v.rework ? ` · ${v.rework} rework` : ''}${v.fail ? ` · ${v.fail} fail` : ''}`).join('  |  ')}`);
 }
-if (sum.unrated) say(`${sum.unrated} pair${sum.unrated === 1 ? '' : 's'} with a reference not rated yet — the automatic review rates them while shadows are on (\`/multiclaude:shadow auto\`).`);
+if (sum.unrated) say(`${sum.unrated} pair${sum.unrated === 1 ? '' : 's'} with a reference not rated yet — the automatic review rates them while shadows are on (\`/multiclaude shadow auto\`).`);
 say('');
 say(`Newest pairs (${Math.min(limit, sum.pairs.length)} of ${sum.pairs.length}):`);
 for (const p of sum.pairs.slice(0, limit)) {
@@ -403,5 +403,5 @@ for (const p of sum.pairs.slice(0, limit)) {
   say(`  ${when(p.ts)}  ${one(s.label || '', 34).padEnd(34)}  pi ${s.status} ${num(s.dur, 's')} ${num(s.steps)} steps  ·  ${p.trial ? 'trial run' : r ? `${r.delegate}:${one(r.model, 24)} ${r.status || 'done'} ${num(r.dur, 's')}` : 'reference not recorded'}${p.rating ? `  ·  rated ${p.rating.grade}${p.rating.cause && p.rating.grade !== 'pass' ? `/${p.rating.cause}` : ''} (${one(p.rating.by, 24)})` : ''}  [${p.pair}]`);
 }
 say('');
-say('ok / stuck say what the runner saw; a rating says whether the result was right. `/multiclaude:shadow pair <id>` shows both answers, the steps and the ratings,');
-say('`/multiclaude:shadow rate <id> <pass|rework|fail> --cause <c> --kind <k> --note "…"` records yours, `/multiclaude:shadow review` asks AGY for verdicts and rule changes, `/multiclaude:shadow rules` shows the rules.');
+say('ok / stuck say what the runner saw; a rating says whether the result was right. `/multiclaude shadow pair <id>` shows both answers, the steps and the ratings,');
+say('`/multiclaude shadow rate <id> <pass|rework|fail> --cause <c> --kind <k> --note "…"` records yours, `/multiclaude shadow review` asks AGY for verdicts and rule changes, `/multiclaude shadow rules` shows the rules.');

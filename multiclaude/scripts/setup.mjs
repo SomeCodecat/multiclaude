@@ -258,7 +258,7 @@ function eq(a, b) {
 }
 
 // ── COMPANIONS: the optional extras, one at a time ──────
-// The data behind the Setup pane's companions menu (`companions --json`) and its
+// The data behind the Setup tab's companions menu (`companions --json`) and its
 // install / remove actions. Plugins go through the claude CLI (`claude plugin
 // install|enable|uninstall`), which owns installed_plugins.json and the
 // enabledPlugins entry; without a claude on PATH the settings.json entry is
@@ -478,7 +478,7 @@ else if (which('npx')) pass('npx (runs ccusage)');
 else fail('bunx/npx (Node tooling) — runs ccusage for Claude usage', `install Node.js: ${PKG} nodejs   (or https://nodejs.org)`);
 
 console.log('\n▌ Plugin scripts');
-for (const s of ['scripts/probe.mjs', 'scripts/dispatch.mjs', 'scripts/usage-snapshot.mjs', 'skills/quota/quota.mjs', 'scripts/lib/mc.mjs', 'scripts/lib/wallets.mjs', 'scripts/lib/models.mjs']) {
+for (const s of ['scripts/probe.mjs', 'scripts/dispatch.mjs', 'scripts/usage-snapshot.mjs', 'scripts/quota.mjs', 'scripts/lib/mc.mjs', 'scripts/lib/wallets.mjs', 'scripts/lib/models.mjs']) {
   if (existsSync(path.join(ROOT, s))) pass(`${s} present`);
   else fail(`${s} missing`, 'reinstall the multiclaude plugin');
 }
@@ -524,7 +524,7 @@ else {
   const { signedIn } = await vibeAccount({ local: true });
   if (signedIn) pass('vibe signed in (local credentials)');
   else note(signedIn === false ? vibeDownText : 'vibe sign-in unknown — run vibe --setup if needed');
-  if (!vibeCatalog().models.length) note('no Vibe catalog yet — start vibe once, then re-run /multiclaude:probe');
+  if (!vibeCatalog().models.length) note('no Vibe catalog yet — start vibe once, then run /multiclaude:setup again');
 }
 
 console.log('\n▌ Companion plugins (optional — nothing in multiclaude needs them)');
@@ -585,7 +585,7 @@ if (which('bunx') || which('npx')) {
 
 console.log('\n▌ Dispatch runner (orchestrate §2)');
 const disp = path.join(ROOT, 'scripts', 'dispatch.mjs');
-if (existsSync(disp) && (run(process.execPath, [disp], { timeout: 15000 }).stderr || '').includes('usage: dispatch.mjs')) pass('dispatch.mjs runs (validated, shell-free agy/codex/vibe/pi runner)');
+if (existsSync(disp) && (run(process.execPath, [disp], { timeout: 15000 }).stderr || '').includes('usage: dispatch.mjs')) pass('dispatch.mjs runs (validated, shell-free agy/codex/vibe runner)');
 else fail('dispatch.mjs not runnable', 'reinstall the multiclaude plugin / check node');
 
 console.log('\n▌ Usage snapshot hook (orchestrate §0/§5)');
@@ -602,7 +602,7 @@ console.log('\n▌ Status line (wallet headroom under the prompt)');
 {
   const sl = readJson(SETTINGS)?.statusLine;
   if (existsSync(path.join(cacheDir(), 'statusline.off')))
-    note('the wallet rows are switched off (/delegates settings, 7) — the status line shows the session line only');
+    note('the wallet rows are switched off (/multiclaude settings, 7) — the status line shows the session line only');
   const viaLauncher = String(sl?.command || '').includes('statusline.mjs');
   const launcherOk = () => {
     if (!existsSync(LAUNCHER)) { fail(`the status-line launcher ${LAUNCHER} is missing`, 'setup apply   (rewrites the launcher)'); return false; }
@@ -638,7 +638,7 @@ console.log('\n▌ Status line (wallet headroom under the prompt)');
 console.log('\n' + RULE);
 if (miss === 0) {
   console.log(`  ✓ all set — ${ok} checks passed.`);
-  console.log('    /multiclaude:orchestrate and /multiclaude:quota are ready.');
+  console.log('    /multiclaude:orchestrate and /multiclaude wallets are ready.');
 } else if (MODE === 'check') {
   console.log(`  ${ok} ok · ${miss} to fix.`);
   console.log('    config gaps: setup apply --dry-run shows what would be ADDED (it never changes a value you set).');

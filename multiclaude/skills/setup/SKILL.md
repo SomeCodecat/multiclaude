@@ -102,12 +102,12 @@ Re-running reports "no change" once everything selected is present.
 
 Installing the plugin changes nothing in the user's settings. Until
 `/multiclaude:setup` has run once, each session shows a one-time notice saying
-so. Accounts auto-switch is off by default (see `/multiclaude:accounts`).
+so. Accounts auto-switch is off by default (see `/multiclaude accounts`).
 
 ## What it checks
 
 - **Core runtime:** `node` (the script itself) and `bunx`/`npx` — the only
-  backend `/multiclaude:quota` needs (for the Claude-block `ccusage` call).
+  backend `/multiclaude wallets` needs (for the Claude-block `ccusage` call).
 - **Plugin scripts:** `probe.mjs`, `usage-snapshot.mjs`, `quota.mjs`, and the
   shared `lib/*.mjs` all present.
 - **Codex:** CLI installed and logged in (edit / implementation tasks).
@@ -125,7 +125,7 @@ so. Accounts auto-switch is off by default (see `/multiclaude:accounts`).
   rows, or it is ccstatusline and its config carries our row widgets
   (`fix: setup apply --ccstatusline` otherwise). None set → `fix: setup apply`;
   one of the user's own → noted and kept, with the widget commands to embed ours.
-  Wallet rows switched off in the Delegates settings (7) are noted too: the
+  Wallet rows switched off in the settings (7) are noted too: the
   script then prints the session line only, the flag being
   `~/.cache/multiclaude/statusline.off`.
 

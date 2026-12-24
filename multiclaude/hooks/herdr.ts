@@ -101,7 +101,7 @@ export const jobActor = (j: Job, now: number): MascotActor | null => {
   }
 }
 // Asked at session.start and every minute after (inside herdr only): the flag can be
-// switched from the Setup pane or another session.
+// switched from the Setup tab or another session.
 export async function checkMascots($: EngineInterface) {
   run.mascotsCheckAt = Date.now() + 60_000
   if (!run.inHerdr) { run.mascotsOn = false; return }

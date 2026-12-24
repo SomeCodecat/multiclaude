@@ -176,7 +176,7 @@ export async function runPi() {
   const cancelFile = jobFiles ? path.join(JOBS_DIR, `${jobFiles.id}.cancel`) : null;
   const slot = await acquireSlot({
     job: jobFiles ? jobFiles.id : `p${process.pid}`, shadow: !!o.shadowOf,
-    onWait: ({ running, ahead, limit }) => progress(`⏳ waiting for a pi slot — ${running}/${limit} running${ahead ? `, ${ahead} ahead` : ''} (limit: /multiclaude:shadow slots N)`),
+    onWait: ({ running, ahead, limit }) => progress(`⏳ waiting for a pi slot — ${running}/${limit} running${ahead ? `, ${ahead} ahead` : ''} (limit: /multiclaude shadow slots N)`),
     cancelled: () => live.cancelled || (cancelFile && existsSync(cancelFile) && (cancelRun('request'), true)),
   });
   if (!slot) {

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// multiclaude scorecard — /multiclaude:scorecard.
+// multiclaude scorecard — /multiclaude results.
 //
 // How each delegate × model does: what the runner saw (runs.jsonl, one line per
 // finished run from dispatch.mjs: status, duration, tokens, steps) and what the
@@ -71,7 +71,7 @@ export function build(runs, grades, { sinceMs = 0, delegate = null } = {}) {
   const byJob = new Map();
   for (const r of runs) if (r.job) byJob.set(r.job, r);
   // a graded job whose run line is gone (older runner, trimmed log) still counts with the grade's snapshot
-  // A shadow run (dispatch.mjs --shadow-of) is nobody's delivery: it is in /multiclaude:shadow, and here only once somebody graded it.
+  // A shadow run (dispatch.mjs --shadow-of) is nobody's delivery: it is in /multiclaude shadow, and here only once somebody graded it.
   const all = runs.filter((r) => !r.shadowOf || latest.has(r.job));
   for (const g of latest.values()) if (!byJob.has(g.job)) all.push({ ...g, fromGrade: true });
   const inWin = all.filter((r) => (Date.parse(r.ts) || 0) >= sinceMs && (!delegate || r.delegate === delegate));
@@ -206,8 +206,8 @@ if (isMain) {
     else fail(`scorecard: unknown argument ${a}\nusage: scorecard.mjs [today|24h|7d|30d|all] [--delegate <d>] [--json] | grade <job> <pass|rework|fail> …`);
   }
   // pi's runs only with its add-on on, or when asked for by name.
-  const shown = piOn() || delegate ? lines(RUNS) : lines(RUNS).filter((x) => x.delegate !== 'pi');
-  const r = build(shown, lines(GRADES), { sinceMs: parsePeriod(since).sinceMs, delegate });
+  const shown = (file) => (piOn() || delegate ? lines(file) : lines(file).filter((x) => x.delegate !== 'pi'));
+  const r = build(shown(RUNS), shown(GRADES), { sinceMs: parsePeriod(since).sinceMs, delegate });
   if (json) { process.stdout.write(JSON.stringify({ since, rules: RULES, ...r }) + '\n'); process.exit(0); }
 
   const pct = (n, d) => (d ? `${Math.round((n / d) * 100)}%` : '–');

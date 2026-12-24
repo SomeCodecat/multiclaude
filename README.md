@@ -12,7 +12,7 @@ What you get:
   Claude subagent in between, so a dispatch costs zero driver tokens;
 - the **`orchestrate` skill** with the routing rules (what to delegate, which
   band, how to verify);
-- a **Delegates pane** with every job live, a **Wallets pane** and a **status
+- a **window** (`/multiclaude`) with every job live and every wallet, and a **status
   line** with the usage of every wallet;
 - readouts for quota, token usage and failed runs, and a way to pool several
   Claude logins into one wallet;
@@ -67,22 +67,20 @@ skill up on its own.
 
 ## Commands
 
-All of these print their output directly, with no model turn.
+There is one window, one command to open it, and two skills. Opening the
+window or switching tabs is no message to Claude and costs no tokens.
 
 | Command | What it does |
 |---|---|
+| `/multiclaude [tab]` | Opens the window: `jobs`, `wallets`, `usage`, `results`, `settings`, `setup`, `help`, and `shadows` with the pi add-on on. Where no window can be shown (`claude -p`), the tab is printed as text. |
+| `/multiclaude accounts …` | Several Claude logins pooled as one wallet: `add`, `switch [id]`, `config …`. |
+| `/multiclaude shadow …` | Shadow runs from the command line (pi add-on only). |
 | `/multiclaude:orchestrate [task]` | With a task, starts orchestrating immediately. Without a task, shows a short status card and turns on delegation for this chat without spending a model turn. Your next message can continue work already under way. Claude asks only before a Workflow fan-out. |
-| `/delegates [settings]` | The Delegates pane: every dispatched job, live. |
-| `/wallets` | The Wallets pane: every wallet's usage, refreshed while open. |
-| `/multiclaude:quota` | One section per wallet: Codex, Claude, Antigravity, Vibe, pi. |
-| `/multiclaude:usage [today\|7d\|30d\|all]` | Tokens and ≈ API spend per wallet, account and model. |
-| `/multiclaude:failures [N] [--since 7d]` | What went wrong in failed runs and what to change. |
-| `/multiclaude:scorecard [24h\|7d\|30d\|all]` | Graded runs per delegate and model, bake-offs, the pi trial verdict and an informational Vibe verdict. |
-| `/multiclaude:shadow [7d\|30d\|all] \| on \| off \| parallel [N] \| slots [N] \| pair <id> \| rate <id> <grade> \| rules \| review [N]` | Shadow runs: pi repeats Codex, AGY and subagent tasks for the record. Figures and ratings per pi model and rules version, one pair, your own rating of a run, the working rules, a review that gives verdicts and proposes rule changes. |
-| `/multiclaude:probe` | Availability and today's band → model id table. |
-| `/multiclaude:accounts …` | Several Claude logins pooled as one wallet. |
-| `/multiclaude:setup [apply … \| companions]` | Environment check and converge; `companions` opens a menu to install or remove the optional companions. |
-| `/multiclaude:help` | Help pane: commands, hotkeys, tools, bands, file locations. |
+| `/multiclaude:setup [apply …]` | Opens the Setup tab; with arguments it runs the setup script. |
+
+Asked in words ("how full are my wallets?"), Claude runs the script behind
+the tab. `/delegates` and `/wallets` still open their tabs but are no longer
+listed.
 
 ## Components
 
@@ -191,7 +189,7 @@ If you already have a status line, it is kept and setup prints the command to
 run from it instead.
 
 To hide the wallet rows without touching your settings, switch them off in
-the Delegates settings (`/delegates settings`, 7); the session line stays.
+the settings (`/multiclaude settings`, 7); the session line stays.
 
 **Companion: ccstatusline on top.** `apply --ccstatusline` puts
 [ccstatusline](https://github.com/sirmalloc/ccstatusline) in charge of the
@@ -205,7 +203,7 @@ and only gains ours; `setup` checks that they are there.
 The orchestrate skill names **bands**, not model ids: `codex: mech / std /
 hard / max`, `agy: opus / sonnet / gem-top / gem-alt / gem-hi / gem-med / gem-lo`,
 `vibe: one tier per model (labels from the probe)` and `pi: lo / med / hi`.
-`/multiclaude:probe` resolves them to today's ids from the live catalogs, so
+`scripts/probe.mjs` resolves them to today's ids from the live catalogs, so
 nothing in the plugin names a model version.
 
 Claude then calls the **`dispatch` tool** with `{ delegate: "agy" | "codex" | "vibe" | "pi",
@@ -225,7 +223,7 @@ no known price gets no figure. The job file and `runs.jsonl` carry the same
 as `cost` and `costKind` (`reported` or `list`).
 
 No proof line means the work did not leave Claude's quota. While a job runs,
-the Delegates pane and the status line show provider · model · elapsed ·
+the Jobs tab and the status line show provider · model · elapsed ·
 current step. `dispatch_status({ id })` returns progress or the full answer,
 `dispatch_cancel({ id })` stops a job (also a runner started from Bash or by a
 forwarder agent: `dispatch.mjs --cancel <id>` does the same from a shell), and `dispatch_extend({ id, seconds })`
@@ -244,7 +242,7 @@ What the runner guarantees on every job:
   for its usage limit ("try again at …"), or a window is full, the job is
   refused at once (`QUOTA preflight pool=codex until=…`) instead of failing
   two seconds into the run. The probe, the headroom line, the status line and
-  the Wallets pane show Codex as exhausted until then, so the orchestrator
+  the Wallets tab show Codex as exhausted until then, so the orchestrator
   routes its work to Antigravity.
 - **Quota preflight (Vibe).** At 100% of the monthly budget with pay-as-you-go
   off, the runner returns `QUOTA preflight pool=vibe until=…`. Unknown budgets
@@ -341,7 +339,7 @@ pi is on trial, so the rules are stricter than for Codex, Antigravity and Vibe:
   that run got, into the ratings record described under Shadow runs. Job
   files live 14 days; the ratings and the recorded runs stay.
 
-`/multiclaude:scorecard` turns the grades into a verdict per model (see
+`/multiclaude results` turns the grades into a verdict per model (see
 Readouts). Once it says NOT VIABLE, Claude stops sending work to pi and says so.
 
 ### Shadow runs: tuning the prompts pi gets
@@ -355,8 +353,8 @@ you can see where the self-hosted model gets stuck on real work and change the
 Nothing here trains a model.
 
 ```
-/multiclaude:shadow on        # or /delegates settings → 8
-/multiclaude:shadow parallel 4 # 4 at once per chat, 24 may wait; settings key 9 cycles 1 → 2 → 4 → 8
+/multiclaude shadow on        # or /multiclaude settings → 8
+/multiclaude shadow parallel 4 # 4 at once per chat, 24 may wait; settings key 9 cycles 1 → 2 → 4 → 8
 ```
 
 Off by default: each shadow is a real pi run that costs what a pi run costs
@@ -396,7 +394,7 @@ and uses the model's serving capacity.
   read-only where the snapshot leaves them out, so tests and tools run. In
   the other tiers paths in the task text are pointed at the worktree.
 - **Silent.** No wake, no checkpoint, no grade, not on the scorecard, not in
-  the failure log. In the Delegates pane it is one `◌ shadow · pi …` line
+  the failure log. In the Jobs tab it is one `◌ shadow · pi …` line
   under the job it runs beside.
 - **A judge for its time.** A shadow starts with 600 s, and the runner adds
   time twice by itself while it is still working (up to 1200 s). Nobody is
@@ -419,7 +417,7 @@ and uses the model's serving capacity.
   shadow does not have, and with `infra` when the model server is failing.
   The kill waits up to 5½ min for the judge. Its jobs are background work (`shadow judge` in the
   pane), and the task text and steps go to that provider. To switch it off:
-  `/multiclaude:shadow judge off` or `MULTICLAUDE_SHADOW_JUDGE=off`.
+  `/multiclaude shadow judge off` or `MULTICLAUDE_SHADOW_JUDGE=off`.
 - **A final report after a stop.** A shadow keeps its pi session while it
   runs (under `~/.cache/multiclaude/pi-sessions/`, removed at the end). When
   its time limit or a judge `STOP` (any cause but `infra`) ends it before its
@@ -442,7 +440,7 @@ and uses the model's serving capacity.
   worktree stops the run (`status=OUTSIDE`), names the file, and that one
   shadow does wake the chat so the file gets checked.
 - **Which tier ran** is in the record (`sandbox`: `bwrap` / `custom` /
-  `guard`, or none) and in the Delegates pane's progress line.
+  `guard`, or none) and in the Jobs tab's progress line.
 
 **What is recorded** (`~/.local/share/multiclaude/shadow/records.jsonl`, this
 machine only, mode 0600, credentials scrubbed, 64 MB cap): for both sides the
@@ -467,9 +465,9 @@ folder, same rules), whoever gave it:
   cause, the task kind, the gates it ran, its note). pi runs of their own are recorded like shadows —
   `MULTICLAUDE_PI_RECORD=off` keeps them out (`MULTICLAUDE_VIBE_RECORD=off` for Vibe) — so the rating stays attached to
   the run after the job file is gone.
-- the verdict a review gives each pair it reads — `/multiclaude:shadow review`,
+- the verdict a review gives each pair it reads — `/multiclaude shadow review`,
   or the **automatic review** (below);
-- your own: `/multiclaude:shadow rate <id> <pass|rework|fail> --cause <c> --kind <k> --note "…"`.
+- your own: `/multiclaude shadow rate <id> <pass|rework|fail> --cause <c> --kind <k> --note "…"`.
 
 A rating says **why** a run fell short and **what kind of task** it was, in
 fixed words, so they add up:
@@ -516,27 +514,27 @@ is your Claude wallet; `MULTICLAUDE_REVIEW_CLAUDE=sonnet` (or
 answers, the pairs are not counted as shown and the next round, an hour later,
 tries again.
 **The pairs' text — task prompts, answers, file names, step excerpts — goes
-to that provider**, as with `review`. `/multiclaude:shadow auto` says whether
-one is due, `/multiclaude:shadow auto off` stops it (in every chat),
+to that provider**, as with `review`. `/multiclaude shadow auto` says whether
+one is due, `/multiclaude shadow auto off` stops it (in every chat),
 `shadow.mjs auto --force` runs one now. The answers are kept under
 `shadow/reviews/`. Only `dispatch_grade` counts on the scorecard and
 its trial verdict; a hand rating or a review verdict is for tuning.
 
 **The loop.**
 
-1. `/multiclaude:shadow` — per pi model × rules version: ok / stuck / failed,
+1. `/multiclaude shadow` — per pi model × rules version: ok / stuck / failed,
    median steps, tokens, time, first-token time, share of the input served from
    cache, spend, the ratings, and time / tokens / files in common against the
    real agent.
-2. `/multiclaude:shadow pair <id>` — both answers, the shadow's steps and its
+2. `/multiclaude shadow pair <id>` — both answers, the shadow's steps and its
    ratings; `rate` adds yours. The most frequent cause is the next rule to
    write.
-3. `/multiclaude:shadow review [N]` — one Antigravity job gives each unrated
+3. `/multiclaude shadow review [N]` — one Antigravity job gives each unrated
    pair a verdict (recorded as a rating) and proposes rule lines. **The
    pairs' text goes to that provider.**
 4. Put the rules you accept in `~/.config/multiclaude/pi-rules.md`, one
    `- rule` per line (30 at most). Every pi run gets them after the built-in
-   ones (`/multiclaude:shadow rules` prints the set and its version).
+   ones (`/multiclaude shadow rules` prints the set and its version).
 5. A changed file is a new rules version: its row — ok, stuck, ratings —
    shows whether it helped.
 
@@ -564,7 +562,7 @@ is optional:
   "tools":       [],         // extension tools a runner run may use, e.g. a web search package's
   "sandboxed":   false,      // true: `command` is a sandbox you trust; a shadow's shell runs in it
   "shadowShell": "auto",     // auto | sandbox | guard | off (below)
-  "parallel":    2           // pi runs at once on this machine (/multiclaude:shadow slots N)
+  "parallel":    2           // pi runs at once on this machine (/multiclaude shadow slots N)
 }
 ```
 
@@ -634,7 +632,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/dispatch.mjs" agy --model <id> [--edit] --jo
 EOF
 ```
 
-With `--job auto` the run shows in the Delegates pane and `dispatch_status`,
+With `--job auto` the run shows in the Jobs tab and `dispatch_status`,
 and `dispatch_cancel({ id })` or `dispatch.mjs --cancel <id>` stops it.
 
 A resumed conversation (`claude -c`, `--resume`) can keep the tool list it
@@ -647,31 +645,36 @@ A read-only Antigravity job runs its git commands in the job's working
 directory and cannot run `git -C <path>`. To review a worktree or another
 checkout, pass `cwd` to `dispatch` (runner: `--cd <path>`).
 
-## The panes
+## The window
 
-### `/delegates`
+Every tab has the same frame: the tabs on top, one line that says how things
+stand, the rows, and the keys that work here on the last line.
 
-Opens by itself when orchestration is asked for (`/multiclaude:orchestrate`,
-or Claude loading the skill) and when a job is dispatched. One row per job, coloured by model family: Codex green, Claude
-orange (mythos red, fable red-orange, opus / sonnet / haiku in lighter
-shades), Gemini blue (pro / flash /
-lite), Argon violet, Vibe by model family (a fixed colour per family), pi coral. A row shows the label, model, a one-line prompt summary,
-then the current step while running or the result and the answer's first line
-when finished.
+- **[** and **]** go to the tab before and after. A **number** opens or
+  changes that row. **b** goes back. A letter means the same on every tab.
+- Colour means something or is not there: green is fine, yellow needs a look,
+  red is broken or full.
+- **ctrl+x tab** gives the window the keyboard when it does not have it;
+  Escape gives it back.
 
-- a row's **number** opens the job: answer as Markdown, proof line,
-  transcript tail, **x** cancel / **e** +5 min while it runs
-- **c** clears finished jobs
-- **t** opens the scorecard: per delegate and model the runs, ok / stuck /
-  fail, the grades, median time and tokens, cost, and the pi and Vibe verdicts;
-  **p** changes the period (7d / 30d / all)
-- **s** (or `/delegates settings`) opens the settings: open when orchestration
-  starts, open on every dispatch, close when idle (never / 30 s / 2 min /
-  10 min), all jobs or only recent ones, live lines per running job, show
-  Claude subagents, wallet rows in the status line (on / off; the status
-  line follows at its next redraw), shadow Codex, AGY and subagents with pi (off by
-  default; see Shadow runs), parallel shadows (key `9`: 1 → 2 → 4 → 8 → 1),
-  and subagent steering (key `0` cycles `off` → `advise` → `enforce`)
+| Tab | Shows | Keys |
+|---|---|---|
+| **Jobs** | Every job on Codex, AGY or Vibe and every Claude subagent: label, model, time, the current step or the first line of the answer, and what it cost (`$` billed, `≈ $` at API list price). A number opens the job with its answer, proof line and last steps. | **c** clear finished · in a job **x** cancel, **e** +5 min |
+| **Wallets** | How full each provider is and when it is back: the Claude accounts, Codex, the Antigravity pools, Vibe. Every % is used, not left. A number switches the Claude account. | **r** refresh · **a** automatic switching on or off |
+| **Usage** | Tokens and ≈ API spend per wallet, account and model. | **p** period · **i** split into input, cached, output |
+| **Results** | Per model how many checked runs were usable and how many got stuck, and the failed runs by cause with what to change. | **p** period · **g** let one AGY job read the failures (asks twice) |
+| **Settings** | When the window opens by itself, what Jobs lists, the wallet rows of the status line, subagent steering. | a number changes the row |
+| **Setup** | What is missing and the optional companions. | a number adds or removes one · **r** check again |
+| **Help** | Commands, keys, the tools Claude calls, where files live. | |
+
+The window opens by itself when orchestration starts and when a job is
+dispatched (both can be switched off, and never inside herdr). An open window
+stays on the tab you chose. Auto-close only ever closes the Jobs tab, and not
+one that has focus.
+
+Claude subagents get a row labelled `·<agent type>`, priced from their
+transcript, and are never double-counted: a subagent that calls `dispatch`
+folds into that job's row.
 
 **Subagent steering** helps control the cost of inheriting the chat's model.
 The default, `advise`, suggests cheaper models before Agent or Task calls that
@@ -682,40 +685,9 @@ This includes Workflow nodes. Explicit model choices and the `mc-*` forwarders
 stay unchanged. The starting step and job details show each change, such as
 `steered fable → haiku`. Choose `off` to disable both advice and steering.
 
-Finished rows end with their dollar figure (`$` billed, `≈$` at API list
-price), and the pane sums the rows it lists.
-Claude subagents (the Agent tool) get a row too, labelled `·<agent type>`
-and priced from their transcript at list price,
-with their current tool call as the step. They are never double-counted: a
-subagent that calls `dispatch` folds into that job's row. Settings persist
-across sessions. Auto-close never closes a pane that has focus or one you
-opened yourself before any job ended.
-
-### `/wallets`
-
-A live view refreshed every 30 s while open (**r** refreshes now): the Claude
-pool and each stored account (5h and weekly meters, reset times, a number key
-to switch), the Codex windows, each Antigravity pool, Vibe monthly, pi (an ∞ bar in its logo colours, with its spend
-today and over 7 days, when installed), and a **Usage** section
-with tokens and ≈ API spend per wallet, account and model (top 10). **p**
-cycles the period (today / 7d / 30d / all), **i** switches between combined
-and split (input · cached · output). Every % is USED.
-
-### `/multiclaude:setup companions`
-
-The companions menu: each optional companion with its state and a number key
-that installs or removes it. See [Companions menu](#companions-menu).
-
-### `/multiclaude:help`
-
-Every command with its arguments, the pane hotkeys, the tools the model
-calls, the bands, the status line and where the files live. **d** / **w**
-open Delegates / Wallets from it, and **h** in either pane opens the help. (A
-bare `/help` is Claude Code's own, so this one keeps the prefix.)
-
 ## Readouts
 
-### Quota (`/multiclaude:quota`)
+### Wallets
 
 One section per wallet, each a 10-cell bar per metered window plus detail. A
 window with no readable percentage shows an empty bar and `n/a` with a note;
@@ -745,7 +717,7 @@ each source degrades on its own.
   the run log. `$` is what the provider reported per run; `≈` marks a sum
   that includes runs priced at list price.
 
-### Usage (`/multiclaude:usage`)
+### Usage
 
 Counts the tokens each wallet has spent from what the CLIs already recorded,
 so history from before the plugin was installed counts too:
@@ -776,7 +748,7 @@ fetch (the cached table and your overrides still price). Add a price the table l
 `~/.config/multiclaude/prices.json`, in USD per million tokens:
 `{"model-id": {"in": 1, "out": 5}}`; a key ending in `*` matches by prefix.
 
-### Scorecard (`/multiclaude:scorecard`)
+### Results
 
 Every finished run is logged in `~/.cache/multiclaude/runs.jsonl` (delegate,
 model, status, tokens, time, steps, cost) and every verdict in
@@ -803,29 +775,29 @@ A run with no reported cost is priced at list price (`≈ $… at list price`);
 for a model with no list price, add a comparison price in
 `~/.config/multiclaude/prices.json` (see Usage).
 
-### Failures (`/multiclaude:failures`)
+### Failures
 
 Summarizes the runner's failure log (`~/.cache/multiclaude/failures.jsonl`,
 one line per run that did not succeed): failures by status and model, the
 denied actions, and the usual cause of each status with what to change in the
-next prompt. `/multiclaude:failures review` dispatches an Antigravity job that
+next prompt. **g** on the Results tab dispatches an Antigravity job that
 reads the log against the orchestrate rules and proposes rule edits. A failed
 dispatch's wake message points at the log.
 
 ## Several Claude accounts, one wallet
 
-`/multiclaude:accounts` pools several Claude Code logins into one Claude
+`/multiclaude accounts` pools several Claude Code logins into one Claude
 wallet (a Node port of the core of
 [claude-swap](https://github.com/realiti4/claude-swap), MIT). Log in with each
-account in turn and run `/multiclaude:accounts add`. **Do not `/logout` in
+account in turn and run `/multiclaude accounts add`. **Do not `/logout` in
 between**: logging out can revoke the token you just stored.
 
-- `/multiclaude:accounts` lists every account's official 5h / 7d / per-model
+- `/multiclaude accounts` lists every account's official 5h / 7d / per-model
   usage, plus the pool line (mean used % across accounts).
-- `/multiclaude:accounts switch <num|email|alias>` moves the default login.
+- `/multiclaude accounts switch <num|email|alias>` moves the default login.
   Running sessions pick it up on their next credential read.
 - **Auto-switch is off by default**, because a switch moves the login of
-  every running session. `/multiclaude:accounts config set auto.enabled true`
+  every running session. `/multiclaude accounts config set auto.enabled true`
   turns it on. Every 60 s it balances the accounts' weeks: the login moves to
   the account that is furthest behind an even weekly pace (weekly used % minus
   the share of its week that has gone by), so quota about to expire is used
@@ -891,7 +863,7 @@ Then follow the quick start from step 2.
 /plugin update multiclaude@multiclaude
 ```
 
-Restart Claude Code; `/multiclaude:quota` shows the new version.
+Restart Claude Code; `/multiclaude wallets` shows the new version.
 
 **An update that fails on `git@github.com`** (no GitHub SSH key, e.g. a fresh WSL
 distro): the marketplace was registered over SSH. Either rewrite GitHub SSH URLs to
