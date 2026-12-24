@@ -6,7 +6,8 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
-import { vibeCatalog, findVibeModel, resolveVibeTiers, vibeEffort, vibePython } from '../scripts/lib/vibe.mjs';
+import { vibeCatalog, findVibeModel, resolveVibeTiers, vibeEffort, vibePython, vibeAccount, vibeBudgetLog } from '../scripts/lib/vibe.mjs';
+import { VIBE_HOLD_MS } from '../scripts/lib/wallets.mjs';
 import { pairUp } from '../scripts/lib/shadow.mjs';
 
 const unix = process.platform !== 'win32';
@@ -315,14 +316,28 @@ test('Vibe monthly budget: hook, JSON, card, quota preflight, PAYG, bypass and m
   assert.equal(s.go('ok').status, 0);
   s.budget('unexpected');
   assert.equal(s.go('ok').status, 0);
+  // One failed read keeps the last budget, marked stale with the reason; the log has the failure.
+  const usage = path.join(s.cache, 'usage.json'), good = s.read(usage).vibe.budgetAt;
+  const held = JSON.parse(snap('--json', '--force')).vibe;
+  assert.deepEqual([held.pct, held.stale, held.budgetAt, held.budgetError.kind, held.budgetError.tries], [100, true, good, 'shape', 2]);
+  assert.match(snap(), /VIBE mo 100% .* as of \d\d:\d\d UTC, read failed: shape/);
+  assert.match(readFileSync(path.join(s.cache, 'budget-vibe.log'), 'utf8'), /"kind":"shape".*"tries":2/);
+  // …but not for good: past the hold the wallet is unknown again, and says why.
+  const old = s.read(usage);
+  old.vibe.budgetAt = Date.now() - VIBE_HOLD_MS - 1000;
+  s.write(usage, old);
   const unknown = JSON.parse(snap('--json', '--force')).vibe;
-  assert.deepEqual(Object.keys(unknown).sort(), ['d7', 'installed', 'name', 'pct', 'today']);
+  assert.deepEqual(Object.keys(unknown).sort(), ['budgetError', 'd7', 'installed', 'name', 'pct', 'today']);
   assert.equal(unknown.pct, null);
   assert.deepEqual(unknown.today, { runs: 4, tokens: 3735, usd: 0, approx: false });
-  assert.match(snap(), /VIBE budget unknown · 4 runs \/ 3735 tok today/);
+  assert.match(snap(), /VIBE budget unknown \(read failed: shape\) · 4 runs \/ 3735 tok today/);
+  // Signed out is a state, not a failed read: a budget is never kept over it.
+  s.budget(40);
+  assert.equal(JSON.parse(snap('--json', '--force')).vibe.pct, 40);
   s.write(s.env.MULTICLAUDE_VIBE_BUDGET_FAKE, { 'billing/budget': { status: 401 } });
   assert.match(s.invoke('probe.mjs', []).stdout, /vibe is not signed in.*vibe --setup/);
-  assert.equal(JSON.parse(snap('--json', '--force')).vibe.pct, null);
+  const out = JSON.parse(snap('--json', '--force')).vibe;
+  assert.deepEqual([out.pct, out.signedIn, out.stale], [null, false, undefined]);
   s.budget(100);
   assert.equal(JSON.parse(snap('--json', '--force')).vibe.pct, 100);
   s.env.MULTICLAUDE_VIBE_BUDGET = 'off';
@@ -347,4 +362,32 @@ test('vibePython: a Windows launcher stub apart from its environment — the pat
   assert.equal(win(bare, { exists: () => false }), null);
   assert.equal(vibePython(sh, { win: false }), '/opt/tools/mistral-vibe/bin/python3');
   assert.equal(vibePython(path.join(dir, 'missing'), { win: false }), null);
+});
+
+test('vibeAccount: a failed budget read is tried once more when asked, and the failure comes back with its reason', async (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'mc-vibeacct-'));
+  const keep = { ...process.env };
+  t.after(() => { rmSync(home, { recursive: true, force: true }); for (const k of ['XDG_CACHE_HOME', 'MULTICLAUDE_VIBE_BUDGET', 'MULTICLAUDE_VIBE_BUDGET_FAKE']) keep[k] === undefined ? delete process.env[k] : process.env[k] = keep[k]; });
+  process.env.XDG_CACHE_HOME = home; process.env.MULTICLAUDE_VIBE_BUDGET = 'on'; delete process.env.MULTICLAUDE_VIBE_BUDGET_FAKE;
+  const good = { data: { 'billing/budget': { status: 200, body: { vibe_budget: { initial_budget: 50, usage_percentage: 10, payg_enabled: false } } }, 'billing/subscription': { status: 200, body: {} } } };
+  const seq = (...steps) => { let n = 0; const fn = async () => steps[Math.min(n++, steps.length - 1)]; fn.calls = () => n; return fn; };
+  const timeout = { error: { kind: 'timeout', ms: 15000 } };
+  let reader = seq(timeout, good);
+  assert.equal((await vibeAccount({ retry: true, reader, wait: 1 })).budget.pct, 10);
+  assert.equal(reader.calls(), 2);
+  assert.ok(!existsSync(vibeBudgetLog()), 'a read that worked the second time is not a failure');
+  reader = seq(timeout, good);
+  assert.deepEqual((({ kind, tries }) => [kind, tries])((await vibeAccount({ reader, wait: 1 })).error), ['timeout', 1]);   // the runner's preflight: one try
+  reader = seq(timeout, { error: { kind: 'exit', code: 1, detail: 'httpx.ConnectError: nope' } });
+  const r = await vibeAccount({ retry: true, reader, wait: 1 });
+  assert.deepEqual([r.budget, r.error.kind, r.error.code, r.error.tries, r.error.detail], [undefined, 'exit', 1, 2, 'httpx.ConnectError: nope']);
+  reader = seq({ error: { kind: 'no-python' } });
+  assert.equal((await vibeAccount({ retry: true, reader, wait: 1 })).error.tries, 1);
+  assert.equal(reader.calls(), 1);
+  assert.equal((await vibeAccount({ retry: true, wait: 1, reader: seq({ data: { 'billing/budget': { status: 503 } } }) })).error.code, 503);
+  assert.equal((await vibeAccount({ retry: true, wait: 1, reader: seq({ data: { unavailable: 'refresh_in_progress' } }) })).error.kind, 'credentials');
+  assert.equal((await vibeAccount({ retry: true, wait: 1, reader: seq({ data: { signedIn: false } }) })).signedIn, false);
+  const log = readFileSync(vibeBudgetLog(), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(log.map((l) => l.kind), ['timeout', 'exit', 'no-python', 'http', 'credentials']);
+  assert.ok(log.every((l) => l.ts && l.at === undefined));
 });

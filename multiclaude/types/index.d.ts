@@ -82,7 +82,7 @@ export type Wallets = {
   codexOut?: { until: number | null } | null
   agy: { pool: string; fiveHour: number | null; weekly: number | null; exhausted: boolean }[]
   /** Vibe has one monthly pool. Unknown budget → local run totals. */
-  vibe?: { name: string; installed: boolean; pct: number | null; reset?: number | null; payg?: boolean; exhausted?: boolean; plan?: string | null; used?: number; amount?: number; currency?: string; today: PiSpend; d7: PiSpend } | null
+  vibe?: { name: string; installed: boolean; pct: number | null; reset?: number | null; payg?: boolean; exhausted?: boolean; plan?: string | null; used?: number; amount?: number; currency?: string; budgetAt?: number; stale?: boolean; signedIn?: false; budgetError?: { kind: string; code?: number; ms?: number; detail?: string; tries: number; at: number }; today: PiSpend; d7: PiSpend } | null
   /** pi has no quota (an unlimited wallet): its spend instead. Absent / null when pi is not installed and has not run this week. */
   pi?: { installed: boolean; today: PiSpend; d7: PiSpend } | null
 }

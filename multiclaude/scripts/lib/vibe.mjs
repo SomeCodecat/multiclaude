@@ -1,6 +1,6 @@
 // Mistral Vibe: the catalog and its GrowthBook filter are separate caches keyed by
 // the same principal. Never merge accounts, or ask Node to handle Vibe's login.
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { HOME, isWin, which } from './mc.mjs';
@@ -136,17 +136,7 @@ export function vibePython(launcher, { win = isWin, env = process.env, home = HO
 // Only Vibe's own interpreter gets to resolve or refresh its credentials. -I
 // keeps modules in the project out of the import path. The probe checks the
 // cached login only. No private API, no network or new response shape → unknown.
-export async function vibeAccount({ local = false } = {}) {
-  if (process.env.MULTICLAUDE_VIBE_BUDGET === 'off') return {};
-  try {
-    let data;
-    if (process.env.MULTICLAUDE_VIBE_BUDGET_FAKE) data = read(process.env.MULTICLAUDE_VIBE_BUDGET_FAKE);
-    else {
-      const bin = which('vibe');
-      if (!bin) return {};
-      const python = vibePython(realpathSync(bin));
-      if (!python) return {};
-      const input = `import asyncio, json, sys
+const BUDGET_PY = `import asyncio, json, sys
 from vibe.core.platform_auth._mistral import default_platform_credentials
 from vibe.core.platform_auth._http import MistralPlatformHTTPClient, PlatformCredentialUnavailable
 async def main():
@@ -159,37 +149,109 @@ async def main():
             try:
                 r = await c.get(p)
             except PlatformCredentialUnavailable as e:
-                return {"signedIn": False} if e.required.reason in ("missing", "expired", "rejected", "reauthentication_required") else {}
+                return {"signedIn": False} if e.required.reason in ("missing", "expired", "rejected", "reauthentication_required") else {"unavailable": str(e.required.reason)}
             out[p] = {"status": r.status_code, "body": r.json()}
         return out
 print(json.dumps(asyncio.run(main())))`;
-      const line = await new Promise((resolve) => {
-        const child = spawn(python, ['-I', '-', local ? 'local' : 'budget'], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, timeout: 15000, killSignal: 'SIGKILL' });
-        let out = '';
-        child.stdout.setEncoding('utf8').on('data', (s) => { out += s; });
-        child.on('error', () => resolve(''));
-        child.on('close', (code) => resolve(code === 0 ? out.trim().split('\n').pop() : ''));
-        child.stdin.on('error', () => {});
-        child.stdin.end(input);
-      });
-      data = JSON.parse(line);
-    }
-    const b = data['billing/budget'], s = data['billing/subscription'];
-    if (b?.status === 401 || data.signedIn === false) return { signedIn: false };
-    if (local && data.signedIn === true) return { signedIn: true };
-    if ((b && b.status !== 200) || (s && s.status !== 200)) return {};
-    const v = (b?.body ?? data).vibe_budget, sub = s?.body ?? data;
-    const pct = v?.usage_percentage, payg = v?.payg_enabled ?? sub.vibe_payg_enabled;
-    if (!Number.isFinite(pct) || pct < 0 || typeof payg !== 'boolean' || v.initial_budget <= 0) return {};
-    const date = v.reset_at ?? v.windows?.find((w) => w.name === 'month')?.resets_at;
-    const reset = date == null ? null : Date.parse(date);
-    if (date != null && (typeof date !== 'string' || !Number.isFinite(reset))) return {};
-    // The money behind the %: a monthly budget of a few hundred is at 0% for days, so the amount is what shows use.
-    const amount = +v.initial_budget, month = v.windows?.find((w) => w.name === 'month');
-    const used = Number.isFinite(month?.used) ? +month.used : amount * pct / 100;
-    return { signedIn: true, budget: { pct, reset, payg, exhausted: pct >= 100 && !payg, plan: sub.plan_name || null,
-      used: +used.toFixed(4), amount, ...(typeof v.currency === 'string' ? { currency: v.currency } : {}) } };
-  } catch { return {}; }
+const BUDGET_MS = 15000;
+// The last line of what the interpreter wrote on stderr (a traceback ends in the
+// exception), cut short, anything token-shaped masked: it goes into a cache file.
+const lastLine = (text) => (String(text || '').trim().split(/\r?\n/).pop() || '').replace(/[\w.~+/=-]{32,}/g, '…').slice(0, 200);
+// One read through vibe's interpreter: { data } or { error: { kind, … } }.
+// kinds: no-python · spawn · timeout · exit · parse.
+async function readAccount(local) {
+  if (process.env.MULTICLAUDE_VIBE_BUDGET_FAKE) {
+    const data = read(process.env.MULTICLAUDE_VIBE_BUDGET_FAKE);
+    return data && typeof data === 'object' ? { data } : { error: { kind: 'parse', detail: 'the fixture is not a JSON object' } };
+  }
+  const bin = which('vibe');
+  if (!bin) return {};
+  let python = null;
+  try { python = vibePython(realpathSync(bin)); } catch { /* a launcher that cannot be resolved */ }
+  if (!python) return { error: { kind: 'no-python', detail: 'vibe\'s interpreter was not found beside ' + bin } };
+  const started = Date.now();
+  return new Promise((resolve) => {
+    let out = '', errText = '', done = false;
+    let child, timer;
+    const end = (r) => { if (done) return; done = true; clearTimeout(timer); resolve(r); };
+    try { child = spawn(python, ['-I', '-', local ? 'local' : 'budget'], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }); }
+    catch (e) { return end({ error: { kind: 'spawn', detail: e.code || lastLine(e.message) } }); }
+    // Our own clock, not spawn's: 'close' waits for the pipes, which a child of the
+    // interpreter can hold open long after the kill.
+    timer = setTimeout(() => {
+      try { child.kill('SIGKILL'); } catch { /* gone */ }
+      for (const io of [child.stdout, child.stderr, child.stdin]) try { io.destroy(); } catch { /* closed */ }
+      child.unref();
+      const stderr = lastLine(errText);
+      end({ error: { kind: 'timeout', ms: Date.now() - started, ...(stderr ? { detail: stderr } : {}) } });
+    }, BUDGET_MS);
+    child.stdout.setEncoding('utf8').on('data', (s) => { out += s; });
+    child.stderr.setEncoding('utf8').on('data', (s) => { errText = (errText + s).slice(-4000); });
+    child.on('error', (e) => end({ error: { kind: 'spawn', detail: e.code || lastLine(e.message) } }));
+    child.on('close', (code, signal) => {
+      const ms = Date.now() - started, stderr = lastLine(errText);
+      if (code !== 0) return end({ error: { kind: 'exit', code: code ?? signal, ms, ...(stderr ? { detail: stderr } : {}) } });
+      try { end({ data: JSON.parse(out.trim().split('\n').pop()) }); }
+      catch { end({ error: { kind: 'parse', ms, detail: lastLine(out) || stderr } }); }
+    });
+    child.stdin.on('error', () => {});
+    child.stdin.end(BUDGET_PY);
+  });
+}
+// What a read gave: { signedIn, budget } or { error }. kinds: signed-out is not an
+// error (signedIn: false); credentials (vibe could not get a token right now) · http
+// (a status other than 200) · shape (an answer this reader does not know).
+function accountOf(data, local) {
+  const b = data['billing/budget'], s = data['billing/subscription'];
+  if (b?.status === 401 || data.signedIn === false) return { signedIn: false };
+  if (local && data.signedIn === true) return { signedIn: true };
+  if (data.unavailable) return { error: { kind: 'credentials', detail: lastLine(data.unavailable) } };
+  const bad = [['billing/budget', b], ['billing/subscription', s]].find(([, r]) => r && r.status !== 200);
+  if (bad) return { error: { kind: 'http', code: bad[1].status, detail: bad[0] } };
+  const shape = (detail) => ({ error: { kind: 'shape', detail } });
+  const v = (b?.body ?? data).vibe_budget, sub = s?.body ?? data;
+  const pct = v?.usage_percentage, payg = v?.payg_enabled ?? sub.vibe_payg_enabled;
+  if (!v) return shape('no vibe_budget in the answer');
+  if (!Number.isFinite(pct) || pct < 0 || typeof payg !== 'boolean' || v.initial_budget <= 0) return shape('usage_percentage / payg_enabled / initial_budget not as expected');
+  const date = v.reset_at ?? v.windows?.find((w) => w.name === 'month')?.resets_at;
+  const reset = date == null ? null : Date.parse(date);
+  if (date != null && (typeof date !== 'string' || !Number.isFinite(reset))) return shape('reset date not as expected');
+  // The money behind the %: a monthly budget of a few hundred is at 0% for days, so the amount is what shows use.
+  const amount = +v.initial_budget, month = v.windows?.find((w) => w.name === 'month');
+  const used = Number.isFinite(month?.used) ? +month.used : amount * pct / 100;
+  return { signedIn: true, budget: { pct, reset, payg, exhausted: pct >= 100 && !payg, plan: sub.plan_name || null,
+    used: +used.toFixed(4), amount, ...(typeof v.currency === 'string' ? { currency: v.currency } : {}) } };
+}
+// Why budget reads failed, newest last (the wallet shows only the newest state, and
+// a failed read is usually followed by a good one that wipes it).
+export const vibeBudgetLog = (env = process.env) => path.join(env.XDG_CACHE_HOME || path.join(HOME, '.cache'), 'multiclaude', 'budget-vibe.log');
+function logFailure(error) {
+  try {
+    const file = vibeBudgetLog();
+    let lines = [];
+    try { lines = readFileSync(file, 'utf8').split('\n').filter(Boolean).slice(-99); } catch { /* first one */ }
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, [...lines, JSON.stringify({ ts: new Date(error.at).toISOString(), ...error, at: undefined })].join('\n') + '\n', { mode: 0o600 });
+  } catch { /* a log, never a reason to fail */ }
+}
+// `retry`: a failed budget read is tried once more (the wallet snapshot asks for
+// it; the runner's preflight does not wait twice). A failure comes back as
+// `error` { kind, code?, ms?, detail?, tries, at } and goes into the log; callers that
+// only want the budget read `budget` and treat its absence as unknown.
+export async function vibeAccount({ local = false, retry = false, reader = readAccount, wait = 1500 } = {}) {
+  if (process.env.MULTICLAUDE_VIBE_BUDGET === 'off') return {};
+  let error;
+  for (let tries = 1; tries <= (retry && !local ? 2 : 1); tries++) {
+    if (tries > 1) await new Promise((r) => setTimeout(r, wait));
+    let r;
+    try { r = await reader(local); r = r.data ? accountOf(r.data, local) : r; }
+    catch (e) { r = { error: { kind: 'shape', detail: lastLine(e?.message) } }; }
+    if (!r.error) return r;
+    error = { ...r.error, tries, at: Date.now() };
+    if (error.kind === 'no-python') break;   // the same answer a second time
+  }
+  if (!local) logFailure(error);
+  return { error };
 }
 export const vibeDate = (ms) => ms ? new Date(ms).toISOString().slice(0, 10) : '?';
 export const vibeDownText = 'vibe is not signed in — run `vibe --setup` in a terminal to sign in';

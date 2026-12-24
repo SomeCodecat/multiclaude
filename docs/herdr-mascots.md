@@ -254,8 +254,13 @@ wallet, never one per family or per model.** Keys of `vibe`:
 | `currency` | string | ISO code such as `EUR`; may be absent |
 | `plan` | string \| null | the subscription's plan name, `null` when it has none; absent when `pct` is `null` |
 | `today`, `d7` | spend | the runner's Vibe runs, all tiers together (the activity figures). Always present |
+| `budgetAt` | number | ms epoch the budget shown was read; absent when `pct` is `null` |
+| `stale` | `true` | the newest read failed and the figures are the last good ones (kept up to 30 min after `budgetAt`); absent otherwise |
+| `budgetError` | object | why the newest budget read failed, after two tries: `{ kind, code?, ms?, detail?, tries, at }`. `kind` is `timeout` (no answer in 15 s), `exit` (`code` + the last stderr line in `detail`), `spawn`, `parse`, `no-python`, `credentials` (vibe could not get a token just then), `http` (`code` = the status) or `shape` (an answer the reader does not know). Absent after a good read |
+| `signedIn` | `false` | vibe is signed out (a state, not a failed read: no budget is kept); absent otherwise |
 
-With an unknown budget the object is `{ name, installed, pct: null, today, d7 }`: draw a
+With an unknown budget the object is `{ name, installed, pct: null, today, d7 }` plus `budgetError`
+or `signedIn: false` when the reason is known: draw a
 "budget unknown" wallet with the run counts and tokens of `today` and `d7`, no bar. The whole
 `vibe` key is `null` when the CLI is not installed, no Vibe run happened in 7 days and no
 budget is known: draw nothing.

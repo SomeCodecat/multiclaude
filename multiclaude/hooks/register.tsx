@@ -2544,7 +2544,7 @@ export const register: Register = on => {
         {w.vibe ? (
           <Box flexDirection="column">
             <Text>{' '}</Text>
-            {head(w.vibe.name || 'Mistral Vibe', VIBE, w.vibe.pct == null ? 'budget unknown' : `monthly${w.vibe.payg ? ' · PAYG on' : ''}${w.vibe.exhausted ? ' · exhausted' : ''}`)}
+            {head(w.vibe.name || 'Mistral Vibe', VIBE, w.vibe.pct == null ? `budget unknown${w.vibe.budgetError ? ` · read failed: ${w.vibe.budgetError.kind}` : w.vibe.signedIn === false ? ' · signed out' : ''}` : `monthly${w.vibe.payg ? ' · PAYG on' : ''}${w.vibe.exhausted ? ' · exhausted' : ''}${w.vibe.stale && w.vibe.budgetAt ? ` · as of ${new Date(w.vibe.budgetAt).toISOString().slice(11, 16)} UTC (read failed: ${w.vibe.budgetError?.kind ?? '?'})` : ''}`)}
             {w.vibe.pct == null
               ? <Text wrap="wrap">{` today ${w.vibe.today.runs} runs · ${tok(w.vibe.today.tokens)} tok / 7d ${w.vibe.d7.runs} runs · ${tok(w.vibe.d7.tokens)} tok`}</Text>
               : <Box flexDirection="row">{label(' all models', VIBE)}{cell(w.vibe.pct, null, VIBE)}<Text dimColor>{(w.vibe.used != null && w.vibe.amount ? `${w.vibe.currency === 'EUR' ? '€' : w.vibe.currency === 'USD' ? '$' : (w.vibe.currency ?? '') + ' '}${w.vibe.used.toFixed(2)} of ${Math.round(w.vibe.amount)} · ` : '') + (w.vibe.reset ? 'reset ' + new Date(w.vibe.reset).toISOString().slice(0, 10) : '')}</Text></Box>}

@@ -283,11 +283,27 @@ export const piUsage = (opts) => ({ ...runUsage('pi', opts), unlimited: true });
 
 // One monthly Vibe budget, including third-party models. The hook's fast
 // path and the probe card read local data only.
-export async function vibeUsage({ cached, ...opts } = {}) {
-  const runs = runUsage('vibe', opts);
-  const budget = cached !== undefined ? cached : (await vibeAccount()).budget;
+// A full read (no `cached`) tries the budget twice. When it still fails, `last` —
+// the wallet as the previous snapshot had it — keeps its budget for VIBE_HOLD_MS,
+// marked `stale`: one lost read is not "budget unknown". `budgetAt` = when the
+// budget shown was read, `budgetError` = why the newest read failed (vibe.mjs).
+// Signed out is a state, not a failed read: nothing is kept then.
+export const VIBE_HOLD_MS = 30 * 60_000;
+const BUDGET_KEYS = ['pct', 'reset', 'payg', 'exhausted', 'plan', 'used', 'amount', 'currency'];
+export async function vibeUsage({ cached, last, now = Date.now(), account = vibeAccount, ...opts } = {}) {
+  const runs = runUsage('vibe', { now, ...opts });
+  const acct = cached !== undefined ? { budget: cached } : await account({ retry: true });
+  let { budget } = acct, extra = budget ? { budgetAt: now } : {};
+  if (!budget && acct.signedIn === false) extra = { signedIn: false };
+  else if (!budget && acct.error) {
+    extra = { budgetError: acct.error };
+    if (last?.pct != null && now - (last.budgetAt ?? 0) < VIBE_HOLD_MS) {
+      budget = Object.fromEntries(BUDGET_KEYS.filter((k) => last[k] !== undefined).map((k) => [k, last[k]]));
+      extra = { ...extra, budgetAt: last.budgetAt, stale: true };
+    }
+  }
   if (!runs.installed && !runs.d7.runs && !budget) return null;
-  return { ...budget, ...runs, pct: budget?.pct ?? null };
+  return { ...budget, ...runs, pct: budget?.pct ?? null, ...extra };
 }
 // One decimal below 10 %: a fresh monthly budget would read 0% for days.
 export const vibePct = (p) => (p > 0 && p < 9.95 ? p.toFixed(1) : String(Math.round(p)));
@@ -297,9 +313,11 @@ const money = (n, cur) => `${CUR[cur] ?? (cur ? cur + ' ' : '')}${n >= 100 || Nu
 export const vibeMoney = (v, short = false) => (Number.isFinite(v?.used) && v.amount > 0
   ? money(v.used, v.currency) + (short ? '' : ` of ${money(v.amount, v.currency)}`) : '');
 export function vibeSummary(v) {
-  if (v.pct != null) return `mo ${vibePct(v.pct)}%${vibeMoney(v) ? ` · ${vibeMoney(v)}` : ''} (reset ${vibeDate(v.reset)})${v.exhausted ? ' EXHAUSTED' : v.payg ? ' · PAYG on' : ''}`;
+  const why = v.budgetError ? `read failed: ${v.budgetError.kind}` : '';
+  if (v.pct != null) return `mo ${vibePct(v.pct)}%${vibeMoney(v) ? ` · ${vibeMoney(v)}` : ''} (reset ${vibeDate(v.reset)})${v.exhausted ? ' EXHAUSTED' : v.payg ? ' · PAYG on' : ''}`
+    + (v.stale ? ` · as of ${new Date(v.budgetAt).toISOString().slice(11, 16)} UTC, ${why}` : '');
   const count = (b) => `${b.runs} run${b.runs === 1 ? '' : 's'} / ${b.tokens} tok`;
-  return `budget unknown · ${count(v.today)} today · ${count(v.d7)} 7d`;
+  return `budget unknown${why ? ` (${why})` : v.signedIn === false ? ' (signed out)' : ''} · ${count(v.today)} today · ${count(v.d7)} 7d`;
 }
 // "$0.20" / "≈$0.20" — 4 decimals below one cent, like the proof line.
 export const usdShort = (b) => `${b.approx ? '≈' : ''}$${b.usd > 0 && b.usd < 0.01 ? b.usd.toFixed(4) : b.usd.toFixed(2)}`;

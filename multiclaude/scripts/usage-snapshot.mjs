@@ -173,7 +173,9 @@ function piCompact() {
 async function generate(mode) {
   const c = codexCompact();
   const pi = piCompact();
-  const v = facts.vibe = await vibeUsage(mode === 'full' ? {} : { cached: null });
+  let last = null;   // the wallet of the snapshot before this one: a failed budget read keeps its figures for a while
+  if (mode === 'full') try { last = JSON.parse(readFileSync(factsFile, 'utf8')).vibe; } catch { /* cold */ }
+  const v = facts.vibe = await vibeUsage(mode === 'full' ? { last } : { cached: null });
   const vibe = v ? ` | VIBE ${vibeSummary(v)}` : '';
   const a = mode === 'full' ? agyCompact() : 'AGY refreshing';
   const cl = mode === 'full' ? await claudeCompact() : 'CLAUDE refreshing';
