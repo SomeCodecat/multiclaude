@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A tab of the multiclaude window as plain text: for a place with no window (claude -p, the SDK) and for
 // Claude, when someone asks in words.
-//   show.mjs jobs | wallets | usage | results | setup | help | shadows   [more arguments for the script behind it]
+//   show.mjs models | jobs | wallets | usage | results | setup | help | shadows   [more arguments for the script behind it]
 import { spawnSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -14,6 +14,7 @@ import { helpText } from './lib/help.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPTS = {
+  models: [['routing.mjs']],
   wallets: [['quota.mjs']],
   usage: [['tracker.mjs']],
   results: [['scorecard.mjs'], ['failures.mjs']],
@@ -26,7 +27,7 @@ if (tab === 'help') { process.stdout.write(helpText({ pi: piOn() }) + '\n'); pro
 if (tab === 'jobs') { process.stdout.write(jobs() + '\n'); process.exit(0); }
 if (tab === 'settings') { process.stdout.write('The settings live in the window: /multiclaude settings.\n'); process.exit(0); }
 if (!SCRIPTS[tab]) {
-  process.stderr.write(`usage: show.mjs ${['jobs', ...Object.keys(SCRIPTS), 'help'].join(' | ')}\n`);
+  process.stderr.write(`usage: show.mjs ${['models', 'jobs', ...Object.keys(SCRIPTS).slice(1), 'help'].join(' | ')}\n`);
   process.exit(2);
 }
 let code = 0;

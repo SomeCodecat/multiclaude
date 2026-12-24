@@ -19,7 +19,6 @@
 // written for the model.
 //
 // Cross-platform. Re-run per session; cache in context.
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { which, run, stamp } from './lib/mc.mjs';
@@ -27,6 +26,7 @@ import { codexCatalog, repairCodexCatalog, resolveCodexBands, agyModels, agyDown
 import { piOn } from './lib/addons.mjs';
 import { summarize } from './scorecard.mjs';
 import { vibeAccount, resolveVibeTiers, vibeDownText } from './lib/vibe.mjs';
+import { delegation, delegationText } from './lib/delegation.mjs';
 import { cacheDir } from './lib/dirs.mjs';
 import { pluginState } from './lib/setup-rows.mjs';
 import { readJson } from './lib/files.mjs';
@@ -70,15 +70,10 @@ function cardLines() {
 p(`[multiclaude probe @ ${stamp()}]`);
 
 // ── 0.1 per-project opt-out ──
-let optout = false;
-const candidates = [path.join(process.cwd(), 'CLAUDE.md')];
-if (process.env.CLAUDE_PROJECT_DIR) candidates.push(path.join(process.env.CLAUDE_PROJECT_DIR, 'CLAUDE.md'));
-for (const f of candidates) {
-  try { if (/^\s*orchestrate:\s*off(\s|$)/im.test(readFileSync(f, 'utf8'))) optout = true; } catch { /* ignore */ }
-}
-if (optout) {
-  if (card) { console.log('multiclaude — orchestration is switched off for this project (CLAUDE.md: "orchestrate: off").'); process.exit(0); }
-  p('  orchestrate: OFF — project opted out via CLAUDE.md; tell the user once, work normally (skip §1–§10).');
+const switched = delegation();
+if (!switched.on) {
+  if (card) { console.log(`multiclaude — ${delegationText(switched)}`); process.exit(0); }
+  p(`  orchestrate: OFF — ${switched.by === 'CLAUDE.md' ? 'project opted out via CLAUDE.md' : 'switched off for this project (/multiclaude models, o)'}; tell the user once, work normally (skip §1–§10).`);
   done();
 }
 p('  orchestrate: ON');

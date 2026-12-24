@@ -181,14 +181,14 @@ if (isMain) {
     if (opt.cause && !causeOf(opt.cause)) fail(`scorecard: --cause is one of ${Object.keys(CAUSES).join(', ')}`);
     const cause = causeOf(opt.cause) || (grade === 'pass' ? 'none' : null);
     const rec = {
-      ts: run.ts, gradedAt: new Date().toISOString(), job, grade, note: opt.note || null, gates: opt.gates || null, vs: opt.vs || null, kind: opt.kind || null, cause,
+      ts: run.ts, gradedAt: new Date().toISOString(), job, grade, note: opt.note || null, gates: opt.gates || null, vs: opt.vs || null, kind: opt.kind || null, ...(run.work ? { work: run.work } : {}), cause,
       ...(run.delegate === 'vibe' ? vibeLabels()(run) : {}),
       delegate: run.delegate, model: run.model, effort: run.effort || null, label: run.label || null, status: run.status,
       tokens: run.tokens ?? null, dur: run.dur ?? null, steps: run.steps ?? null, cost: run.cost ?? null, task: run.task || null, session: run.session || null,
     };
     appendCapped(GRADES, JSON.stringify(rec));
     // The cache copy above is the scorecard's; the rating is also kept for good, next to the recorded run (addons/pi/shadow.mjs).
-    const kept = writeRating({ ts: rec.gradedAt, job, pair: run.shadowOf || job, delegate: run.delegate, model: run.model, rules: run.rules || null, grade, by: 'orchestrator', note: rec.note, gates: rec.gates, vs: rec.vs, kind: rec.kind, cause: rec.cause, label: rec.label, task: rec.task, status: rec.status, tokens: rec.tokens, dur: rec.dur, steps: rec.steps, cost: rec.cost });
+    const kept = writeRating({ ts: rec.gradedAt, job, pair: run.shadowOf || job, delegate: run.delegate, model: run.model, rules: run.rules || null, grade, by: 'orchestrator', note: rec.note, gates: rec.gates, vs: rec.vs, kind: rec.kind, work: rec.work, cause: rec.cause, label: rec.label, task: rec.task, status: rec.status, tokens: rec.tokens, dur: rec.dur, steps: rec.steps, cost: rec.cost });
     const again = lines(GRADES).filter((g) => g.job === job).length > 1;
     const sum = build(lines(RUNS), lines(GRADES), { delegate: run.delegate }).rows.find((r) => r.model === run.model);
     process.stdout.write(`graded ${job} (${modelName(rec)}, ${run.status}): ${grade}${again ? ' — replaces the earlier grade' : ''}${kept ? ' · kept in the ratings record' : ''}\n` +

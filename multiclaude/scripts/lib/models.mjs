@@ -94,6 +94,9 @@ function topEffort(m) {
   return have.length ? have[have.length - 1] : (m.defaultEffort || 'high');
 }
 
+// Today's models a person can pick: not hidden, not replaced, not an older generation.
+export const codexCurrent = (cat) => (cat?.models || []).filter((m) => m.visible && !m.deprecated && codexRole(m) !== 'stale');
+
 export function resolveCodexBands(cat) {
   if (!cat || !cat.ok || !cat.models.length) return { ok: false, msg: (cat && cat.msg) || 'empty Codex catalog' };
   const cands = cat.models.filter((m) => m.visible && !m.deprecated);
@@ -198,6 +201,15 @@ function agyFamilies(rows) {
     fam.get(p.family).variants.push(p);
   }
   return [...fam.values()];
+}
+// Today's AGY models, one per family: { id, ids: { effort: id }, efforts, pool, stem }. The newest Gemini generation
+// and the newest version of each Claude kind; the orchestrator entries are no single model.
+export function agyCurrent(rows) {
+  const fams = agyFamilies(rows).filter((f) => ['gemini', 'claude'].includes(f.vendor));
+  const top = (list) => list.map((f) => f.version).sort(cmpVerDesc)[0];
+  return fams.filter((f) => cmpVerDesc(f.version, top(fams.filter((x) => x.vendor === f.vendor && (f.vendor === 'gemini' || x.kind === f.kind)))) === 0)
+    .map((f) => ({ id: f.family, ids: Object.fromEntries(f.variants.map((v) => [v.effort, v.id])), efforts: f.variants.map((v) => v.effort).filter(Boolean),
+      pool: f.vendor === 'claude' ? 'claude' : /argon/i.test(f.kind) ? 'argon' : 'gemini', stem: `${f.vendor}-${f.kind}` }));
 }
 export function resolveAgyTiers(rows) {
   const fams = agyFamilies(rows);

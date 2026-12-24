@@ -16,7 +16,7 @@ export function writeRating(r, env = process.env) {
   const rec = {
     v: 1, ts: r.ts || new Date().toISOString(), job: r.job || null, pair: String(r.pair || r.job), delegate: r.delegate || null, model: r.model || null,
     rules: r.rules || null, grade: r.grade, by: clean(r.by, 80) || 'orchestrator', note: clean(r.note, 2000), gates: clean(r.gates, 2000),
-    vs: r.vs || null, kind: kindOf(r.kind) || clean(r.kind, 40), cause: causeOf(r.cause), label: clean(r.label, 120), task: r.task || null, status: r.status || null,
+    vs: r.vs || null, kind: kindOf(r.kind) || clean(r.kind, 40), ...(r.work ? { work: clean(r.work, 20) } : {}), cause: causeOf(r.cause), label: clean(r.label, 120), task: r.task || null, status: r.status || null,
     tokens: fig(r.tokens), dur: fig(r.dur), steps: fig(r.steps), cost: fig(r.cost),
   };
   try { appendCapped(ratingsFile(env), JSON.stringify(rec)); return rec; } catch { return null; }   // never fail a run over it

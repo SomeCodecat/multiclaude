@@ -20,6 +20,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { stamp, fmtDur, inHerdr } from './lib/mc.mjs';
 import { cacheDir as cacheDirOf } from './lib/dirs.mjs';
+import { delegation } from './lib/delegation.mjs';
 import { dirLock, mtimeMs as mtime, publish, readJson, sleep, writeAtomic } from './lib/files.mjs';
 import { tokens } from './lib/format.mjs';
 import { piOn } from './lib/addons.mjs';
@@ -72,12 +73,14 @@ if (steer >= 0) {
   process.exit(0);
 }
 
+// What Claude Code hands a hook on stdin. Where delegation is switched off the hook has nothing to say.
+let input = null;
+if (hookEvent) {
+  try { if (!process.stdin.isTTY) input = JSON.parse(readFileSync(0, 'utf8')); } catch { /* called by hand */ }
+  if (!delegation({ session: input?.session_id }).on) process.exit(0);
+}
+
 function subagentAdvice() {
-  let input;
-  try {
-    if (process.stdin.isTTY) return '';
-    input = JSON.parse(readFileSync(0, 'utf8'));
-  } catch { return ''; }
   const tool = input?.tool_name;
   const unnamedAgent = (tool === 'Agent' || tool === 'Task') && !input.tool_input?.model;
   if (!unnamedAgent && tool !== 'Workflow') return '';
