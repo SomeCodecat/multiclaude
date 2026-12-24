@@ -62,7 +62,7 @@ function rateFromText(text, by) {
 const rateLine = (r, by) => `${r.done} verdict${r.done === 1 ? '' : 's'} recorded as rating${r.done === 1 ? '' : 's'} by ${by}${r.had ? ` · ${r.had} already rated by it` : ''}${r.unknown ? ` · ${r.unknown} named no recorded pair` : ''}`;
 
 // ── auto: the automatic review. The hooks module asks every ~10 min while shadows are on; it runs one AGY
-// job (the runner's default band, the AGY wallet) only when autoReviewPlan() says one is due, and records
+// job (the AGY wallet) only when autoReviewPlan() says one is due, and records
 // the verdicts — grade, cause, kind — as ratings by review:<model>. One at a time on this machine (a lock).
 // The automatic review's fallback: one headless Claude Code call, no tools, no settings (so no plugin,
 // hook or CLAUDE.md is loaded — this plugin's module would otherwise start inside it), run from the
@@ -122,7 +122,7 @@ if (cmd === 'auto') {
     const ts = new Date().toISOString().replace(/[:.]/g, '-');
     const out = path.join(shadowDir(), 'reviews', `${ts}.md`);
     const runner = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'scripts', 'dispatch.mjs');
-    const r = spawnSync(process.execPath, [runner, 'agy', '--job', 'auto', '--label', 'shadow auto-review', '--background', 'shadow-review', '--no-shadow-request', '--timeout', '600', '--out', out],
+    const r = spawnSync(process.execPath, [runner, 'agy', '--job', 'auto', '--label', 'shadow auto-review', '--background', 'shadow-review', '--no-shadow-request', '--effort', 'medium', '--timeout', '600', '--out', out],
       { input: prompt, encoding: 'utf8', maxBuffer: 16 << 20, timeout: 25 * 60_000 });
     const proof = String(r.stderr || '').split('\n').reverse().find((l) => l.startsWith('[dispatch ')) || '';
     let answer = readText(out) || '';   // a failed run writes no answer file
@@ -169,7 +169,7 @@ if (cmd === 'snap') {
 }
 
 // ── judge: whether a shadow at 80% of its limit gets more time. The runner sends what the run did so far
-// (stdin JSON, addons/pi/shadow.mjs judgePrompt); one short AGY job answers (default band, background
+// (stdin JSON, addons/pi/shadow.mjs judgePrompt); one short AGY job answers (background
 // `shadow-judge`), else one headless Claude call (the review's fallback). Prints one JSON line.
 if (cmd === 'judge') {
   const sub = argv[0];
@@ -193,7 +193,7 @@ if (cmd === 'judge') {
   const out = path.join(shadowDir(), 'judge', `${ts}-${String(ctx.job || 'run').replace(/[^A-Za-z0-9_.-]+/g, '_')}.md`);
   mkdirSync(path.dirname(out), { recursive: true });
   const runner = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'scripts', 'dispatch.mjs');
-  const r = spawnSync(process.execPath, [runner, 'agy', '--job', 'auto', '--label', 'shadow judge', '--background', 'shadow-judge', '--no-shadow-request', '--no-auto-extend', '--timeout', '150', '--out', out],
+  const r = spawnSync(process.execPath, [runner, 'agy', '--job', 'auto', '--label', 'shadow judge', '--background', 'shadow-judge', '--no-shadow-request', '--no-auto-extend', '--effort', 'medium', '--timeout', '150', '--out', out],
     { input: prompt, encoding: 'utf8', maxBuffer: 16 << 20, timeout: 200_000 });
   const proof = String(r.stderr || '').split('\n').reverse().find((l) => l.startsWith('[dispatch ')) || '';
   let answer = '';

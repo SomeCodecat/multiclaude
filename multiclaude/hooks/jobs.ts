@@ -76,7 +76,7 @@ async function runOne($: EngineInterface, p: Pending) {
             $.ui.status(`vibe ${jobModel(vibe)} · ${p.label}`)
           }
         }
-        const picked = /^dispatch: no --model given — using the default band: (\S+)/.exec(line)?.[1]
+        const picked = /^dispatch: no --model given — using (\S+)/.exec(line)?.[1]
         await patchJob($, p.id, j => ({
           ...j,
           step: stripStamp(line),
@@ -224,7 +224,7 @@ export async function scanRunnerJobs($: EngineInterface) {
         if (!m || !m.id || gone(m)) continue   // cleared, maybe while this scan was reading
         const prev = byId.get(m.id)
         const row: Job = {
-          id: m.id, delegate: delegateOf(m.delegate), model: m.model ?? (m.delegate === 'vibe' ? '(default tier)' : '(default band)'), effort: m.effort ?? undefined,
+          id: m.id, delegate: delegateOf(m.delegate), model: m.model ?? '(default)', effort: m.effort ?? undefined,
           ...(m.delegate === 'vibe' ? { tier: m.tier, family: m.family, publisher: m.publisher } : {}),
           label: m.label ?? m.id, startedAt: m.startedAt ?? Date.now(), endedAt: m.endedAt, status: m.status ?? 'running',
           step: m.step ?? '', proof: m.proof ?? '', outFile: m.proof ? /\bout=([^\s\]]+)/.exec(m.proof)?.[1] : undefined, source: 'runner',

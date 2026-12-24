@@ -166,7 +166,7 @@ async function start($: EngineInterface, s: Spec, id: string, c: { delegate: Del
   const shadowIt = !!input.shadow && !s.moves.length && d !== 'pi' && d !== 'vibe' && shadowsOn() && run.piReady === true && input.prompt.length <= SHADOW_PROMPT_MAX && shadowQueue.length < shadowWaiting()
   if (shadowIt) argv.push('--reference')
   const job: Job = {
-    id, delegate: d, model: c.model ?? (d === 'vibe' ? '(default tier)' : '(default band)'), effort: c.effort, label: s.label, brief: briefOf(input.prompt),
+    id, delegate: d, model: c.model ?? '(default)', effort: c.effort, label: s.label, brief: briefOf(input.prompt),
     startedAt: Date.now(), status: 'queued', step: 'queued', proof: '', source: 'tool',
     ...(input.parent ? { parent: input.parent } : {}),
     ...(otherDir(input.cwd) ? { cwd: String(input.cwd) } : {}),
@@ -195,7 +195,7 @@ export async function enqueueDispatch($: EngineInterface, input: DispatchInput):
   let c: Parameters<typeof start>[3], note = '', why = '', first = ''
   if (named) {
     c = { delegate, model: input.model ? String(input.model) : undefined, effort: input.effort ? String(input.effort) : undefined, chosen: false }
-    const gate = await walletGate($, delegate, c.model ?? '', !!input.fallback && input.fallback !== 'none')
+    const gate = await walletGate($, delegate, c.model ?? '(default)', !!input.fallback && input.fallback !== 'none')
     note = gate.note ?? ''
     if (gate.out) {
       if (input.fallback === 'none') return { deny: gate.deny ?? '' } as const

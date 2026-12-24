@@ -3,6 +3,7 @@
 //   routing.mjs [--json]                                  every kind of work: its models, who is left out
 //   routing.mjs pick <feature|hard|review|research|small|ui> [--edit] [--sensitive] [--review-of <job>]
 //               [--not <provider>[:why]]… [--full <pool>[:<until ms>]]… [--pending <id>:<provider>:<kind>,…]       the choice for one job, as JSON
+//   routing.mjs pick <kind> --only <provider>             the best model of one provider, whatever its quota
 //   routing.mjs delegation [status|on|off] [--cwd D] [--session ID] [--json]
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -66,7 +67,11 @@ if (args[0] === 'delegation') {
   const exclude = Object.fromEntries(all('--not').map((x) => { const i = x.indexOf(':'); return i < 0 ? [x, 'left out by the call'] : [x.slice(0, i), x.slice(i + 1)]; }));
   const wrote = one('--review-of') && writerOf(one('--review-of'));
   if (wrote) exclude[wrote] = 'it wrote the code';
-  const r = choose({ kind: args[1], ...state(), exclude, sensitive: args.includes('--sensitive'), edit: args.includes('--edit') });
+  const s = state(), only = one('--only');
+  if (only) s.models = s.models.filter((m) => m.provider === only);
+  let r = choose({ kind: args[1], ...s, exclude, sensitive: args.includes('--sensitive'), edit: args.includes('--edit') });
+  // One provider asked for by name: its best model, also when it is full or its last jobs failed.
+  if (only && !r.order.length) r = choose({ kind: args[1], models: s.models, down: s.down });
   process.stdout.write(JSON.stringify({ ...r, delegation: delegation() }) + '\n');
 } else if (!args.length || args[0] === '--json') {
   const s = state(), table = modelTable(), live = s.models.map((m) => entryOf(m.id)?.id);

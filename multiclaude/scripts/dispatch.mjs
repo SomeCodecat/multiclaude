@@ -110,12 +110,12 @@ import { readFileSync, writeFileSync, appendFileSync, mkdirSync, mkdtempSync, re
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { which, nfmt } from './lib/mc.mjs';
+import { run, which, nfmt } from './lib/mc.mjs';
 import { cacheDir } from './lib/dirs.mjs';
 import { appendCapped, publish, readJson } from './lib/files.mjs';
 import { untilUtc, usd } from './lib/format.mjs';
 import { spawnable } from './lib/spawn.mjs';
-import { codexCatalog, isCodexModel, resolveCodexBands, agyModels, agyModelsFailure, agyDownText, isAgyModel, resolveAgyTiers, EFFORT_ORDER } from './lib/models.mjs';
+import { codexCatalog, codexCurrent, isCodexModel, agyModels, agyModelsFailure, agyDownText, isAgyModel, EFFORT_ORDER } from './lib/models.mjs';
 import { agyWallet, agyPoolState, codexState, codexWallet } from './lib/wallets.mjs';
 import { findVibeModel, resolveVibeTiers, vibeEffort, vibeAccount, vibeDownText } from './lib/vibe.mjs';
 import { loadPrices, runCost } from './lib/prices.mjs';
@@ -325,8 +325,8 @@ if (o.band && !['lo', 'med', 'hi'].includes(o.band)) { err('dispatch: --band mus
   const efforts = which_ === 'pi' ? [...new Set([...EFFORT_ORDER, ...pi.PI_THINKING, 'none'])] : EFFORT_ORDER;
   if (which_ !== 'vibe' && o.effort && !efforts.includes(o.effort)) { err(`dispatch: --effort must be one of ${efforts.join('|')}`); process.exit(2); }
 }
-// No --model → the skill's default from the live catalog (codex:std /
-// agy:gem-med / pi:med / Vibe's default tier).
+// No --model → the provider's best model for the kind of work, off the model table (routing.mjs);
+// Vibe: its own recommended model; pi: its default model.
 let vibeFields, vibeDir = null;
 if (which_ === 'vibe') {
   o.reference = o.shadowRequest = false;   // recorded on its own, never paired with pi
@@ -340,16 +340,13 @@ if (which_ === 'vibe') {
   const effort = o.effort ? vibeEffort(m, o.effort) : m.effort;
   if (effort === undefined) { err(`dispatch: unknown vibe effort '${o.effort}' — re-run probe.mjs`); process.exit(2); }
   if (o.effort && effort !== o.effort) err(`dispatch: ${m.id} — --effort ${o.effort} → ${effort || 'no thinking level'} (catalog)`);
-  if (!o.model) err(`dispatch: no --model given — using the default tier: ${m.tier} (${m.id})`);
+  if (!o.model) err(`dispatch: no --model given — using ${m.tier} (${m.id})`);
   o.model = m.id;
   o.effort = effort;
   vibeFields = { tier: m.tier, family: m.family, publisher: m.publisher };
 }
 if (!o.model) {
-  if (which_ === 'codex') {
-    const b = resolveCodexBands(codexCatalog());
-    if (b.ok && b.std) { o.model = b.std.model; o.effort = o.effort || b.std.effort; }
-  } else if (which_ === 'pi') {
+  if (which_ === 'pi') {
     const b = pi.resolvePiBands(pi.piModels());
     if (b.ok) {
       const band = o.band || 'med';
@@ -357,14 +354,20 @@ if (!o.model) {
       if (b.efforts) o.effort = o.effort || b.efforts[band];   // one id for every band: the band is the level
     }
   } else {
-    const rows = agyModels();
-    const t = resolveAgyTiers(rows);
-    if (t.ok && t.gemmed) o.model = t.gemmed;
+    const rows = which_ === 'agy' ? agyModels() : codexCurrent(codexCatalog()).map((m) => ({ id: m.slug }));
     // No catalog at all is not a missing --model: say what is wrong with AGY.
-    else if (!rows.length) { err(`dispatch: ${agyDownText()}`); process.exit(2); }
+    if (which_ === 'agy' && !rows.length) { err(`dispatch: ${agyDownText()}`); process.exit(2); }
+    let best;
+    try { best = JSON.parse(run(process.execPath, [path.join(HERE, 'routing.mjs'), 'pick', o.work || (o.edit ? 'feature' : 'review'), '--only', which_], { timeout: 30_000 }).stdout).order[0]; } catch { /* the first one listed */ }
+    o.model = best?.model || rows[0]?.id;
+    if (which_ === 'codex') o.effort = o.effort || best?.effort;
+    else if (o.effort && o.model) {   // agy: the effort is part of the id
+      const other = o.model.replace(/-(low|medium|high|xhigh|max|ultra)$/, `-${o.effort}`);
+      if (rows.some((r) => r.id === other)) o.model = other;
+    }
   }
-  if (!o.model) { err('dispatch: --model <id> is required and no default band could be resolved (run probe.mjs)'); process.exit(2); }
-  err(`dispatch: no --model given — using the default band: ${o.model}${o.effort ? ' @ ' + o.effort : ''}`);
+  if (!o.model) { err(`dispatch: ${which_} lists no model — pass --model <id> (run probe.mjs)`); process.exit(2); }
+  err(`dispatch: no --model given — using ${o.model}${o.effort ? ' @ ' + o.effort : ''}`);
 }
 if (/[\s()\\"']/.test(o.model) || (which_ !== 'pi' && o.model.includes('/'))) { err(`dispatch: '${o.model}' is a display name or a whole catalog row, not a model id`); process.exit(2); }
 

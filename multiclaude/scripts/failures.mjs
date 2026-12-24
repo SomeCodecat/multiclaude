@@ -26,7 +26,7 @@ const ADVICE = {
   DENIED: ['agy ran headless without edit and tried a command outside its read-only allowlist (or a file outside the working directory); the first denial ends the run.',
     'If the task needs tests, builds, curl or edits, dispatch with edit: true. If it is read-only, paste what the command would show (diff, fetched source, files outside the repo) into the prompt. Runs before the allowlist (runner ≤ 2.10.0) were denied even git status / ls.'],
   CAPACITY: ['The provider said the model is at capacity / overloaded. Transient: not quota, not the prompt.',
-    'Re-dispatch on another band of the same delegate (codex std ↔ hard) or retry in a minute.'],
+    'The plugin hands the job to the next provider. Everybody busy: again in a few minutes.'],
   AUTH: ['The delegate CLI is signed out: a headless run cannot log in, so the runner stopped it (agy: `agy models` refused, or the run asked for a login).',
     'Nothing to change in the prompt. Tell the person to sign in (agy: run `agy` in a terminal, Vibe: `vibe --setup`) and route the work to another delegate until then.'],
   QUOTA: ['The wallet was out of quota. This is routing, not the prompt.',
@@ -42,7 +42,7 @@ const ADVICE = {
   PARTIAL: ['agy stopped early (print timeout / interrupted) with partial output.',
     'Narrow the task or raise timeout; ask for the final report first and details after.'],
   LOOP: ['The pi loop guard stopped the run: the same tool call three times, the same reply twice, four tool errors in a row, or more steps / tokens than allowed.',
-    'A self-hosted model loops on tasks that are too wide. Narrow it to one file or one concern, name the exact files and the test command, paste the failing output; if it loops again, grade it fail and re-route to Codex / AGY.'],
+    'A self-hosted model loops on tasks that are too wide. Narrow it to one file or one concern, name the exact files and the test command, paste the failing output; if it loops again, grade it fail and dispatch the task by `work`.'],
   NO_RESULT: ['The CLI ended without a result (no model call, or an empty envelope): login, gateway or model access, not the prompt.',
     'Run /multiclaude:setup check; for a self-hosted model, check that its own CLI answers and that the model id is still listed.'],
   EMPTY: ['The delegate finished without a final answer.',
@@ -85,7 +85,7 @@ if (review) {
   let rules = '';
   try {
     const skill = readFileSync(path.join(ROOT, 'skills', 'orchestrate', 'SKILL.md'), 'utf8');
-    const a = skill.indexOf('## 2. Routing'), b = skill.indexOf('## 3.');
+    const a = skill.indexOf('## 2. Dispatching'), b = skill.indexOf('## 3.');
     rules = a >= 0 ? skill.slice(a, b > a ? b : undefined) : '';
   } catch { /* skill missing */ }
   const incidents = rows.slice(0, 25).map((r, i) => [
@@ -99,7 +99,7 @@ if (review) {
     `Below are ${Math.min(rows.length, 25)} failed runs (${span}, newest first) as the runner logged them, followed by the orchestrator's current routing and prompt-writing rules (orchestrate skill §2).`,
     '',
     'Produce a final report with:',
-    '1. Recurring causes: group the failures and, for each group, say whether the cause is the PROMPT (missing context, stale excerpt, no deliverable, too broad), the ROUTING (wrong delegate/band, missing edit: true, pool out of quota), or the ENVIRONMENT (auth, CLI, flags). Cite incident numbers.',
+    '1. Recurring causes: group the failures and, for each group, say whether the cause is the PROMPT (missing context, stale excerpt, no deliverable, too broad), the ROUTING (wrong kind of work, missing edit: true, pool out of quota), or the ENVIRONMENT (auth, CLI, flags). Cite incident numbers.',
     '2. Prompt fixes: for each prompt-caused group, a concrete before/after of what the orchestrator should write differently, as short reusable wording.',
     '3. Rule edits: exact proposed changes to the §2 text below (quote the line to replace and its replacement). Propose an edit only where a pattern repeats; say "none" otherwise.',
     'Keep it under 600 words. Do not run commands or edit files.',

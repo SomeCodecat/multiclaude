@@ -61,6 +61,14 @@ test('a review goes to another provider than the one that wrote the code; a kept
   assert.equal(h.go('routing.mjs', ['pick', 'cooking']).status, 2);
 });
 
+test('pick --only: the best model of one provider, also with its wallet full or its last jobs failed', { skip }, (t) => {
+  const h = home(t);
+  assert.deepEqual(['hard', 'small'].map((k) => h.json('pick', k, '--only', 'codex').order.map((x) => x.model)), [['gpt-6.3-astra'], ['gpt-6-luna']]);
+  writeFileSync(h.cache + '/usage.json', JSON.stringify({ at: Date.now(), codex: { windows: [{ label: 'wk', pct: 100, reset: Date.now() + 86_400_000 }] } }));
+  assert.equal(h.json('pick', 'hard', '--only', 'codex').order[0].model, 'gpt-6.3-astra');
+  assert.deepEqual(h.json('pick', 'hard', '--only', 'vibe').order, []);
+});
+
 test('a grade counts for the kind the job was started as', { skip }, (t) => {
   const h = home(t);
   for (const n of [1, 2, 3]) {

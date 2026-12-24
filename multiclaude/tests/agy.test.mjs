@@ -96,64 +96,6 @@ test('agy asking for a login mid-run is stopped as AUTH, not left to the timeout
   assert.ok(Date.now() - t0 < 30_000, 'stopped long before the 50 s timeout');
 });
 
-// A Gemini generation with several families: gem-top is the one that goes highest, the rest gem-alt.
-// Synthetic ids — the shape the catalog uses, not a list of what exists today.
-test('resolveAgyTiers: gem-top by effort ceiling, the other families of that generation as gem-alt', async () => {
-  const { resolveAgyTiers } = await import('../scripts/lib/models.mjs');
-  const row = (id) => ({ id, name: id });
-  const fam = (base, efforts) => efforts.map((e) => row(`${base}-${e}`));
-  const rows = [
-    ...fam('gemini-3.8-flash', ['low', 'medium', 'high']),
-    ...fam('gemini-4-argon', ['low', 'medium', 'high']),
-    ...fam('gemini-4-hydrogen', ['low', 'medium', 'high', 'xhigh']),
-    ...fam('gemini-4-carbon', ['low', 'medium', 'high']),
-    ...fam('claude-opus-5-5', ['low', 'medium', 'high']),
-  ];
-  const t = resolveAgyTiers(rows);
-  assert.equal(t.gemtop, 'gemini-4-hydrogen-high');
-  assert.deepEqual(t.gemtopEfforts, ['low', 'medium', 'high', 'xhigh']);
-  assert.deepEqual(t.gemalt.map((a) => a.id), ['gemini-4-argon-high', 'gemini-4-carbon-high']);
-  assert.equal(t.gemhi, 'gemini-3.8-flash-high');
-
-  // equal ceilings keep catalog order; one family alone has no alternates
-  assert.equal(resolveAgyTiers([...fam('gemini-3.8-flash', ['high']), ...fam('gemini-4-carbon', ['high']), ...fam('gemini-4-argon', ['high'])]).gemtop, 'gemini-4-carbon-high');
-  // two families reach xhigh: the first listed wins; the orchestrator ids are no Gemini family
-  const two = resolveAgyTiers([...fam('gemini-3.8-flash', ['high']), ...fam('gemini-4-neon', ['low', 'medium', 'high', 'xhigh']),
-    ...fam('gemini-4-argon', ['low', 'medium', 'high']), ...fam('gemini-4-hydrogen', ['low', 'medium', 'high', 'xhigh']),
-    row('gemini-pro-orchestrator-neon'), row('gemini-pro-orchestrator-g1-pro')]);
-  assert.equal(two.gemtop, 'gemini-4-neon-high');
-  assert.deepEqual(two.gemalt.map((a) => a.id), ['gemini-4-hydrogen-high', 'gemini-4-argon-high']);
-  assert.equal(two.prohi, null);
-  const solo = resolveAgyTiers([...fam('gemini-3.8-flash', ['high']), ...fam('gemini-4-argon', ['medium', 'high'])]);
-  assert.equal(solo.gemtop, 'gemini-4-argon-high');
-  assert.deepEqual(solo.gemalt, []);
-  // no generation above Flash: no gem-top
-  assert.equal(resolveAgyTiers(fam('gemini-3.8-flash', ['high'])).gemtop, null);
-  // no Flash at all (Gemini 4 catalog): the first family in catalog order is the everyday one; no other
-  // family goes higher, so there is no gem-top — its own xhigh id is gemhiTop, the rest are gem-alt
-  const g4 = resolveAgyTiers([...fam('gemini-4-neon', ['high', 'xhigh', 'medium', 'low']), ...fam('gemini-4-carbon', ['medium', 'high', 'low']),
-    ...fam('gemini-4-hydrogen', ['high', 'xhigh', 'medium', 'low']), row('gemini-pro-orchestrator-neon'), ...fam('claude-opus-5-5', ['high'])]);
-  assert.deepEqual([g4.gemhi, g4.gemmed, g4.gemlo], ['gemini-4-neon-high', 'gemini-4-neon-medium', 'gemini-4-neon-low']);
-  assert.deepEqual([g4.gemtop, g4.gemtopEfforts, g4.gemhiTop, g4.flash], [null, [], 'gemini-4-neon-xhigh', false]);
-  assert.deepEqual(g4.gemalt.map((a) => a.id), ['gemini-4-hydrogen-high', 'gemini-4-carbon-high']);
-  assert.deepEqual([g4.prohi, g4.opus], [null, 'claude-opus-5-5-high']);
-  // catalog order decides the everyday family, not the effort ceiling: carbon first stays the everyday
-  // one, and neon — which goes higher — is gem-top at high
-  const c1 = resolveAgyTiers([...fam('gemini-4-carbon', ['low', 'medium', 'high']), ...fam('gemini-4-neon', ['low', 'medium', 'high', 'xhigh']), ...fam('gemini-4-hydrogen', ['high'])]);
-  assert.deepEqual([c1.gemhi, c1.gemmed, c1.gemtop, c1.gemhiTop], ['gemini-4-carbon-high', 'gemini-4-carbon-medium', 'gemini-4-neon-high', null]);
-  assert.deepEqual(c1.gemtopEfforts, ['low', 'medium', 'high', 'xhigh']);
-  assert.deepEqual(c1.gemalt.map((a) => a.id), ['gemini-4-hydrogen-high']);
-  // two families that both stop at high: no gem-top, the second is gem-alt
-  const flat = resolveAgyTiers([...fam('gemini-4-carbon', ['medium', 'high']), ...fam('gemini-4-argon', ['medium', 'high'])]);
-  assert.deepEqual([flat.gemhi, flat.gemtop, flat.gemhiTop, flat.gemalt.map((a) => a.id)], ['gemini-4-carbon-high', null, null, ['gemini-4-argon-high']]);
-  // an older generation beside it is left alone; a family that only comes as xhigh is not its own top
-  const old = resolveAgyTiers([...fam('gemini-3.5-ultra', ['high', 'xhigh']), ...fam('gemini-4-carbon', ['medium', 'high'])]);
-  assert.deepEqual([old.gemhi, old.gemtop, old.gemalt], ['gemini-4-carbon-high', null, []]);
-  assert.equal(resolveAgyTiers(fam('gemini-4-neon', ['xhigh'])).gemhiTop, null);
-  // with Flash the flag is set and nothing else changes
-  assert.equal(solo.flash, true);
-});
-
 test('a runner job started outside the tool asks for a shadow; the claimed one writes its reference record', { skip: !unix }, (t) => {
   const piOn = (s) => { mkdirSync(path.join(s.home, 'config', 'multiclaude'), { recursive: true }); writeFileSync(path.join(s.home, 'config', 'multiclaude', 'pi.on'), ''); return s; };
   // pi add-on off: nobody will ask for it, so no copy of the task and no snapshot of the tree is kept

@@ -10,7 +10,6 @@ import { bar, fmtDur, barLine, dateStamp, nfmt, EMPTY, FULL } from './lib/mc.mjs
 import { codexWallet, claudeUsage, claudeLimits, agyWallet, agyPoolState, vibeUsage, vibeSummary, vibeMoney, piUsage, usdShort } from './lib/wallets.mjs';
 import { refreshUsage as accountsRefresh, snapshot as accountsSnapshot } from './lib/accounts.mjs';
 import { resolveVibeTiers, vibeDate } from './lib/vibe.mjs';
-import { codexCatalog, resolveCodexBands, agyModels, resolveAgyTiers } from './lib/models.mjs';
 import { piOn } from './lib/addons.mjs';
 
 const RULE = '═'.repeat(56);
@@ -40,11 +39,6 @@ if (!cx.ok) {
   if (det.length) p('    ' + det.join('  · '));
   if (cx.liveError) p(`    ${cx.source === 'logs' ? 'from the last Codex run' : `as of ${new Date(cx.readAt).toISOString().slice(11, 16)} UTC`} — live read failed: ${cx.liveError}`);
   if (cx.resets) p(`    ${cx.resets.count} free limit reset${cx.resets.count === 1 ? '' : 's'} available${Number.isFinite(cx.resets.expiresAt) ? `, expires in ${fmtDur((cx.resets.expiresAt - Date.now()) / 1000)}` : ''} (use it in Codex)`);
-}
-const cb = resolveCodexBands(codexCatalog());
-if (cb.ok) {
-  p('    bands (by role off the live catalog — see probe.mjs):');
-  for (const k of ['mech', 'std', 'hard', 'max']) if (cb[k]) p(`      ${k.padEnd(4)} ${cb[k].model} @ ${cb[k].effort}`);
 }
 
 // ── CLAUDE (orchestrator) ──
@@ -131,14 +125,6 @@ if (ag.proactive) {
   p(`    reactive fallback — agy /usage unavailable: ${ag.msg}`);
 }
 if (ag.email) p(`    account ${ag.email}`);
-const tiers = resolveAgyTiers(agyModels());
-if (tiers.ok) {
-  p('    tiers (bare ID → --model; see probe.mjs):');
-  for (const [k, lab] of [['opus', 'opus'], ['sonnet', 'sonnet'], ['gemtop', 'gem-top'], ['gemhi', 'gem-hi'], ['gemmed', 'gem-med'], ['gemlo', 'gem-lo'], ['prohi', 'pro-hi']]) {
-    if (tiers[k]) p(`      ${lab.padEnd(7)} ${tiers[k]}`);
-  }
-  for (const a of tiers.gemalt || []) p(`      gem-alt ${a.id}`);
-} else p('    tiers: agy CLI not found or not authenticated');
 
 // ── VIBE ──
 const vu = await vibeUsage();

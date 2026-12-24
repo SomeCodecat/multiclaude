@@ -176,8 +176,8 @@ export const register: Register = on => {
     let underWay = false
     try { const m = await $.session.messages(); underWay = Array.isArray(m) && m.some(x => x.role === 'assistant') } catch { /* no transcript to read */ }
     const intro = 'The person switched orchestration on with /multiclaude:orchestrate. From now on, for the rest of this session, follow the orchestrate rules below. ' +
-      'Delegating is the default and needs no confirmation: do not ask whether to delegate, which delegate to use or whether to split — classify, dispatch and report (§1–§2). ' +
-      "Only the Workflow fan-out question of §2 is still asked. §0.1 is already done: the probe block below is this session's result — do not run the probe again; act on it per §0.2." +
+      'Delegating is the default and needs no confirmation: do not ask whether to delegate, which delegate to use or whether to split — name the kind of work, dispatch and report (§1–§2). ' +
+      "Only the Workflow question of §7 is still asked. §0 is already done: the probe block below is this session's result — do not run the probe again." +
       (underWay ? " This covers the work already under way in this conversation: when the person's next message continues it, split what is left across the delegates and dispatch it without asking first." : '')
     return {
       isTextDisplayOnly: true,   // the person's card; `context` is what the model reads

@@ -48,6 +48,15 @@ test('the kind of work and "chosen automatically" are in the job file and in the
   assert.deepEqual([w.job().work, w.line().auto], [undefined, undefined]);
 });
 
+test('no --model: the provider\'s best model for the kind of work, from the same table as everything else', { skip }, (t) => {
+  const w = world(t), efforts = ['low', 'medium', 'high', 'xhigh'].map((effort) => ({ effort }));
+  writeFileSync(w.dir + '/.codex/models_cache.json', JSON.stringify({ client_version: '0.177.4', models: ['gpt-6.3-astra', 'gpt-6-luna'].map((slug) => ({ slug, visibility: 'list', description: slug, supported_reasoning_levels: efforts })) }));
+  const go = (...a) => { const r = w.node(['codex', '--job', 'j1', '--no-preflight', '--no-shadow-request', ...a]); assert.equal(r.status, 0, r.stderr); return [w.job().model, w.job().effort]; };
+  assert.equal(go('--work', 'hard')[0], 'gpt-6.3-astra');
+  assert.equal(go('--work', 'small')[0], 'gpt-6-luna');
+  assert.deepEqual(go('--work', 'small', '--effort', 'low'), ['gpt-6-luna', 'low']);
+});
+
 test('a signed-out Codex ends as AUTH with the line to type', { skip }, (t) => {
   const w = world(t);
   for (const said of ['unexpected status 401 Unauthorized: Missing bearer or basic authentication in header', 'Not logged in. Please run codex login', 'Your access token could not be refreshed. Please log out and sign in again.']) {
