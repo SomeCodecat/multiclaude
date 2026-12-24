@@ -40,6 +40,12 @@ test('every script, tab and command the documents name exists', () => {
   }
 });
 
+test('every command line for the runner in the skill says whether it may write: read-only, or in a worktree of its own', () => {
+  const blocks = read('skills/orchestrate/SKILL.md').split(/^\s*```.*$/m).filter((b) => /scripts\/dispatch\.mjs" [<$]/.test(b));
+  assert.ok(blocks.length >= 2);
+  for (const b of blocks) { assert.match(b, /--sandbox read-only/); if (/--edit/.test(b)) assert.match(b, /--edit --worktree --from-tree/); }
+});
+
 test('every section of the skill that a text of the plugin points at exists', () => {
   const have = new Set([...(read('skills/orchestrate/SKILL.md') + read(PI_DOC)).matchAll(/^## (\d+)\. /gm)].map((m) => m[1]));
   const files = spawnSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'scripts', 'hooks', 'addons', 'agents', 'skills'], { cwd: ROOT, encoding: 'utf8' }).stdout.split('\n').filter(Boolean);

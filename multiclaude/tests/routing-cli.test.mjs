@@ -1,7 +1,7 @@
 // scripts/routing.mjs from an empty home: which provider it names, what it counts, and the delegation switch.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, readFileSync, rmSync, existsSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, readFileSync, rmSync, existsSync, symlinkSync, utimesSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -59,6 +59,30 @@ test('a review goes to another provider than the one that wrote the code; a kept
   assert.match(r.left.find((x) => x.provider === 'codex').why, /wrote/);
   assert.match(h.json('pick', 'review', '--not', 'agy:signed out').left.find((x) => x.provider === 'agy').why, /signed out/);
   assert.equal(h.go('routing.mjs', ['pick', 'cooking']).status, 2);
+});
+
+test('a signed-out Vibe is left out and named; one whose budget is unknown is not', { skip }, (t) => {
+  const h = home(t, ['codex', 'vibe']);
+  mkdirSync(h.dir + '/.vibe', { recursive: true });
+  writeFileSync(h.dir + '/.vibe/model_catalog_cache.json', JSON.stringify({ s: { payload: { models: [{ id: 'mistral-5-0-flash', publisher: 'mistral', label: 'Mistral Flash', aliases: [], parameters: { reasoning: ['high'] }, capabilities: { function_calling: true }, recommended: true }] } } }));
+  const vibe = (more) => { writeFileSync(h.cache + '/usage.json', JSON.stringify({ at: Date.now(), vibe: { installed: true, pct: null, ...more } })); return h.json('pick', 'feature'); };
+  assert.ok(vibe({}).order.some((x) => x.provider === 'vibe'));
+  const r = vibe({ signedIn: false });
+  assert.ok(!r.order.some((x) => x.provider === 'vibe'));
+  assert.match(r.left.find((x) => x.provider === 'vibe').why, /signed out/);
+});
+
+test('a slow AGY holds nobody up: not asked when it is left out, an old list is good enough, and no list means a short wait', { skip }, (t) => {
+  const h = home(t), f = h.cache + '/agy-models.json', old = new Date(Date.now() - 30 * 86_400_000);
+  writeFileSync(h.dir + '/bin/agy', `#!${process.execPath}\nrequire('node:fs').appendFileSync(process.env.HOME + '/asked', 'x'); setTimeout(() => {}, 20_000);\n`, { mode: 0o755 });
+  utimesSync(f, old, old);
+  assert.ok(h.json('pick', 'review').order.some((x) => x.provider === 'agy'));
+  rmSync(f);
+  h.json('pick', 'review', '--not', 'agy'); h.json('pick', 'review', '--only', 'codex');
+  assert.equal(existsSync(h.dir + '/asked'), false);
+  const t0 = Date.now(), r = h.json('pick', 'review');
+  assert.ok(Date.now() - t0 < 5_000, `${Date.now() - t0} ms`);
+  assert.equal(r.order[0].provider, 'codex');
 });
 
 test('pick --only: the best model of one provider, also with its wallet full or its last jobs failed', { skip }, (t) => {

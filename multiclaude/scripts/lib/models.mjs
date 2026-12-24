@@ -84,12 +84,12 @@ export function cachedList(name, { cache, ttlSec }, read) {
   if (rows.length) publish(f, JSON.stringify(rows));
   return rows;
 }
-export function agyModels({ cache = true, ttlSec = 3600 } = {}) {
+export function agyModels({ cache = true, ttlSec = 3600, timeout = 30_000 } = {}) {
   agyFail = null;
-  return cachedList('agy-models.json', { cache, ttlSec }, askAgy);
+  return cachedList('agy-models.json', { cache, ttlSec }, () => askAgy(timeout));
 }
-function askAgy() {
-  const r = run('agy', ['models'], { timeout: 30000 });
+function askAgy(timeout) {
+  const r = run('agy', ['models'], { timeout });
   if (!r.ok || !r.stdout.trim()) {
     agyFail = agyRefusal(r);
     return [];

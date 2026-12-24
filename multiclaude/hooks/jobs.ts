@@ -2,7 +2,7 @@ import type { EngineInterface } from 'claude-code'
 import type { Job } from '../types'
 import { claimShadowRequests, reviewJobs, shadowParallel, shadowQueue } from './shadows'
 import { CANCEL_GRACE_MS, MAX_RUNNING, PANE, TAIL_LINES, WAKE_INLINE_CHARS, answers, delegateOf, fmtDur, hardKill, isLive, jobModel, logPush, logs, otherDir, patchJob, poolOf, queue, readCleared, readJobs, run, running, stripStamp, updateCleared, updateJobs, started } from './state'
-import { QUOTA_HOLD_MS, handOver, latestId, quotaHit } from './dispatch'
+import { QUOTA_HOLD_MS, handOver, handing, latestId, quotaHit } from './dispatch'
 import type { Pending, RunnerMeta } from './state'
 
 // ── the runner (timer context: outlives every dispatch) ──
@@ -100,7 +100,7 @@ async function runOne($: EngineInterface, p: Pending) {
   // Stopped by the hard kill, so the runner wrote no final status: `--cancel` closes a job file whose runner is gone.
   if (stopped && !proof) void $.process.run(['node', `${$.plugin.root}/scripts/dispatch.mjs`, '--cancel', p.id], { timeoutMs: 10_000 }).catch(() => undefined)
   const outFile = /\bout=([^\s\]]+)/.exec(proof)?.[1]
-  const status: Job['status'] = stopped ? 'cancelled'
+  let status: Job['status'] = stopped ? 'cancelled'
     : code === 0 ? 'done' : code === 3 ? 'denied' : code === 124 ? 'timeout' : code === 2 ? 'usage' : 'failed'
   const answer = out.trimEnd()
   answers.set(p.id, { code, answer, proof, tail: tail.slice(-8) })
@@ -134,8 +134,13 @@ async function runOne($: EngineInterface, p: Pending) {
     const until = Date.parse(/\buntil=([^\s\]]+)/.exec(proof)?.[1] ?? '')
     quotaHit.set(p.delegate === 'agy' ? /\bpool=(\w+)/.exec(proof)?.[1] ?? poolOf(ran?.[1] ?? '') : p.delegate, { at: Date.now(), until: Number.isFinite(until) && until > Date.now() ? until : Date.now() + QUOTA_HOLD_MS })
   }
-  const handed = stopped || status === 'done' ? '' : await handOver($, p, proof, diag)
+  let handed = stopped || status === 'done' ? '' : await handOver($, p, proof, diag)
   if (handed === 'moved') return
+  if (handed === 'cancelled') {
+    handed = '\nCancelled by dispatch_cancel before the next provider started.'
+    status = 'cancelled'
+    await patchJob($, p.id, j => ({ ...j, status: 'cancelled', step: 'cancelled before the next provider started' }))
+  }
   const who = vibe ? `vibe ${jobModel(vibe)}` : p.who ?? p.delegate
   $.ui.toast(`${who} ${status}: ${p.label}`)
   // a pairs review: its `VERDICT <pair> <grade>` lines are recorded as ratings of those pi runs
@@ -168,7 +173,7 @@ async function runOne($: EngineInterface, p: Pending) {
     : status === 'cancelled' ? `\n${pi ? 'TRIAL delegate: if' : 'If'} you stopped it because it was stuck or off-task, record that — dispatch_grade({ id: "${p.id}", grade: "fail", note: "why" }); partial edits may be in the tree (git status).`
     : `${looped ? '\nThe loop guard stopped it: partial edits may be in the tree (git status). Dispatch it again narrower (one file, the exact test command) or to another provider.' : ''}\n${pi ? 'TRIAL delegate — nothing from pi is accepted unjudged. ' : ''}Check it yourself (read the diff, run the tests, hold its claims against the files), then grade it once: dispatch_grade({ id: "${p.id}", grade: "pass" | "rework" | "fail", gates: "what you ran and what it showed", note: "why" }) — pass = accepted as delivered · rework = usable only after a fix · fail = thrown away.`
   // An automatic edit job worked in a worktree of its own: how its result gets here.
-  const tree = p.dropAfter ? /\bworktree=(\S+?) base=(\w+)/.exec(proof) : null
+  const tree = p.dropAfter ? /\bworktree=(.+?) base=(\w+)/.exec(proof) : null
   const script = `node "${$.plugin.root}/scripts/dispatch.mjs"`
   const take = !tree ? '' : /\bchanged=0\b/.test(proof) ? `\nIt changed no file. Remove its worktree: ${script} --drop ${p.id}`
     : `\nIts changes are in a worktree, not here yet. Read them: git -C "${tree[1]}" add -A && git -C "${tree[1]}" diff --cached ${tree[2]}\nTake them over: ${script} --take ${p.id}   ·   throw them away: ${script} --drop ${p.id}`
@@ -257,6 +262,8 @@ export async function cancelJob($: EngineInterface, id: string) {
     await updateJobs($, list => list.map((j): Job => (j.id === id ? { ...j, status: 'cancelled', endedAt: Date.now(), step: 'cancelled before start' } : j)))
     return `job ${id} removed from the queue`
   }
+  const between = handing.get(id)
+  if (between) { between.cancelled = true; return `job ${id}: cancelled; it does not go on to another provider` }
   const r = running.get(id)
   if (r) { r.stop(); return `job ${id}: cancel requested — its runner stops the delegate within a few seconds and records CANCELLED; the final status follows in the wake-up message` }
   // A runner this module did not start (backgrounded Bash, an mc-* forwarder, another session):
@@ -272,7 +279,7 @@ export async function cancelJob($: EngineInterface, id: string) {
   await $.fs.write(`${run.jobsDir}/${safe}.cancel`, String(Date.now()))
   return `job ${safe}: cancel requested — its runner stops the delegate within 2 s and records CANCELLED (dispatch_status({ id: "${safe}" }) shows it; a runner that already died never answers)`
 }
-export const canCancel = (j: Job) => running.has(j.id) || queue.some(p => p.id === j.id) || (j.source === 'runner' && isLive(j))
+export const canCancel = (j: Job) => running.has(j.id) || handing.has(j.id) || queue.some(p => p.id === j.id) || (j.source === 'runner' && isLive(j))
 export async function extendJob($: EngineInterface, id: string, seconds: number) {
   const safe = (await latestId($, String(id ?? ''))).replace(/[^A-Za-z0-9_.-]+/g, '_')
   const sec = Math.round(Number(seconds))

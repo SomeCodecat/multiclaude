@@ -18,7 +18,8 @@ import { existsSync, readFileSync, mkdirSync, rmdirSync, rmSync } from 'node:fs'
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
-import { stamp, fmtDur, inHerdr } from './lib/mc.mjs';
+import { stamp, fmtDur, inHerdr, which } from './lib/mc.mjs';
+import { agyModels } from './lib/models.mjs';
 import { cacheDir as cacheDirOf } from './lib/dirs.mjs';
 import { delegation } from './lib/delegation.mjs';
 import { dirLock, mtimeMs as mtime, publish, readJson, sleep, writeAtomic } from './lib/files.mjs';
@@ -261,6 +262,7 @@ if (isRefresh) {
   // The runner prices a run off the cached list-price table (cost≈$… on the proof line); keep it
   // at most a day old here too, so that works without the usage tracker ever having run.
   try { await refreshPrices(); } catch { /* offline: the old table stays */ }
+  if (which('agy')) agyModels();   // the choice of a provider reads the kept list only
   process.exit(0);
 }
 

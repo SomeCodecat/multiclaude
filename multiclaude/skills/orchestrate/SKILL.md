@@ -94,7 +94,10 @@ as described here; if it is refused, use the runner and tell the person that a n
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/routing.mjs" pick feature --edit     # who: the first entry of "order"
-node "${CLAUDE_PLUGIN_ROOT}/scripts/dispatch.mjs" <provider> --model <id> --effort <e> [--edit] \
+# <mode>, always one of the two:
+#   it edits: --edit --worktree --from-tree      (Codex: --worktree --from-tree)
+#   it reads: nothing                            (Codex: --sandbox read-only, else it may write)
+node "${CLAUDE_PLUGIN_ROOT}/scripts/dispatch.mjs" <provider> --model <id> --effort <e> <mode> \
     --work feature --auto --job auto --label "<short task>" --out /tmp/mc_<name>.md <<'MC_TASK'
 <task text>
 MC_TASK
@@ -142,7 +145,7 @@ grades decide who gets this kind of work next. Not graded: a job refused for quo
 1. One writer at a time in a folder: while an edit job works in a folder, neither you nor another job edits there.
 2. **An automatic edit job works in its own worktree**, started from the files as they are, uncommitted ones
    included. So several can run at once, and you may go on working. Its wake carries the commands: read the diff,
-   then `dispatch.mjs --take <id>` puts the changes into the checkout (all or nothing, not staged, not committed), or
+   then `dispatch.mjs --take <id>` puts the changes into the checkout (all or nothing, not staged, not committed; refused when one of its files has changed here since), or
    `--drop <id>` throws them away. Check before you take over, test after it. Take them over one by one.
 3. Files git ignores (`node_modules`, `.venv`, build output) are not in a worktree. Give the install command in the
    prompt, and a free port when the job starts a server; or `worktree: false` when it must work in the folder itself.
@@ -186,7 +189,7 @@ yes: ask one question, with the rough number of jobs, against plain parallel dis
 
   ```js
   agent(`Run exactly this one Bash command in the foreground and return its complete output, stdout and stderr:
-  node "${PLUGIN_ROOT}/scripts/dispatch.mjs" ${provider} --model ${model} --work review --auto --job auto --label "${it.id}" <<'MC_TASK'
+  node "${PLUGIN_ROOT}/scripts/dispatch.mjs" ${provider} --model ${model} ${provider === 'codex' ? '--sandbox read-only ' : ''}--work review --auto --job auto --label "${it.id}" <<'MC_TASK'
   ${it.task}
   MC_TASK`, { model: 'haiku', effort: 'low', label: `${provider}:${model}:${it.id}` })
   ```

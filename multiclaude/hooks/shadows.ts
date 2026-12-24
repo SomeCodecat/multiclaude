@@ -1,6 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 import type { Job } from '../types'
 import { pump } from './jobs'
+import { runRouting } from './loaders'
 import { briefOf, run, shortId, updateJobs } from './state'
 import type { Pending } from './state'
 
@@ -73,6 +74,13 @@ export const READ_ONLY_AGENT = /^(Explore|Plan|mythos-review)$/
 export type ShadowOf = { of: string; prompt: string; label: string; edit: boolean; cwd?: string; base?: string | null; asOf?: number; deadline?: number }
 export async function enqueueShadow($: EngineInterface, s: ShadowOf): Promise<string | null> {
   if (!shadowsOn() || run.piReady !== true || !s.prompt.trim() || s.prompt.length > SHADOW_PROMPT_MAX || shadowQueue.length >= shadowWaiting()) return null
+  // Switched off for the project: its tasks and files go to nobody. No answer counts as off.
+  try {
+    for (const where of [[], ...(s.cwd && s.cwd !== run.myProject ? [['--cwd', s.cwd]] : [])]) {
+      const d = JSON.parse((await runRouting($, ['delegation', 'status', '--json', ...where], 3_000)).stdout) as { on?: boolean }
+      if (d.on !== true) return null
+    }
+  } catch { return null }
   const id = shortId()
   const band = shadowBand(run.shadowCount++)
   const label = `shadow · ${s.label}`.slice(0, 60)

@@ -252,6 +252,15 @@ test('Vibe: defaults to the flagship, edit auto-approves, record opt-out and no 
   assert.ok(!existsSync(s.records));
 });
 
+test('Vibe: named with a kind of work, its best model for that work; without one, its own default', { skip: !unix }, (t) => {
+  const s = sandbox(t);
+  s.write(path.join(s.vibe, 'model_catalog_cache.json'), { sample: { payload: { models: [
+    row('mistral-5-0-flash', ['high'], { publisher: 'mistral', label: 'Mistral Flash', recommended: true }), row('zai-glm-5-3', ['high'], { publisher: 'zai', label: 'GLM 5.3' })] } } });
+  const used = (...a) => { const r = s.invoke('dispatch.mjs', ['vibe', '--no-preflight', ...a], 'ok'); return /model=(\S+)/.exec(r.stderr.split('\n').find((l) => l.startsWith('[dispatch ')) || r.stderr)?.[1]; };
+  assert.equal(used(), 'mistral-5-0-flash');
+  assert.equal(used('--work', 'hard'), 'zai-glm-5-3');
+});
+
 test('Vibe: unknown locally and a stale model refused by the CLI both re-probe', { skip: !unix }, (t) => {
   const s = sandbox(t);
   const bad = s.go('ok', '--model', 'retired');

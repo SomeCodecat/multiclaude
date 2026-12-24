@@ -10,7 +10,7 @@
   "plugins": [
     {
       "name": "multiclaude",
-      "description": "Orchestrator + quota: a native dispatch tool and Jobs tab that run Codex/AGY on their own quotas (no forwarder agents), model bands derived from the live catalogs, acceptance gates, quota re-routing, a usage readout (/multiclaude:quota) with real AGY pool % , a setup/health check (/multiclaude:setup), and wallet-headroom hooks before each dispatch.",
+      "description": "Hands work from Claude Code to Codex, Antigravity (Gemini) and Mistral Vibe on their own quotas: Claude names the kind of work, the plugin picks the model by user ratings, your own grades and the room left, and a refused job goes to the next provider. One window (/multiclaude) for jobs, wallets, usage, results and setup; several Claude accounts as one wallet.",
       "version": "2.22.5",
       "author": {
         "name": "SomeCodecat"

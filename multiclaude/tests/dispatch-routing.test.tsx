@@ -10,7 +10,7 @@ const VIBE: Choice = { provider: 'vibe', pool: 'vibe', model: 'mistral-x', name:
 const ok = (d: string, more = '') => [`[dispatch ${d} model=m status=SUCCESS tokens=5 dur=1.0s${more}]`, 0] as const
 const no = (d: string, status: string, more = '') => [`[dispatch ${d} model=m status=${status} tokens=0 dur=0.1s ${more}]`, 1] as const
 
-const world = (on: On, o: { runs: Record<string, readonly [string, number] | (() => readonly [string, number])>; order?: Choice[]; delegation?: { on: boolean; by: string }; facts?: Record<string, unknown> }) => {
+const world = (on: On, o: { runs: Record<string, readonly [string, number] | (() => readonly [string, number])>; order?: Choice[]; delegation?: { on: boolean; by: string }; facts?: Record<string, unknown>; beforePick?: (n: number) => Promise<void> | undefined }) => {
   const seen = { spawned: [] as string[][], submitted: [] as string[], picks: [] as string[], ran: [] as string[], prompts: [] as string[] }
   on('tool.register', (_, e) => ({ value: { tool: `mcp__multiclaude__${e.name}` } }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
@@ -22,9 +22,10 @@ const world = (on: On, o: { runs: Record<string, readonly [string, number] | (()
   on('ui.toast', () => ({ value: undefined }))
   on('ui.status', () => ({ value: undefined }))
   on('prompt.submit', (_, e) => { seen.submitted.push(e.text); return { text: e.text } })
-  on('process.run', (_, e) => {
+  on('process.run', async (_, e) => {
     const a = [...e.argv], s = a.join(' ')
     let stdout = ''
+    if (/routing\.mjs pick/.test(s)) await o.beforePick?.(seen.picks.length)
     if (/usage-snapshot\.mjs/.test(s) && a.includes('--json')) stdout = JSON.stringify(o.facts ?? {})
     else if (/routing\.mjs pick/.test(s)) {
       seen.picks.push(a.slice(a.indexOf('pick') + 1).join(' '))
@@ -32,7 +33,8 @@ const world = (on: On, o: { runs: Record<string, readonly [string, number] | (()
       const full = a.flatMap((x, i) => (x === '--full' ? [String(a[i + 1]).split(':')[0]] : []))
       const order = (o.order ?? [CODEX, AGY, VIBE]).filter(c => !not.includes(c.provider) && !full.includes(c.pool))
       stdout = JSON.stringify({ order, left: [], delegation: o.delegation ?? { on: true, by: 'default' } })
-    } else seen.ran.push(s)
+    } else if (a.includes('--jobs-dir')) stdout = '/jobs'
+    else seen.ran.push(s)
     return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   on('process.spawn', async function* (_, e) {
@@ -47,6 +49,19 @@ const world = (on: On, o: { runs: Record<string, readonly [string, number] | (()
   })
   return seen
 }
+const PANE = {
+  plugin: 'multiclaude',
+  component: 'Pane',
+  requestId: 'multiclaude',
+  props: {
+    title: 'multiclaude',
+    isFocused: false,
+    bodyColumns: 60,
+    placement: 'dock',
+    scroll: { offset: 0, bodyRows: 20 },
+    view: {},
+  },
+} as const
 const start = { cwd: '/w', surface: 'terminal', isInteractive: true } as const
 const until = async (f: () => boolean) => { for (let i = 0; i < 300 && !f(); i++) await new Promise(r => setTimeout(r, 5)) }
 const flag = (argv: string[] | undefined, name: string) => (argv?.includes(name) ? argv[argv.indexOf(name) + 1] : undefined)
@@ -161,6 +176,70 @@ test('a named provider falls back too, fallback "none" keeps it; a bad result or
   codex = no('codex', 'CAPACITY', 'changed=0')
   const r = await go({ delegate: 'codex', model: 'gpt-x', fallback: 'none' })
   expect(r.deny ?? providers(s).join()).toMatch(/out of quota|^codex$/)
+})
+
+test('a refused edit job is moved on only on proof: no worktree was made, a "preflight" in the error text, changed local config', async ($, on) => {
+  let proof = ''
+  const s = world(on, { runs: { codex: () => no('codex', 'CAPACITY', proof), agy: ok('agy') } })
+  await $.session.start(start)
+  const go = async (x: Record<string, unknown>) => { s.spawned.length = 0; s.submitted.length = 0; await call($, x); await until(() => s.submitted.length > 0); return providers(s) }
+  proof = 'changed=?'   // asked for a worktree, but outside a repository there is none
+  expect(await go({ delegate: 'codex', model: 'gpt-x', worktree: true })).toEqual(['codex'])
+  expect(s.submitted[0]).toMatch(/not moved on/)
+  for (proof of ['error="preflight quota exceeded" changed=2', 'error="changed=0 files" changed=2', 'changed=0 envChanged=.env.local'])
+    expect(await go({ delegate: 'codex', model: 'gpt-x' })).toEqual(['codex'])
+  proof = 'preflight pool=codex reroute=§5 changed=?'
+  expect(await go({ delegate: 'codex', model: 'gpt-x' })).toEqual(['codex', 'agy'])
+})
+
+test('cancelled while the next provider is being chosen: nobody else starts', async ($, on) => {
+  let go = () => {}
+  const held = new Promise<void>(r => { go = r })
+  const s = world(on, { runs: { codex: no('codex', 'CAPACITY'), agy: ok('agy') }, beforePick: n => (n > 0 ? held : undefined) })
+  await $.session.start(start)
+  const r = await call($, { work: 'review' }), id = /job (\S+?):/.exec(String(r.result))?.[1]
+  await until(() => s.spawned.length > 0)
+  await new Promise(x => setTimeout(x, 30))
+  const c = await $.tool.call({ tool: 'mcp__multiclaude__dispatch_cancel', id } as never) as { result?: string }
+  expect(String(c.result)).toMatch(/cancel/i)
+  expect(String(c.result)).not.toMatch(/nothing to cancel/)
+  go()
+  await until(() => s.submitted.length > 0)
+  await new Promise(x => setTimeout(x, 30))
+  expect(providers(s)).toEqual(['codex'])
+  expect(s.submitted[0]).toMatch(/CANCELLED/)
+})
+
+test('read live at 90 % or more: an automatic job goes to the next one, a named job runs with a note', async ($, on) => {
+  const s = world(on, { runs: { codex: ok('codex'), agy: ok('agy') }, facts: { codex: { windows: [{ label: 'wk', pct: 95 }], exhausted: false } } })
+  await $.session.start(start)
+  expect(String((await call($, { work: 'review' })).result)).toMatch(/^dispatched job \S+ AGY Gemini X/)
+  expect(String((await call($, { delegate: 'codex', model: 'gpt-x' })).result)).toMatch(/95% used/)
+})
+
+test('the first id still finds a moved job after the finished rows were cleared', async ($, on) => {
+  const s = world(on, { runs: { codex: no('codex', 'CAPACITY'), agy: ok('agy') } })
+  let files: string[] = []
+  on('fs.read', (_, e) => { const f = e.path.split('/').pop() ?? ''; if (!files.includes(f)) throw new Error('ENOENT'); return { value: '{}' } })
+  await $.session.start(start)
+  const id = /job (\S+?):/.exec(String((await call($, { work: 'review' })).result))?.[1]
+  await until(() => s.submitted.length > 0)
+  files = [`${id}.json`, `${id}-2.json`]
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await $.command.run({ command: 'multiclaude', args: 'jobs' } as never)
+  await ui.press({ key: 'clear' })
+  await call($, { work: 'review', reviewOf: id })
+  expect(s.picks.at(-1)).toContain(`--review-of ${id}-2`)
+  await ui.unmount()
+})
+
+test('a worktree in a folder with a space: the wake still says how to take the changes over', async ($, on) => {
+  const s = world(on, { runs: { codex: ok('codex', ' changed=2 worktree=/Users/Some Name/proj/.claude/worktrees/mc-j base=0123') } })
+  await $.session.start(start)
+  await call($, { work: 'feature', edit: true })
+  await until(() => s.submitted.length > 0)
+  expect(s.submitted[0]).toContain('git -C "/Users/Some Name/proj/.claude/worktrees/mc-j"')
+  expect(s.submitted[0]).toMatch(/--take/)
 })
 
 test('a failed run, a timeout and a bad answer stay where they are', async ($, on) => {

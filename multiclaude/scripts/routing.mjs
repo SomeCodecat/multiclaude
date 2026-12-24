@@ -25,11 +25,12 @@ const usage = (why) => { process.stderr.write(`routing: ${why}\n`); process.exit
 const CACHE = cacheDir(), JOBS = path.join(CACHE, 'jobs');
 const HOUR = 3_600_000;
 
-// The models of today, without older generations. The lists are the cached ones: this runs before every job.
+// The models of today, without older generations. The lists are the cached ones, however old (the wallet refresh
+// renews AGY's): this runs before every job, and a slow CLI must not hold up the others.
 export function currentModels(have) {
   const out = [];
   if (have.codex) for (const m of codexCurrent(codexCatalog())) out.push({ provider: 'codex', pool: 'codex', id: m.slug, efforts: m.efforts, stem: m.slug.replace(/-\d+(\.\d+)*/, '') });
-  if (have.agy) for (const f of agyCurrent(agyModels({ ttlSec: 7 * 86_400 }))) out.push({ provider: 'agy', ...f });
+  if (have.agy) for (const f of agyCurrent(agyModels({ ttlSec: Infinity, timeout: 3_000 }))) out.push({ provider: 'agy', ...f });
   if (have.vibe) for (const m of resolveVibeTiers()) if (m.role !== 'legacy') out.push({ provider: 'vibe', pool: 'vibe', id: m.id, efforts: m.efforts, stem: m.tier });
   return out;
 }
@@ -43,15 +44,17 @@ function running() {
 }
 const writerOf = (job) => readJson(path.join(JOBS, `${job.replace(/[^A-Za-z0-9_.-]+/g, '_')}.json`))?.delegate || runLines().findLast((r) => r.job === job)?.delegate;
 
-function state() {
+function state(skip = []) {
   const have = Object.fromEntries(PROVIDERS.map((p) => [p, !!which(p)]));
   const down = Object.fromEntries(PROVIDERS.filter((p) => !have[p]).map((p) => [p, 'not installed']));
+  for (const p of skip) have[p] = false;   // nobody asks for its models
   const pending = (one('--pending') || '').split(',').filter(Boolean).map((x) => { const [job, delegate, work] = x.split(':'); return { job, delegate, work, auto: true, ts: new Date().toISOString() }; });
   const live = running(), logged = runLines();
   const seen = new Set([...live, ...logged].map((r) => r.job));
   // grades.jsonl is the scorecard's working copy; ratings.jsonl keeps them for good.
   const grades = [...readJsonl(path.join(CACHE, 'grades.jsonl')).map((g) => ({ ...g, ts: g.gradedAt || g.ts })), ...readRatings()];
   const facts = settleFacts(readJson(path.join(CACHE, 'usage.json')) || {});
+  if (facts.vibe?.signedIn === false) down.vibe ??= 'signed out';
   const wallets = walletsOf(facts);
   for (const x of all('--full')) { const [pool, until] = x.split(':'); wallets[pool] = [...(wallets[pool] || []), { used: 100, reset: +until || null, len: 86_400_000 }]; }
   return { models: currentModels(have), down, wallets, runs: [...logged, ...live, ...pending.filter((r) => !seen.has(r.job))], grades };
@@ -67,8 +70,7 @@ if (args[0] === 'delegation') {
   const exclude = Object.fromEntries(all('--not').map((x) => { const i = x.indexOf(':'); return i < 0 ? [x, 'left out by the call'] : [x.slice(0, i), x.slice(i + 1)]; }));
   const wrote = one('--review-of') && writerOf(one('--review-of'));
   if (wrote) exclude[wrote] = 'it wrote the code';
-  const s = state(), only = one('--only');
-  if (only) s.models = s.models.filter((m) => m.provider === only);
+  const only = one('--only'), s = state(PROVIDERS.filter((p) => (only ? p !== only : p in exclude)));
   let r = choose({ kind: args[1], ...s, exclude, sensitive: args.includes('--sensitive'), edit: args.includes('--edit') });
   // One provider asked for by name: its best model, also when it is full or its last jobs failed.
   if (only && !r.order.length) r = choose({ kind: args[1], models: s.models, down: s.down });

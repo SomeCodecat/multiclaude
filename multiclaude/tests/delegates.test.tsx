@@ -971,7 +971,7 @@ test('the Results tab shows each model from scorecard.mjs --json; p changes the 
 })
 
 // ── shadows (setting 8): a pi run beside every agent, for the record only ──
-const SHADOW_ENGINE = (on: Parameters<Parameters<typeof test>[1]>[1], o: { stored?: Record<string, unknown>; ready?: boolean; review?: string; clock?: boolean; pi?: boolean; switchedOn?: boolean } = {}) => {
+const SHADOW_ENGINE = (on: Parameters<Parameters<typeof test>[1]>[1], o: { stored?: Record<string, unknown>; ready?: boolean; review?: string; clock?: boolean; pi?: boolean; switchedOn?: boolean; delegation?: boolean } = {}) => {
   const ran: { argv: string[]; stdin?: string }[] = []
   const spawned: string[][] = []
   const submitted: string[] = []
@@ -985,6 +985,7 @@ const SHADOW_ENGINE = (on: Parameters<Parameters<typeof test>[1]>[1], o: { store
     const isReady = /shadow\.mjs ready$/.test(a)
     const stdout = /addons\.mjs start/.test(a) ? JSON.stringify({ pi: o.pi !== false, switchedOn: !!o.switchedOn })
       : isReady ? 'pi: ready — lo l · med m · hi h\n'
+      : /routing\.mjs delegation/.test(a) ? JSON.stringify({ on: o.delegation !== false, by: 'default' })
       : a === 'git rev-parse HEAD' ? '0123456789abcdef0123456789abcdef01234567\n'
       : / snap( |$)/.test(a) && /shadow\.mjs/.test(a) ? '{"commit":"0123456789abcdef0123456789abcdef01234567","head":"fedcba9876543210fedcba9876543210fedcba98","snapshot":true}\n'
       : a.includes('review-prompt') ? (o.review ?? 'NO_PAIRS in the last 30d: a pair needs a shadow that ran\n')
@@ -1137,6 +1138,20 @@ test('settings key 9 shows non-preset parallel values and cycles 1, 2, 4, 8', as
     expect(stored.settings).toMatchObject({ shadowParallel: slots })
   }
   await ui.unmount()
+})
+
+test('delegation switched off for the project: nothing goes to pi either, no subagent\'s task and no named job\'s', async ($, on) => {
+  const { spawned, ran } = SHADOW_ENGINE(on, { stored: { settings: { shadow: true } }, delegation: false })
+  on('agent.spawn', () => ({ model: 'claude-sonnet-5-5', agentId: 'ag-off' }))
+  on('process.spawn', async function* (_, e) { spawned.push([...e.argv]); return { value: { code: 0, signal: null } } })
+  await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true })
+  await until(() => ran.some(x => /shadow\.mjs ready$/.test(x.argv.join(' '))))
+  await $.agent.spawn({ tool_use_id: 't1', provider: 'core', parentModel: 'claude-opus-5-5', description: 'look', prompt: 'read the secret code', subagentType: 'general-purpose' } as never)
+  await $.tool.call({ tool: 'mcp__multiclaude__dispatch', delegate: 'codex', model: 'gpt-test', prompt: 'x', label: 'y' } as never)
+  await until(() => spawned.length > 0)
+  await new Promise(r => setTimeout(r, 50))
+  expect(spawned.map(a => a[2])).toContain('codex')
+  expect(spawned.map(a => a[2])).not.toContain('pi')
 })
 
 test('shadows are off by default: a dispatch and a subagent start no pi run', async ($, on) => {

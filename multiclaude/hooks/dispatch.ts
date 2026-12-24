@@ -54,8 +54,8 @@ export const untilText = (ms: number | null | undefined, now: number) => {
   const min = Math.round((ms - now) / 60_000), d = new Date(ms).toISOString()
   return ` until ${min < 24 * 60 ? d.slice(11, 16) + ' UTC' : d.slice(0, 10)} (in ${min < 90 ? min + ' min' : min < 48 * 60 ? Math.round(min / 60) + ' h' : Math.round(min / 1440) + ' d'})`
 }
-// → `out`: this wallet is empty (and until when) · `deny`: the same as a refusal · `note`: nearly empty.
-export async function walletGate($: EngineInterface, delegate: Job['delegate'], model: string, hasFallback: boolean, waitMs = 7_000): Promise<{ deny?: string; note?: string; out?: { pool: string; text: string; until: number } }> {
+// → `out`: this wallet is empty (and until when) · `deny`: the same as a refusal · `note`, `near`: nearly empty.
+export async function walletGate($: EngineInterface, delegate: Job['delegate'], model: string, hasFallback: boolean, waitMs = 7_000): Promise<{ deny?: string; note?: string; near?: string; out?: { pool: string; text: string; until: number } }> {
   if (delegate === 'pi' || delegate === 'claude') return {}
   const pool = delegate === 'agy' ? poolOf(model) : delegate
   let f: Headroom = {}
@@ -88,7 +88,7 @@ export async function walletGate($: EngineInterface, delegate: Job['delegate'], 
     return { out: { pool, until: blocked || now + QUOTA_HOLD_MS, text: `${name} is out of quota${untilText(blocked, now)}` }, deny: `dispatch refused — nothing was started: the ${name} wallet is out of quota${untilText(blocked, now)}. ${pool === 'codex' ? 'Every Codex model shares it' : pool === 'vibe' ? 'Every Vibe tier shares it' : `Every ${pool}-pool AGY model shares it`}, so another model or effort of the same wallet fails the same way; do not dispatch to it again before then.${others} Leave out fallback: "none" to let the next provider take it, or do it yourself.` }
   }
   const top = pool === 'codex' ? Math.max(-1, ...(f.codex?.windows ?? []).map(w => w.pct ?? -1)) : pool === 'vibe' ? f.vibe?.pct ?? -1 : Math.max(a?.fiveHour ?? -1, a?.weekly ?? -1)
-  return top >= NEAR_FULL ? { note: `\nHeadroom: the ${name} wallet is at ${Math.round(top)}% used — this job may end QUOTA part-way. Keep it small.${others}` } : {}
+  return top >= NEAR_FULL ? { near: pool, note: `\nHeadroom: the ${name} wallet is at ${Math.round(top)}% used — this job may end QUOTA part-way. Keep it small.${others}` } : {}
 }
 
 // A provider whose sign-in was missing a moment ago: not chosen again for 10 minutes.
@@ -127,8 +127,9 @@ async function pick($: EngineInterface, s: Spec, id: string): Promise<Picked | n
 }
 // Who takes the job now: the choice, checked against its wallet read live. `until`: when the caller must have an answer.
 async function place($: EngineInterface, s: Spec, id: string, until: number): Promise<{ choice: Choice; others: Choice[]; note: string } | { deny: string }> {
+  const near = new Set<string>()
   try {
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 8; i++) {
       const p = await pick($, s, id)
       if (!p) return { deny: 'dispatch: the choice of a provider failed (scripts/routing.mjs). Name one: delegate "codex", "agy" or "vibe".' }
       if (!s.named && p.delegation && !p.delegation.on) return { deny: `dispatch: delegation is switched off for this project${p.delegation.by === 'CLAUDE.md' ? ' (CLAUDE.md says "orchestrate: off")' : ' (/multiclaude models)'}. Do the work yourself. Only a job the person asks for by name runs: pass delegate.` }
@@ -136,7 +137,12 @@ async function place($: EngineInterface, s: Spec, id: string, until: number): Pr
       if (!c) return { deny: `dispatch: nobody can take this now. ${p.left.map(l => `${NAME[l.provider] ?? l.provider}: ${l.why}`).join(' · ')}. Do it yourself, or name a provider.` }
       const wait = until - Date.now()
       const gate = wait > 1_500 ? await walletGate($, c.provider, c.model, false, Math.min(7_000, wait)) : {}   // else the runner's own check stands
-      if (!gate.out) return { choice: c, others: p.order.slice(1), note: gate.note ?? '' }
+      if (gate.near) {   // 90 % or more gets nothing unasked. The live figures are kept now, so the next choice knows them
+        if (near.has(gate.near)) s.full.set(gate.near, Date.now() + QUOTA_HOLD_MS)
+        near.add(gate.near)
+        continue
+      }
+      if (!gate.out) return { choice: c, others: p.order.slice(1), note: '' }
       if (s.full.has(gate.out.pool)) s.not.set(c.provider, 'out of quota')
       s.full.set(gate.out.pool, gate.out.until)
     }
@@ -245,17 +251,21 @@ export function refusal(proof: string, diag: string): string {
   if (status === 'AUTH' || (!proof && /is not signed in/.test(diag))) return 'signed out'
   return ''
 }
-// → 'moved' (nobody is woken), or what to add to the wake.
-export async function handOver($: EngineInterface, p: Pending, proof: string, diag: string): Promise<'moved' | string> {
+// Jobs between two providers: neither queued nor running, but still to be cancelled.
+export const handing = new Map<string, { cancelled: boolean }>()
+// → 'moved' (nobody is woken), 'cancelled', or what to add to the wake.
+export async function handOver($: EngineInterface, p: Pending, proof: string, diag: string): Promise<'moved' | 'cancelled' | string> {
+  const said = proof.replace(/"[^"]*"/g, '""')   // without the provider's own words
   const s = p.spec, why = refusal(proof, diag)
   if (!s || !why || p.delegate === 'pi') return ''
   if (why === 'signed out') signedOut.set(p.delegate, Date.now() + QUOTA_HOLD_MS)
   const moves = [...s.moves, { id: p.id, who: p.who ?? p.delegate, why }]
   const told = moves.length > 1 ? `\nWho refused: ${moves.map(m => `${m.who}: ${m.why}`).join(' · ')}.` : ''
   if (s.input.fallback === 'none') return ''
-  const changed = /\bchanged=(\d+|\?)/.exec(proof)?.[1]
-  if (s.edits && !p.ownWorktree && changed !== '0' && !/\bpreflight\b/.test(proof)) {
-    return `${told}\nThe job was not moved on: it ${changed && changed !== '?' ? `had changed ${changed} file(s) here` : 'may have made changes here'}, and a second one must not start on top of them. Look at git status, keep or undo the changes, then dispatch the rest.`
+  const changed = /\bchanged=(\d+|\?)/.exec(said)?.[1], config = /\benvChanged=(\S+)/.exec(said)?.[1]
+  const apart = p.ownWorktree && /\bworktree=\//.test(said.replace(/=[A-Za-z]:[\\/]/g, '=/'))   // asked for one, and it was made
+  if (s.edits && !apart && !/ dur=\S+ preflight\b/.test(said) && (changed !== '0' || config)) {
+    return `${told}\nThe job was not moved on: it ${config ? `had changed local config (${config})` : changed && changed !== '?' ? `had changed ${changed} file(s) here` : 'may have made changes here'}, and a second one must not start on top of them. Look at git status, keep or undo the changes, then dispatch the rest.`
   }
   if (moves.length > MAX_MOVES) return told
   // Quota is one pool's; overload and a missing sign-in are the whole provider's.
@@ -264,7 +274,10 @@ export async function handOver($: EngineInterface, p: Pending, proof: string, di
   if (why === 'out of quota') next.full.set(pool, quotaHit.get(pool)?.until ?? Date.now() + QUOTA_HOLD_MS)
   else next.not.set(p.delegate, why)
   const id = `${moves[0]?.id ?? p.id}-${moves.length + 1}`
-  const to = await place($, next, id, Date.now() + 30_000)
+  const between = { cancelled: false }
+  handing.set(p.id, between)
+  const to = await place($, next, id, Date.now() + 30_000).finally(() => handing.delete(p.id))
+  if (between.cancelled) return 'cancelled'
   if ('deny' in to) return `${told}\nNobody else could take it. ${to.deny.replace(/^dispatch: /, '')}`
   if (p.dropAfter) void $.process.run(['node', `${$.plugin.root}/scripts/dispatch.mjs`, '--drop', p.id], { timeoutMs: 30_000 }).catch(() => undefined)
   if (reviewJobs.delete(p.id)) reviewJobs.add(id)
@@ -278,5 +291,9 @@ export async function handOver($: EngineInterface, p: Pending, proof: string, di
 export async function latestId($: EngineInterface, id: string): Promise<string> {
   const list = await readJobs($)
   for (let i = 0; i < 4; i++) { const to = list.find(j => j.id === id)?.movedTo; if (!to) break; id = to }
+  // Its row was cleared: the replacements are named after the first id, and each has its job file.
+  if (run.jobsDir && /^[A-Za-z0-9_.]+$/.test(id) && !list.some(j => j.id === id)) {
+    for (let n = MAX_MOVES + 1; n > 1; n--) if (await $.fs.read(`${run.jobsDir}/${id}-${n}.json`).then(() => true, () => false)) return `${id}-${n}`
+  }
   return id
 }

@@ -2,7 +2,7 @@
 // edit jobs in a worktree of the current state that is taken over or dropped with one command. Fake codex.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, appendFileSync, writeFileSync, readFileSync, existsSync, rmSync, symlinkSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -16,6 +16,7 @@ if (process.argv.includes('--version')) { console.log('codex-cli 0.177.4'); proc
 if (process.argv[2] !== 'exec') process.exit(1);
 fs.readFileSync(0);
 fs.writeFileSync(process.env.HOME + '/seen', JSON.stringify({ cwd: process.cwd(), files: fs.readdirSync('.').sort(), a: fs.existsSync('a.txt') ? fs.readFileSync('a.txt', 'utf8') : null }));
+if (process.env.FAKE_JS) (0, eval)(process.env.FAKE_JS)(fs);
 if (process.env.FAKE_WRITE) { fs.writeFileSync('made.txt', 'new\\n'); if (fs.existsSync('a.txt')) fs.appendFileSync('a.txt', 'by codex\\n'); }
 if (process.env.FAKE_ERROR) { say({ type: 'turn.failed', error: { message: process.env.FAKE_ERROR } }); process.exit(1); }
 say({ type: 'item.completed', item: { type: 'agent_message', text: 'done' } });
@@ -103,6 +104,81 @@ test('--take leaves everything alone when the files moved on, and says so; --dro
   assert.equal(w.node(['--drop', 'j1']).status, 0);
   assert.equal(existsSync(w.seen().cwd), false);
   assert.equal(w.git('branch', '--list', 'mc/*').trim(), '');
+});
+
+const NINE = Array.from({ length: 9 }, (_, i) => `line ${i}`).join('\n') + '\n';
+test('--take: a file changed here since the job started is never patched, not even where the patch would still fit', { skip }, (t) => {
+  const w = world(t);
+  writeFileSync(w.work + '/twice.txt', NINE + '--\n' + NINE);
+  const js = "(fs) => fs.writeFileSync('twice.txt', fs.readFileSync('twice.txt', 'utf8').replace('line 4', 'by codex'))";
+  w.run(['--worktree', '--from-tree'], { FAKE_JS: js });
+  const mine = (NINE + '--\n' + NINE).replace('line 4', 'by me');
+  writeFileSync(w.work + '/twice.txt', mine);
+  const take = w.node(['--take', 'j1']);
+  assert.equal(take.status, 1, take.stdout);
+  assert.match(take.stderr, /nothing was changed.*\n.*twice\.txt/);
+  assert.equal(readFileSync(w.work + '/twice.txt', 'utf8'), mine);
+});
+
+test('--take: a renamed file that was changed here, and a folder where the job made a file, leave everything as it was', { skip }, (t) => {
+  for (const [js, here] of [
+    ["(fs) => fs.renameSync('a.txt', 'moved.txt')", (w) => appendFileSync(w.work + '/a.txt', 'mine\n')],
+    ["(fs) => { fs.rmSync('a.txt'); fs.writeFileSync('new', 'x') }", (w) => { mkdirSync(w.work + '/new'); writeFileSync(w.work + '/new/x', 'mine\n'); }],
+    ["(fs) => { fs.rmSync('a.txt'); fs.writeFileSync('new', 'x') }", (w) => { writeFileSync(w.work + '/.git/info/exclude', 'ignored\n'); mkdirSync(w.work + '/new'); writeFileSync(w.work + '/new/ignored', 'mine\n'); }],
+  ]) {
+    const w = world(t);
+    w.run(['--worktree', '--from-tree'], { FAKE_JS: js });
+    here(w);
+    const before = w.git('status', '--short', '--ignored'), a = readFileSync(w.work + '/a.txt', 'utf8');
+    const take = w.node(['--take', 'j1']);
+    assert.equal(take.status, 1, take.stdout);
+    assert.equal(w.git('status', '--short', '--ignored'), before);
+    assert.equal(readFileSync(w.work + '/a.txt', 'utf8'), a);
+    assert.equal(existsSync(w.seen().cwd), true);
+  }
+});
+
+test('--take: other files changed here meanwhile are no obstacle; a snapshot that is gone keeps the result', { skip }, (t) => {
+  const w = world(t);
+  w.run(['--worktree', '--from-tree'], { FAKE_WRITE: '1' });
+  writeFileSync(w.work + '/b.txt', 'mine\n');
+  assert.equal(w.node(['--take', 'j1']).status, 0);
+  assert.equal(readFileSync(w.work + '/b.txt', 'utf8'), 'mine\n');
+  const v = world(t), file = v.dir + '/cache/multiclaude/jobs/j1.json';
+  v.run(['--worktree', '--from-tree'], { FAKE_WRITE: '1' });
+  writeFileSync(file, JSON.stringify({ ...v.job(), base: '0123456789abcdef0123456789abcdef01234567' }));
+  assert.equal(v.node(['--take', 'j1']).status, 1);
+  assert.equal(existsSync(v.seen().cwd + '/made.txt'), true);
+});
+
+test('--drop: somebody else\'s worktree at that path, and one git will not remove, stay and are named', { skip }, (t) => {
+  const w = world(t);
+  w.run(['--worktree', '--from-tree'], { FAKE_WRITE: '1' });
+  const tree = w.seen().cwd;
+  w.git('worktree', 'remove', '--force', tree);
+  w.git('worktree', 'add', '-q', '-b', 'mine', tree);
+  writeFileSync(tree + '/notes.txt', 'mine\n');
+  for (const verb of ['--drop', '--take']) {
+    const r = w.node([verb, 'j1']);
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stderr, /not this job's/);
+    assert.equal(existsSync(tree + '/notes.txt'), true);
+  }
+  const v = world(t);
+  v.run(['--worktree', '--from-tree'], { FAKE_WRITE: '1' });
+  v.git('worktree', 'lock', v.seen().cwd);
+  const locked = v.node(['--drop', 'j1']);
+  assert.equal(locked.status, 1);
+  assert.match(locked.stderr, /could not be removed/);
+  assert.equal(v.job().closed, undefined);
+  v.git('worktree', 'unlock', v.seen().cwd);
+  assert.equal(v.node(['--drop', 'j1']).status, 0);
+});
+
+test('a refused run that changed local config git does not show, or could not read the tree, is not "changed=0" alone', { skip }, (t) => {
+  const w = world(t);
+  writeFileSync(w.work + '/.git/info/exclude', '.env.local\n'); writeFileSync(w.work + '/.env.local', 'A=1\n');
+  assert.match(w.run([], { FAKE_ERROR: "You've hit your usage limit", FAKE_JS: "(fs) => fs.appendFileSync('.env.local', 'B=2')" }).proof, /changed=0 .*envChanged=\.env\.local/);
 });
 
 test('--from-tree outside a repository works in the folder itself and says so', { skip }, (t) => {

@@ -120,6 +120,7 @@ import { agyWallet, agyPoolState, codexState, codexWallet } from './lib/wallets.
 import { findVibeModel, resolveVibeTiers, vibeEffort, vibeAccount, vibeDownText } from './lib/vibe.mjs';
 import { loadPrices, runCost } from './lib/prices.mjs';
 import { treeSnap, snapCommit, patchBetween, SNAP_SUBJECT } from './lib/snap.mjs';
+import { closeWorktree, markWorktree } from './lib/worktree.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const JOB_RETENTION_DAYS = 14;
@@ -262,7 +263,6 @@ if (argv[0] === '--cancel') {   // --cancel <job id>: the running runner picks i
   process.stdout.write(`job ${id}: cancel requested — the runner stops the delegate within 2 s\n`); process.exit(0);
 }
 if (argv[0] === '--take' || argv[0] === '--drop') {   // an automatic edit job's worktree: bring its changes into the checkout, or throw them away
-  const { closeWorktree } = await import('./lib/worktree.mjs');
   const r = closeWorktree(path.join(JOBS_DIR, `${String(argv[1] || '').replace(/[^A-Za-z0-9_.-]+/g, '_')}.json`), argv[0] === '--take');
   (r.ok ? process.stdout : process.stderr).write(r.text + '\n'); process.exit(r.ok ? 0 : 1);
 }
@@ -326,12 +326,15 @@ if (o.band && !['lo', 'med', 'hi'].includes(o.band)) { err('dispatch: --band mus
   if (which_ !== 'vibe' && o.effort && !efforts.includes(o.effort)) { err(`dispatch: --effort must be one of ${efforts.join('|')}`); process.exit(2); }
 }
 // No --model → the provider's best model for the kind of work, off the model table (routing.mjs);
-// Vibe: its own recommended model; pi: its default model.
+// Vibe without --work: its own recommended model; pi: its default model.
+const bestModel = () => {
+  try { return JSON.parse(run(process.execPath, [path.join(HERE, 'routing.mjs'), 'pick', o.work || (o.edit ? 'feature' : 'review'), '--only', which_], { timeout: 30_000 }).stdout).order[0]; } catch { return null; }
+};
 let vibeFields, vibeDir = null;
 if (which_ === 'vibe') {
   o.reference = o.shadowRequest = false;   // recorded on its own, never paired with pi
   const tiers = resolveVibeTiers();
-  const m = o.model ? findVibeModel(tiers, o.model) : tiers[0];
+  const m = o.model ? findVibeModel(tiers, o.model) : (o.work && findVibeModel(tiers, bestModel()?.model || '')) || tiers[0];
   if (!m) {
     if (!tiers.length) err('dispatch: no Vibe catalog — run vibe --setup, start vibe once and re-run probe.mjs');
     else err(`dispatch: unknown vibe model '${o.model}'. Available: ${tiers.map((t) => `${t.tier} (${t.id})`).join(', ')} — re-run probe.mjs`);
@@ -357,8 +360,7 @@ if (!o.model) {
     const rows = which_ === 'agy' ? agyModels() : codexCurrent(codexCatalog()).map((m) => ({ id: m.slug }));
     // No catalog at all is not a missing --model: say what is wrong with AGY.
     if (which_ === 'agy' && !rows.length) { err(`dispatch: ${agyDownText()}`); process.exit(2); }
-    let best;
-    try { best = JSON.parse(run(process.execPath, [path.join(HERE, 'routing.mjs'), 'pick', o.work || (o.edit ? 'feature' : 'review'), '--only', which_], { timeout: 30_000 }).stdout).order[0]; } catch { /* the first one listed */ }
+    const best = bestModel();
     o.model = best?.model || rows[0]?.id;
     if (which_ === 'codex') o.effort = o.effort || best?.effort;
     else if (o.effort && o.model) {   // agy: the effort is part of the id
@@ -462,6 +464,7 @@ if (o.worktree && o.shadowOf) {
   worktreeBase = snap?.commit || null; worktreeRepo = root;
   const add = git(['worktree', 'add', '-b', `mc/${runId}`, worktreePath, worktreeBase || 'HEAD'], root);
   if (add.status !== 0) { err(`dispatch: git worktree add failed: ${(add.stderr || '').trim()}`); process.exit(2); }
+  if (o.fromTree) markWorktree(worktreePath, runId);
   cwd = path.join(worktreePath, path.relative(root, cwd));
 }
 // Prune job files past retention (keeps a long session auditable, bounds the dir).
@@ -546,15 +549,16 @@ const statusLines = () => { const r = git(['status', '--porcelain']); return r.s
 const statusBefore = new Set(statusLines() || []);
 const edits = !o.shadowOf && (which_ === 'codex' ? o.sandbox !== 'read-only' : !!o.edit);
 const topDir = edits ? git(['rev-parse', '--show-toplevel']).stdout?.trim() : '';
-const treeAtStart = topDir ? treeSnap(topDir) : null;
+const snapSays = {};   // a file git could not read: then nobody can say that nothing changed
+const treeAtStart = topDir ? treeSnap(topDir, snapSays) : null;
 function leftBehind() {
   const all = statusLines();
   if (!all) return null;
   const lines = all.filter((l) => !statusBefore.has(l));
-  const files = treeAtStart ? patchBetween(topDir, treeAtStart, treeSnap(topDir))?.files : null;
+  const files = treeAtStart ? patchBetween(topDir, treeAtStart, treeSnap(topDir, snapSays))?.files : null;
   // A file that was changed before already keeps its status line when the run edits it again: only the trees show it.
   const list = files ? [...lines, ...files.filter((f) => !lines.some((l) => l.slice(3) === f)).map((f) => ` M ${f}`)] : lines;
-  return { n: files ? files.length : lines.length, sure: !!files, text: list.slice(0, 40).join('\n') + (list.length > 40 ? `\n… ${list.length - 40} more` : '') };
+  return { n: files ? files.length : lines.length, sure: !!files && !snapSays.error, text: list.slice(0, 40).join('\n') + (list.length > 40 ? `\n… ${list.length - 40} more` : '') };
 }
 // Untracked local config a delegate could change without it showing in git
 // (observed: IMAGE_UPLOADS_ENABLED flipped in .env.local to make tests pass).
