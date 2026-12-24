@@ -26,7 +26,7 @@ import { HOME, which, run, stamp } from './lib/mc.mjs';
 import { codexCatalog, resolveCodexBands, agyModels, agyDownText, resolveAgyTiers, piModels, resolvePiBands } from './lib/models.mjs';
 import { summarize } from './scorecard.mjs';
 import { vibeAccount, resolveVibeTiers, vibeDownText } from './lib/vibe.mjs';
-import { codexState, codexWallet, vibeUsage, vibeSummary } from './lib/wallets.mjs';
+import { codexState, codexWallet, settleFacts, vibeUsage, vibeSummary } from './lib/wallets.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const smoke = process.argv.slice(2).includes('--smoke');
@@ -39,7 +39,7 @@ const done = () => { console.log((card ? cardLines() : out).join('\n')); process
 const seen = { codex: null, agy: null, vibe: null, pi: null };
 const bare = (id) => String(id || '').replace(/-(low|medium|high|xhigh|max|ultra)$/, '');
 let snapshot;
-try { snapshot = JSON.parse(readFileSync(path.join(process.env.XDG_CACHE_HOME || path.join(HOME, '.cache'), 'multiclaude', 'usage.json'), 'utf8')); }
+try { snapshot = settleFacts(JSON.parse(readFileSync(path.join(process.env.XDG_CACHE_HOME || path.join(HOME, '.cache'), 'multiclaude', 'usage.json'), 'utf8'))); }
 catch { /* cold */ }
 function walletLine() {
   try {
@@ -86,7 +86,13 @@ const agyOk = !!which('agy');
 // A present Codex whose plan is shut fails every run in ~2 s with QUOTA — the
 // orchestrator must not pick it at all (dispatch.mjs refuses it too).
 let codexOut = null;
-if (codexOk) { try { const st = codexState(await codexWallet({ maxAgeMs: 45_000 })); if (st.out) codexOut = st; } catch { /* no data */ } }
+if (codexOk) {
+  try {
+    const c = await codexWallet({ maxAgeMs: 45_000 }), st = codexState(c);
+    if (st.out) codexOut = st;
+    if (c.ok) snapshot = { ...snapshot, codex: { windows: c.windows, exhausted: st.out } };   // the card's line says the same
+  } catch { /* no data */ }
+}
 const untilTxt = (t) => (t ? ` until ${new Date(t).toISOString().replace('T', ' ').slice(0, 16)} UTC` : '');
 p(codexOk ? (codexOut ? `  codex: present — QUOTA EXHAUSTED (${codexOut.why}${untilTxt(codexOut.until)}) — do NOT dispatch Codex; route suitable work to Vibe or AGY (§5)` : '  codex: present')
   : '  codex: MISSING — install: curl -fsSL https://chatgpt.com/codex/install.sh | sh   then: codex login');

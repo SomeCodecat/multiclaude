@@ -51,7 +51,7 @@ if (cb.ok) {
 // 5-hour + weekly used%. ccusage adds cost/tokens/burn as detail. If the limits
 // endpoint is unavailable, fall back to the elapsed-time proxy (clearly labelled).
 p(); p('▌ CLAUDE  (orchestrator — this wallet)');
-const cl = claudeUsage();
+const cl = await claudeUsage();
 const lim = await claudeLimits();
 if (lim.ok) {
   for (const [w, lab] of [[lim.fiveHour, '5h limit'], [lim.sevenDay, 'weekly']]) {
@@ -111,6 +111,7 @@ if (ag.proactive) {
       p(barLine(wl, st.exhausted ? FULL : bar(w.pct), `${Math.round(w.pct)}%`, (st.exhausted ? 'EXHAUSTED · ' : '') + rs(w.resetSec)));
     }
   };
+  if (ag.stale) p(`    as of ${new Date(ag.readAt).toISOString().slice(11, 16)} UTC — agy /usage unavailable: ${ag.stale}`);
   show('gemini', 'gemini'); show('claude', 'claude'); show('argon', 'argon');
   for (const k of Object.keys(ag.pools)) if (!['gemini', 'claude', 'argon'].includes(k)) show(k, k.slice(0, 6));
   const notes = [];
@@ -125,7 +126,7 @@ if (ag.proactive) {
     if (s.exhausted) p(barLine(name, FULL, '100%', `exhausted · resets in ${fmtDur(s.resetSec)}`));
     else p(barLine(name, EMPTY, 'n/a', 'available · no active 429'));
   };
-  poolLine('gemini'); poolLine('claude');
+  for (const k of ag.haveLogs ? Object.keys(ag.pools) : ['gemini', 'claude']) poolLine(k);
   p(`    reactive fallback — agy /usage unavailable: ${ag.msg}`);
 }
 if (ag.email) p(`    account ${ag.email}`);

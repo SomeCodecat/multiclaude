@@ -121,7 +121,12 @@ export function runAsync(cmd, args = [], { timeout = 30000 } = {}) {
     let stdout = '', stderr = '', child, timer;
     const end = (code, error) => { clearTimeout(timer); done({ code, ok: !error && code === 0, stdout, stderr, error }); };
     try { child = spawn(bin, argv, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }); } catch (e) { end(null, e); return; }
-    timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } end(null, new Error(`timeout after ${timeout} ms`)); }, timeout);
+    timer = setTimeout(() => {
+      try { child.kill('SIGKILL'); } catch { /* gone */ }
+      for (const io of [child.stdout, child.stderr]) io.destroy();   // a child of the child can hold them open
+      child.unref();
+      end(null, new Error(`timeout after ${timeout} ms`));
+    }, timeout);
     child.stdout.on('data', (d) => { stdout += d; });
     child.stderr.on('data', (d) => { stderr += d; });
     child.on('error', (e) => end(null, e));

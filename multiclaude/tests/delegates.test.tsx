@@ -1588,11 +1588,11 @@ test('a dispatch to a wallet that is out of quota is refused at the tool, with t
 test('before a dispatch the wallet is read live, and Codex saying it has room again ends an earlier refusal', async ($, on) => {
   ENGINE(on, [], {}, true)
   const asked: string[][] = [], submitted: string[] = []
-  let source = 'logs'
+  let source = 'logs', readAt = 0
   on('process.run', (_, e) => {
     const snap = e.argv.some(a => /usage-snapshot\.mjs$/.test(a)) && e.argv.includes('--json')
     if (snap && e.argv.includes('--fresh')) asked.push(e.argv.slice(e.argv.indexOf('--fresh')))
-    const facts = { readAt: { codex: Date.now() + 1000 }, codex: { windows: [{ label: '5h', pct: 10 }], exhausted: false, source }, agy: { claude: { fiveHour: 99.7, weekly: 20, exhausted: true, until: Date.UTC(2999, 0, 1), weeklyReset: 1 } } }
+    const facts = { readAt: { codex: readAt }, codex: { windows: [{ label: '5h', pct: 10 }], exhausted: false, source }, agy: { claude: { fiveHour: 99.7, weekly: 20, exhausted: true, until: Date.UTC(2999, 0, 1), weeklyReset: 1 } } }
     return { value: { exitCode: 0, stdout: snap ? JSON.stringify(facts) : '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   on('prompt.submit', (_, e) => { submitted.push(e.text); return { text: e.text } })
@@ -1606,7 +1606,9 @@ test('before a dispatch the wallet is read live, and Codex saying it has room ag
   expect(asked[0]).toEqual(['--fresh', 'codex'])
   await until(() => submitted.some(t => /status=QUOTA/.test(t)))
   expect(String((await call({ delegate: 'codex', model: 'gpt-test' })).deny)).toMatch(/out of quota until 2999/)
-  source = 'live'
+  source = 'live'; readAt = 1   // a live answer from before the refusal proves nothing
+  expect(String((await call({ delegate: 'codex', model: 'gpt-test' })).deny)).toMatch(/out of quota until 2999/)
+  readAt = Date.now() + 1000
   expect(String((await call({ delegate: 'codex', model: 'gpt-test' })).result)).toMatch(/dispatched job/)
   // an AGY pool is asked by name; its own "free again" time is the one shown
   expect(String((await call({ delegate: 'agy', model: 'claude-x' })).deny)).toMatch(/out of quota until 2999/)

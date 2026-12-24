@@ -288,8 +288,9 @@ export const shadowBand = (n: number): Band => (n % 5 === 4 ? 'hi' : 'med')
 // The mc-* forwarders' runner asks for its own shadow, with the task text as the delegate gets it.
 const NO_SHADOW = /^(web-fetch|claude-code-guide|statusline-setup)$|(^|:)(agy|codex)-rescue$|(^|:)mc-(agy|codex|pi|vibe)$/
 const READ_ONLY_AGENT = /^(Explore|Plan|mythos-review)$/
+// `deadline` (ms): a tool.call hook has 10 s in all, and the wallet check before this may have used most of them.
 // `asOf` (ms): when the real agent got the task — the runner binds the task's scratchpad files as they were then.
-type ShadowOf = { of: string; prompt: string; label: string; edit: boolean; cwd?: string; base?: string | null; asOf?: number }
+type ShadowOf = { of: string; prompt: string; label: string; edit: boolean; cwd?: string; base?: string | null; asOf?: number; deadline?: number }
 async function enqueueShadow($: EngineInterface, s: ShadowOf): Promise<string | null> {
   if (!cfg.shadow || piReady !== true || !s.prompt.trim() || s.prompt.length > SHADOW_PROMPT_MAX || shadowQueue.length >= shadowWaiting()) return null
   const id = shortId()
@@ -310,9 +311,10 @@ async function enqueueShadow($: EngineInterface, s: ShadowOf): Promise<string | 
   // nor miss a file the agent has not committed. A snap that fell back to HEAD with an error passes no base:
   // the runner snaps again when the shadow starts and records why (`snapError`) — HEAD alone was how two
   // shadows went without the change their task was about.
+  const snapMs = Math.min(6000, (s.deadline ?? Infinity) - Date.now())   // too little left: the runner takes its own base
   if (s.base && /^[0-9a-f]{7,40}$/.test(s.base)) argv.push('--base', s.base)
-  else try {
-    const snap = await $.process.run(['node', `${$.plugin.root}/scripts/shadow.mjs`, 'snap', ...(s.cwd ? ['--cwd', s.cwd] : [])], { timeoutMs: 6000 })
+  else if (snapMs >= 1000) try {
+    const snap = await $.process.run(['node', `${$.plugin.root}/scripts/shadow.mjs`, 'snap', ...(s.cwd ? ['--cwd', s.cwd] : [])], { timeoutMs: snapMs })
     let sc: { commit?: unknown; snapshot?: unknown; error?: unknown } = {}
     try { sc = JSON.parse(snap.stdout.trim()) } catch { /* not JSON */ }
     const sha = String(sc.commit || '')
@@ -698,7 +700,7 @@ async function runJob($: EngineInterface, p: Pending) {
     : `\nDispatch failed (exit ${code}) — see orchestrate §3 gate 0${/status=QUOTA/.test(proof) ? ': QUOTA → re-route per §5' : ''}.`
   if (/status=QUOTA/.test(proof) && p.delegate !== 'pi') {   // the next dispatch to this wallet is refused at the tool (walletGate)
     const until = Date.parse(/\buntil=([^\s\]]+)/.exec(proof)?.[1] ?? '')
-    quotaHit.set(p.delegate === 'agy' ? /\bpool=(\w+)/.exec(proof)?.[1] ?? poolOf(ran?.[1] ?? '') : p.delegate, Number.isFinite(until) && until > Date.now() ? until : Date.now() + QUOTA_HOLD_MS)
+    quotaHit.set(p.delegate === 'agy' ? /\bpool=(\w+)/.exec(proof)?.[1] ?? poolOf(ran?.[1] ?? '') : p.delegate, { at: Date.now(), until: Number.isFinite(until) && until > Date.now() ? until : Date.now() + QUOTA_HOLD_MS })
   }
   const logged = status === 'done' || status === 'cancelled' ? '' : '\nLogged to the failure log — /multiclaude:failures shows why runs fail and what to change in the prompt.'
   // Vibe gets the same grading request as pi, without the trial controls.
@@ -1419,7 +1421,7 @@ type DispatchInput = {
 // costs a worktree, a wake and a turn, and several were dispatched in a row before the first
 // refusal came back. Two sources: the wallet itself, read live (`--fresh`; the cache when that fails), and
 // `quotaHit` — a job of this chat that just ended QUOTA, which the cache may not know yet.
-const quotaHit = new Map<string, number>()   // pool → blocked until (ms)
+const quotaHit = new Map<string, { at: number; until: number }>()   // pool → refused at, blocked until (ms)
 const QUOTA_HOLD_MS = 600_000                // a refusal that named no time
 const NEAR_FULL = 90
 type Headroom = {
@@ -1437,21 +1439,20 @@ async function walletGate($: EngineInterface, delegate: Job['delegate'], model: 
   if (delegate === 'pi' || delegate === 'claude') return {}
   const pool = delegate === 'agy' ? poolOf(model) : delegate
   let f: Headroom = {}
-  const asked = Date.now()
   // --fresh: this wallet is read live (Codex about a second, AGY two), the others come from the cache.
   const facts = async (args: string[], timeoutMs: number) => JSON.parse((await $.process.run(['node', `${$.plugin.root}/scripts/usage-snapshot.mjs`, '--json', ...args], { timeoutMs })).stdout || '{}') as Headroom
   try { f = await facts(['--fresh', pool], 7_000) } catch { try { f = await facts([], 1_500) } catch { /* the runner's preflight still stands */ } }
   const now = Date.now()
-  for (const [k, t] of quotaHit) if (t <= now) quotaHit.delete(k)
-  // Codex itself says there is room again (a reset used, credits bought): an earlier refusal is history.
-  if (pool === 'codex' && f.codex?.source === 'live' && !f.codex.exhausted && (f.readAt?.codex ?? 0) >= asked) quotaHit.delete('codex')
+  for (const [k, t] of quotaHit) if (t.until <= now) quotaHit.delete(k)
+  // Codex itself said AFTER the refusal that there is room again (a reset used, credits bought): it is history.
+  if (pool === 'codex' && f.codex?.source === 'live' && !f.codex.exhausted && (f.readAt?.codex ?? 0) > (quotaHit.get('codex')?.at ?? 0)) quotaHit.delete('codex')
   const pct = (n: number | null | undefined) => (n == null ? '?' : Math.round(n) + '%')
   const a = f.agy?.[pool]
   // undefined = not blocked · null = blocked, end unknown · number = blocked until then
   const cached = pool === 'codex' ? (f.codex?.exhausted ? f.codex.until ?? null : undefined)
     : pool === 'vibe' ? (f.vibe?.exhausted ? f.vibe.reset ?? null : undefined)
     : a?.exhausted ? a.until ?? ((a.fiveHour ?? 0) >= 100 ? a.fiveHourReset : a.weeklyReset) ?? null : undefined
-  const blocked = cached !== undefined ? cached : quotaHit.get(pool)
+  const blocked = cached !== undefined ? cached : quotaHit.get(pool)?.until
   const name = pool === 'codex' ? 'Codex' : pool === 'vibe' ? 'Mistral Vibe' : `AGY ${pool}`
   const free = [
     pool !== 'codex' && f.codex && !f.codex.exhausted && !quotaHit.has('codex') && f.codex.windows?.length ? `Codex ${f.codex.windows.map(w => `${w.label} ${pct(w.pct)}`).join(' / ')}` : '',
@@ -1470,6 +1471,7 @@ async function enqueueDispatch($: EngineInterface, input: DispatchInput): Promis
   const delegate = delegateOf(input.delegate)
   const prompt = String(input.prompt ?? '')
   if (!prompt.trim()) return { deny: 'dispatch: empty prompt' } as const
+  const asked = Date.now()
   const gate = await walletGate($, delegate, String(input.model ?? ''), !!input.fallback)
   if (gate.deny) return { deny: gate.deny } as const
   const id = shortId()
@@ -1506,7 +1508,7 @@ async function enqueueDispatch($: EngineInterface, input: DispatchInput): Promis
   pump($)
   const shadowId = shadowIt
     ? await enqueueShadow($, {
-      of: id, prompt, label, cwd: input.cwd ? String(input.cwd) : undefined, asOf: Date.now(),
+      of: id, prompt, label, cwd: input.cwd ? String(input.cwd) : undefined, asOf: Date.now(), deadline: asked + 9000,
       edit: delegate === 'codex' ? input.sandbox !== 'read-only' : !!input.edit,
     }).catch(() => null)
     : null

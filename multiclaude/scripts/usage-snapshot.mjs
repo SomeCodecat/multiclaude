@@ -14,7 +14,7 @@
 //   session line Model | Ctx | branch | changes on top, from the statusLine JSON
 //   on stdin);  --refresh  is the internal background worker.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync, mkdirSync, rmdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
@@ -96,7 +96,7 @@ function codexCompact(c) {
   facts.codex = c.ok || st.out ? { windows: (c.windows || []).map((w) => ({ label: w.label, pct: w.pct, reset: w.resetSec != null ? Date.now() + w.resetSec * 1000 : null })), exhausted: st.out, until: st.until, source: c.source ?? 'logs', ...(c.resets ? { resets: c.resets } : {}) } : null;
   // Out of quota: say so first — a refused run logs no new window %, so the figures alone would read as headroom.
   const out = st.out ? `EXHAUSTED${st.until ? reset(Math.round((st.until - Date.now()) / 1000)) : ''}` : '';
-  facts.readAt.codex = Date.now();
+  facts.readAt.codex = c.readAt ?? Date.now();
   if (!c.ok) return `CODEX ${out ? out + ' — do not dispatch Codex' : c.msg}`;
   const parts = c.windows.map((w) => `${w.label} ${Math.round(w.pct)}%${reset(w.resetSec)}`);
   let s = 'CODEX ' + (out || parts.join(' / ') || 'no limits');
@@ -115,6 +115,7 @@ async function claudePoolCompact() {
   if (!s || s.accounts.length < 2 || !s.pool) return null;
   const p = s.pool, a = s.accounts.find((x) => x.active);
   facts.claude = { pool: p.accounts, fiveHour: p.fiveHour, sevenDay: p.sevenDay, fiveHourReset: p.fiveHourReset, sevenDayReset: p.sevenDayReset, active: a ? a.slot : null, auto: !!s.config.auto.enabled };
+  facts.readAt.claude = Date.now();
   const r5 = p.fiveHourReset ? reset(Math.round((p.fiveHourReset - Date.now()) / 1000)) : '';
   const act = a && a.usage ? ` · active #${a.slot} 5h ${Math.round(a.usage.fiveHour?.pct ?? 0)}%/wk ${Math.round(a.usage.sevenDay?.pct ?? 0)}%` : '';
   return `CLAUDE pool of ${p.accounts} acct 5h ${Math.round(p.fiveHour ?? 0)}%${r5} / wk ${Math.round(p.sevenDay ?? 0)}%${act}${s.config.auto.enabled ? ' · auto-switch on' : ''}`;
@@ -123,8 +124,9 @@ async function claudeCompact() {
   const pooled = await claudePoolCompact();
   if (pooled) return pooled;
   const lim = await claudeLimits();
+  if (lim.ok) facts.readAt.claude = Date.now();
   if (lim.ok) facts.claude = { pool: 1, fiveHour: lim.fiveHour?.pct, sevenDay: lim.sevenDay?.pct, fiveHourReset: lim.fiveHour?.resetSec != null ? Date.now() + lim.fiveHour.resetSec * 1000 : null, sevenDayReset: lim.sevenDay?.resetSec != null ? Date.now() + lim.sevenDay.resetSec * 1000 : null };
-  const c = claudeUsage();
+  const c = await claudeUsage();
   const parts = [];
   if (lim.ok) {
     if (lim.fiveHour) parts.push(`5h ${Math.round(lim.fiveHour.pct)}%${reset(lim.fiveHour.resetSec)}`);
@@ -145,15 +147,21 @@ async function claudeCompact() {
 // used %. Three pools: gemini (Flash + Pro), claude (Claude Opus/Sonnet + GPT-OSS)
 // and, on paid plans, a separate argon bucket (Gemini 4 Argon). Falls back to the
 // reactive 429-log status when the CLI is offline / not logged in.
-function agyCompact(a, last = null) {
+function agyCompact(a) {
   const at = (w) => (w && w.resetSec != null ? Date.now() + w.resetSec * 1000 : null);
-  facts.agy = a.proactive ? Object.fromEntries(Object.entries(a.pools).map(([k, p]) => [k, { fiveHour: p.fiveHour?.pct ?? null, weekly: p.weekly?.pct ?? null, fiveHourReset: at(p.fiveHour), weeklyReset: at(p.weekly), exhausted: agyPoolState(p).exhausted, until: agyPoolState(p).exhausted ? at(agyPoolState(p)) : null }])) : null;
-  if (a.proactive) { facts.readAt.agy = Date.now(); delete facts.agyStale; }
-  else agyHold(a, last);
+  // Without /usage the logs only know the pools that are spent.
+  const known = Object.entries(a.pools || {}).filter(([, p]) => a.proactive || p.exhausted).map(([k, p]) => {
+    const st = agyPoolState(p);
+    return [k, { fiveHour: p.fiveHour?.pct ?? null, weekly: p.weekly?.pct ?? null, fiveHourReset: at(p.fiveHour), weeklyReset: at(p.weekly), exhausted: st.exhausted, until: st.exhausted ? at(st) : null }];
+  });
+  facts.agy = known.length ? Object.fromEntries(known) : null;
+  facts.readAt.agy = a.readAt ?? Date.now();
+  delete facts.agyStale;
+  if (a.stale || !a.proactive) facts.agyStale = a.stale || a.msg || 'agy /usage unavailable';
   if (!a.proactive) {
     if (!a.haveLogs) return `AGY ${a.msg || 'no data'} (reactive)`;
     const pool = (name) => { const s = a.pools[name]; return s.exhausted ? `${name} EXHAUSTED${reset(s.resetSec)}` : `${name} avail`; };
-    return `AGY ${pool('gemini')} · ${pool('claude')} (reactive — /usage unavailable: ${a.msg})`;
+    return `AGY ${Object.keys(a.pools).map(pool).join(' · ')} (reactive — /usage unavailable: ${a.msg})`;
   }
   const seg = (k) => {
     const p = a.pools[k]; if (!p) return null;
@@ -163,18 +171,7 @@ function agyCompact(a, last = null) {
     const st = agyPoolState(p);
     return `${k} ${parts.join('/') || 'n/a'}${st.exhausted ? ` EXHAUSTED${reset(st.resetSec)}` : ''}`;
   };
-  return 'AGY ' + [seg('gemini'), seg('claude'), seg('argon')].filter(Boolean).join(' · ');
-}
-// /usage did not answer: a pool that was spent must not turn free because of it. Keep the last
-// figures for a while and add what the 429 logs know.
-const HOLD_MS = 30 * 60_000;
-function agyHold(a, last) {
-  const heldAt = last?.readAt?.agy ?? last?.at ?? 0;
-  const pools = last?.agy && Date.now() - heldAt < HOLD_MS ? settleFacts({ agy: last.agy }).agy : {};
-  for (const [k, s] of Object.entries(a.pools || {})) if (s.exhausted) pools[k] = { fiveHour: null, weekly: null, fiveHourReset: null, weeklyReset: null, ...pools[k], exhausted: true, until: Date.now() + s.resetSec * 1000 };
-  facts.agy = Object.keys(pools).length ? pools : null;
-  facts.readAt.agy = heldAt;
-  facts.agyStale = a.msg || 'agy /usage unavailable';
+  return 'AGY ' + [seg('gemini'), seg('claude'), seg('argon')].filter(Boolean).join(' · ') + (a.stale ? ` (as of ${new Date(a.readAt).toISOString().slice(11, 16)} UTC, /usage unavailable)` : '');
 }
 // pi: no quota to show — an unlimited wallet with its spend. Only when pi is installed or
 // has run this week; the line says trial, so "headroom" never routes work to it (§10).
@@ -184,8 +181,9 @@ function piCompact() {
   if (!p.installed && !p.d7.runs) return '';
   return ` | PI no quota · ${usdShort(p.today)} today / ${usdShort(p.d7)} 7d (${p.d7.runs} run${p.d7.runs === 1 ? '' : 's'}) — trial, orchestrate §10 only: unlimited is not a reason to route there`;
 }
+const HOLD_MS = 30 * 60_000;
 async function generate(mode) {
-  const full = mode === 'full';
+  const full = mode === 'full', asked = Date.now();
   let prev = null;   // the snapshot before this one: a failed read keeps its figures for a while
   if (full) try { prev = JSON.parse(readFileSync(factsFile, 'utf8')); } catch { /* cold */ }
   // All providers at once: the slowest one sets the time, not the sum.
@@ -196,10 +194,14 @@ async function generate(mode) {
   const c = codexCompact(cx);
   const pi = piCompact();
   facts.vibe = v;
-  facts.readAt.vibe = Date.now();
+  facts.readAt.vibe = asked;
   const vibe = v ? ` | VIBE ${vibeSummary(v)}` : '';
-  const a = full ? agyCompact(ag, prev) : 'AGY refreshing';
-  if (full && !facts.claude && prev?.claude && Date.now() - prev.at < HOLD_MS) facts.claude = { ...prev.claude, stale: true };
+  const a = full ? agyCompact(ag) : 'AGY refreshing';
+  if (full && !facts.claude) {
+    const readAt = prev?.readAt?.claude ?? prev?.at, hold = prev?.claude && Date.now() - readAt < HOLD_MS;
+    if (hold) facts.claude = { ...prev.claude, stale: true };
+    facts.readAt.claude = hold ? readAt : Date.now();
+  }
   // Every % on the line is USED (agy's own /usage prints REMAINING — opposite).
   return `[multiclaude wallets @ ${stamp()} · all % = USED] ${c} | ${cl} | ${a}${vibe}${pi}. `
     + 'Bias dispatch to the wallet with headroom; do not start work a 5h, weekly or monthly '
@@ -221,9 +223,37 @@ function emit(text) {
 
 function mtime(p) { try { return statSync(p).mtimeMs; } catch { return 0; } }
 
+function publish(file, text) {
+  try { const tmp = `${file}.${process.pid}`; writeFileSync(tmp, text + '\n'); renameSync(tmp, file); } catch { /* a cache */ }
+}
+// Several processes write usage.json, each with some wallets read later than the others: under a
+// short lock, the newer reading of each wallet stays.
+async function saveFacts(mine, full) {
+  const lock = factsFile + '.lock', until = Date.now() + 2000;
+  let held = false;
+  while (!held && Date.now() < until) {
+    try { mkdirSync(lock); held = true; }
+    catch {
+      if (Date.now() - mtime(lock) > 5000) try { rmdirSync(lock); } catch { /* gone */ }
+      await new Promise((r) => setTimeout(r, 20));
+    }
+  }
+  let disk = null;
+  try { disk = JSON.parse(readFileSync(factsFile, 'utf8')); } catch { /* cold */ }
+  const out = { ...mine, readAt: { ...mine.readAt } };
+  if (full) out.at = Date.now();
+  else if (disk) { out.at = disk.at; out.pi = disk.pi; }
+  for (const k of ['codex', 'agy', 'vibe', 'claude']) if ((disk?.readAt?.[k] ?? 0) > (out.readAt[k] ?? 0)) {
+    out[k] = disk[k]; out.readAt[k] = disk.readAt[k];
+    if (k === 'agy') out.agyStale = disk.agyStale;
+  }
+  publish(factsFile, JSON.stringify(out));
+  if (held) try { rmdirSync(lock); } catch { /* gone */ }
+  return out;
+}
 async function writeSnapshot() {
-  try { writeFileSync(cacheFile, (await generate('full')) + '\n'); } catch { /* ignore */ }
-  try { writeFileSync(factsFile, JSON.stringify({ at: Date.now(), ...facts }) + '\n'); } catch { /* ignore */ }
+  try { publish(cacheFile, await generate('full')); } catch { /* ignore */ }
+  await saveFacts(facts, true);
 }
 
 // ── internal background worker ──────────────────────────
@@ -243,10 +273,9 @@ async function freshWallet(name, f) {
   const old = f || { at: 0 };
   Object.assign(facts, old, { readAt: { ...old.readAt } });
   if (name === 'codex') codexCompact(await codexWallet({ maxAgeMs: FRESH_MS, timeout: FRESH_TIMEOUT }));
-  else if (name === 'vibe') { if (Date.now() - (old.readAt?.vibe ?? 0) > FRESH_MS) { facts.vibe = await vibeUsage({ last: old.vibe, retry: false }); facts.readAt.vibe = Date.now(); } }
-  else agyCompact(await agyWallet({ maxAgeMs: FRESH_MS, timeout: FRESH_TIMEOUT }), old);
-  try { writeFileSync(factsFile, JSON.stringify(facts) + '\n'); } catch { /* ignore */ }
-  return facts;
+  else if (name === 'vibe') { if (Date.now() - (old.readAt?.vibe ?? 0) > FRESH_MS) { const asked = Date.now(); facts.vibe = await vibeUsage({ last: old.vibe, retry: false, timeout: FRESH_TIMEOUT }); facts.readAt.vibe = asked; } }
+  else agyCompact(await agyWallet({ maxAgeMs: FRESH_MS, timeout: FRESH_TIMEOUT }));
+  return saveFacts(facts, false);
 }
 
 function clearStaleLock() {
@@ -269,12 +298,13 @@ function startRefresh() {
     return false;
   }
 }
-// An old line sends work to a wallet that has filled up since, so the hook gives the refresh it
-// started a few seconds before it settles for the old figures.
-const HOOK_WAIT_MS = 4000;
+// An old line sends work to a wallet that has filled up since, so the hook gives the refresh (its
+// own or one already running) a few seconds before it settles for the old figures.
+const HOOK_WAIT_MS = +(process.env.MULTICLAUDE_HOOK_WAIT ?? 4000);
 async function refreshed() {
-  if (!startRefresh()) return false;
-  const since = mtime(cacheFile), until = Date.now() + HOOK_WAIT_MS;
+  const since = mtime(cacheFile);
+  if (!startRefresh() && !existsSync(lockDir)) return mtime(cacheFile) > since;
+  const until = Date.now() + HOOK_WAIT_MS;
   while (Date.now() < until) {
     await new Promise((r) => setTimeout(r, 100));
     if (mtime(cacheFile) > since) return true;

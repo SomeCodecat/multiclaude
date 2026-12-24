@@ -159,7 +159,7 @@ const BUDGET_MS = 15000;
 const lastLine = (text) => (String(text || '').trim().split(/\r?\n/).pop() || '').replace(/[\w.~+/=-]{32,}/g, '…').slice(0, 200);
 // One read through vibe's interpreter: { data } or { error: { kind, … } }.
 // kinds: no-python · spawn · timeout · exit · parse.
-async function readAccount(local) {
+async function readAccount(local, timeout = BUDGET_MS) {
   if (process.env.MULTICLAUDE_VIBE_BUDGET_FAKE) {
     const data = read(process.env.MULTICLAUDE_VIBE_BUDGET_FAKE);
     return data && typeof data === 'object' ? { data } : { error: { kind: 'parse', detail: 'the fixture is not a JSON object' } };
@@ -184,7 +184,7 @@ async function readAccount(local) {
       child.unref();
       const stderr = lastLine(errText);
       end({ error: { kind: 'timeout', ms: Date.now() - started, ...(stderr ? { detail: stderr } : {}) } });
-    }, BUDGET_MS);
+    }, timeout);
     child.stdout.setEncoding('utf8').on('data', (s) => { out += s; });
     child.stderr.setEncoding('utf8').on('data', (s) => { errText = (errText + s).slice(-4000); });
     child.on('error', (e) => end({ error: { kind: 'spawn', detail: e.code || lastLine(e.message) } }));
@@ -238,13 +238,13 @@ function logFailure(error) {
 // it; the runner's preflight does not wait twice). A failure comes back as
 // `error` { kind, code?, ms?, detail?, tries, at } and goes into the log; callers that
 // only want the budget read `budget` and treat its absence as unknown.
-export async function vibeAccount({ local = false, retry = false, reader = readAccount, wait = 1500 } = {}) {
+export async function vibeAccount({ local = false, retry = false, timeout, reader = readAccount, wait = 1500 } = {}) {
   if (process.env.MULTICLAUDE_VIBE_BUDGET === 'off') return {};
   let error;
   for (let tries = 1; tries <= (retry && !local ? 2 : 1); tries++) {
     if (tries > 1) await new Promise((r) => setTimeout(r, wait));
     let r;
-    try { r = await reader(local); r = r.data ? accountOf(r.data, local) : r; }
+    try { r = await reader(local, timeout); r = r.data ? accountOf(r.data, local) : r; }
     catch (e) { r = { error: { kind: 'shape', detail: lastLine(e?.message) } }; }
     if (!r.error) return r;
     error = { ...r.error, tries, at: Date.now() };

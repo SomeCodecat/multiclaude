@@ -1,7 +1,7 @@
 # multiclaude 3.0: one window, one source, less of everything
 
 Date: 2026-12-24
-Status: draft, waiting for approval
+Status: approved 2026-12-24 (the herdr mod itself comes later)
 Target release: 3.0.0 (command names change)
 
 ## Intent

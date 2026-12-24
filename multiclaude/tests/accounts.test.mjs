@@ -259,3 +259,15 @@ test('balance does not move to an account whose 5h window would send it straight
   assert.equal(decide([acct(1, { active: true, week: 60 }), acct(2, { week: 10, five: 75 })]).action, 'hold');
   assert.equal(decide([acct(1, { active: true, week: 60 }), acct(2, { week: 10, five: 60 })]).to, 2);
 });
+
+test('an account nobody can switch to does not keep a spent model guarded', () => {
+  const spent = [
+    acct(1, { active: true, five: 100, week: 60, resetIn: 2 * D, scoped: fab(100, 2 * D) }),
+    acct(2, { five: 3, week: 60, resetIn: 2 * D, scoped: fab(100, 2 * D) }),
+  ];
+  const busy = acct(3, { five: 3, week: 10, resetIn: 2 * D, scoped: fab(5, 2 * D) });
+  busy.session = ['running'];
+  assert.equal(decideUsing([...spent, busy], ['fable', 'opus']).to, 2);
+  const unread = acct(3, {}); unread.usage = null;
+  assert.equal(decideUsing([...spent, unread], ['fable', 'opus']).to, 2);
+});

@@ -591,7 +591,8 @@ export function decide(snap, cfgOverride = {}, now = Date.now()) {
   if (!cands.length) return { action: 'hold', reason: 'no other usable account' };
   // Models in use with a window of their own count like the 5h / 7d windows:
   // an account whose window for one of them is at its line is not a candidate.
-  const models = guardedModels(cfg, snap.inUse || [], snap.accounts);
+  // Only accounts the login could be on: a busy or unread one with room must not keep a spent model guarded.
+  const models = guardedModels(cfg, snap.inUse || [], [cur, ...cands]);
   const L = lines(cur, cfg, models);
   const desc = (a, l) => `#${a.slot} ${l.tight ? `${l.tight.name} ${Math.round(l.tight.pct)}%/${l.tight.line}%` : 'n/a'}`;
   const scored = cands.map((a) => ({ a, l: lines(a, cfg, models), p: weeklyPace(a.usage, { models, now }) }));

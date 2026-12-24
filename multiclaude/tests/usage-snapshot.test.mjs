@@ -18,7 +18,7 @@ function fixture(t) {
   // Hold the refresh lock so cold and stale cases never start a network worker.
   mkdirSync(path.join(dir, 'refresh.lock'), { recursive: true });
   const wallet = path.join(dir, 'usage.txt');
-  const env = { ...process.env, HOME: home, USERPROFILE: home, XDG_CACHE_HOME: home, MULTICLAUDE_USAGE_TTL: '300' };
+  const env = { ...process.env, HOME: home, USERPROFILE: home, XDG_CACHE_HOME: home, MULTICLAUDE_USAGE_TTL: '300', MULTICLAUDE_HOOK_WAIT: '0' };
   // Use real files for stdio so the CLI can run in sandboxes that disallow child-process pipes.
   const [stdin, stdout, stderr] = ['in', 'out', 'err'].map(name => path.join(home, name));
   function run(args, input) {
