@@ -1,0 +1,7712 @@
+{
+ "models": [
+  "claude-fable-5.2",
+  "claude-haiku-5.5",
+  "claude-opus-5.5",
+  "claude-opus-5.6",
+  "claude-sonnet-5.5",
+  "claude-sonnet-5.6",
+  "deepseek-v4.1-flash",
+  "gemini-4-carbon",
+  "gemini-4-hydrogen",
+  "gemini-4-neon",
+  "glm-5.3",
+  "gpt-6-luna",
+  "gpt-6.1-terra",
+  "gpt-6.2-astra",
+  "gpt-6.2-sol",
+  "gpt-6.3-astra",
+  "mistral-flash-5",
+  "mistral-large-4"
+ ],
+ "kinds": [
+  "overall",
+  "features",
+  "hard",
+  "review",
+  "research",
+  "small",
+  "frontend",
+  "reliability",
+  "value"
+ ],
+ "cells": [
+  {
+   "model": "claude-fable-5.2",
+   "kind": "overall",
+   "mean": 69,
+   "judges": 4,
+   "min": 55,
+   "max": 77,
+   "people": 16,
+   "by": {
+    "gpt": {
+     "s": 77,
+     "n": 15,
+     "ids": [
+      "50949328",
+      "50931780",
+      "50817337"
+     ]
+    },
+    "claude": {
+     "s": 73,
+     "n": 10,
+     "ids": [
+      "50949328",
+      "50558501",
+      "50931780"
+     ]
+    },
+    "gemini": {
+     "s": 69,
+     "n": 17,
+     "ids": [
+      "50949328",
+      "50817337",
+      "50931780"
+     ]
+    },
+    "mistral": {
+     "s": 55,
+     "n": 18,
+     "ids": [
+      "50949328",
+      "50931780",
+      "51032109"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-fable-5.2",
+   "kind": "features",
+   "mean": 61,
+   "judges": 4,
+   "min": 60,
+   "max": 63,
+   "people": 5,
+   "by": {
+    "gpt": {
+     "s": 63,
+     "n": 5,
+     "ids": [
+      "50654706",
+      "claude-reddit-058",
+      "50831146"
+     ]
+    },
+    "claude": {
+     "s": 62,
+     "n": 4,
+     "ids": [
+      "50865734",
+      "claude-reddit-058",
+      "claude-reddit-065"
+     ]
+    },
+    "gemini": {
+     "s": 60,
+     "n": 5,
+     "ids": [
+      "50817337",
+      "50682360",
+      "claude-reddit-058"
+     ]
+    },
+    "mistral": {
+     "s": 60,
+     "n": 7,
+     "ids": [
+      "50949328",
+      "49984653",
+      "claude-reddit-058"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-fable-5.2",
+   "kind": "hard",
+   "mean": 65,
+   "judges": 4,
+   "min": 55,
+   "max": 72,
+   "people": 20,
+   "by": {
+    "gpt": {
+     "s": 71,
+     "n": 22,
+     "ids": [
+      "51032109",
+      "50594948",
+      "50700208"
+     ]
+    },
+    "claude": {
+     "s": 72,
+     "n": 18,
+     "ids": [
+      "50529431",
+      "51032109",
+      "50700208"
+     ]
+    },
+    "gemini": {
+     "s": 61,
+     "n": 23,
+     "ids": [
+      "51032109",
+      "50529431",
+      "50700208"
+     ]
+    },
+    "mistral": {
+     "s": 55,
+     "n": 13,
+     "ids": [
+      "51032109",
+      "50654706",
+      "50700208"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-fable-5.2",
+   "kind": "review",
+   "mean": 72,
+   "judges": 4,
+   "min": 65,
+   "max": 79,
+   "people": 6,
+   "by": {
+    "gpt": {
+     "s": 71,
+     "n": 5,
+     "ids": [
+      "50436100",
+      "claude-reddit-057",
+      "50867363"
+     ]
+    },
+    "claude": {
+     "s": 74,
+     "n": 7,
+     "ids": [
+      "50655175",
+      "51012284",
+      "claude-reddit-057"
+     ]
+    },
+    "gemini": {
+     "s": 79,
+     "n": 8,
+     "ids": [
+      "50436100",
+      "51012284",
+      "claude-reddit-057"
+     ]
+    },
+    "mistral": {
+     "s": 65,
+     "n": 5,
+     "ids": [
+      "51012284",
+      "50867363",
+      "claude-reddit-057"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-fable-5.2",
+   "kind": "research",
+   "mean": 79,
+   "judges": 4,
+   "min": 75,
+   "max": 84,
+   "people": 10,
+   "by": {
+    "gpt": {
+     "s": 84,
+     "n": 11,
+     "ids": [
+      "claude-reddit-067",
+      "51012284",
+      "claude-reddit-066"
+     ]
+    },
+    "claude": {
+     "s": 81,
+     "n": 9,
+     "ids": [
+      "50477200",
+      "claude-reddit-067",
+      "claude-reddit-069"
+     ]
+    },
+    "gemini": {
+     "s": 75,
+     "n": 10,
+     "ids": [
+      "50477200",
+      "claude-reddit-067",
+      "gemini-reddit-043"
+     ]
+    },
+    "mistral": {
+     "s": 75,
+     "n": 6,
+     "ids": [
+      "claude-reddit-067",
+      "claude-reddit-068",
+      "50780500"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-fable-5.2",
+   "kind": "small",
+   "mean": null,
+   "judges": 0,
+   "min": null,
+   "max": null,
+   "people": 0,
+   "by": {},
+   "thin": true
+  },
+  {
+   "model": "claude-fable-5.2",
+   "kind": "frontend",
+   "mean": 80,
+   "judges": 4,
+   "min": 75,
+   "max": 85,
+   "people": 3,
+   "by": {
+    "gpt": {
+     "s": 85,
+     "n": 2,
+     "ids": [
+      "50882700",
+      "claude-reddit-068"
+     ]
+    },
+    "claude": {
+     "s": 80,
+     "n": 4,
+     "ids": [
+      "50882700",
+      "claude-reddit-068"
+     ]
+    },
+    "gemini": {
+     "s": 78,
+     "n": 3,
+     "ids": [
+      "50882700",
+      "claude-reddit-068",
+      "50865734"
+     ]
+    },
+    "mistral": {
+     "s": 75,
+     "n": 2,
+     "ids": [
+      "50882700"
+     ]
+    }
+   },
+   "thin": true
+  },
+  {
+   "model": "claude-fable-5.2",
+   "kind": "reliability",
+   "mean": 41,
+   "judges": 4,
+   "min": 35,
+   "max": 54,
+   "people": 5,
+   "by": {
+    "gpt": {
+     "s": 54,
+     "n": 3,
+     "ids": [
+      "claude-reddit-058",
+      "50700251",
+      "claude-reddit-024"
+     ]
+    },
+    "claude": {
+     "s": 35,
+     "n": 3,
+     "ids": [
+      "claude-reddit-058",
+      "50817337"
+     ]
+    },
+    "gemini": {
+     "s": 40,
+     "n": 6,
+     "ids": [
+      "claude-reddit-058",
+      "50700251",
+      "claude-reddit-024"
+     ]
+    },
+    "mistral": {
+     "s": 35,
+     "n": 6,
+     "ids": [
+      "claude-reddit-058",
+      "50979716"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-fable-5.2",
+   "kind": "value",
+   "mean": 21,
+   "judges": 4,
+   "min": 15,
+   "max": 27,
+   "people": 8,
+   "by": {
+    "gpt": {
+     "s": 27,
+     "n": 7,
+     "ids": [
+      "claude-reddit-060",
+      "50954179",
+      "50436100"
+     ]
+    },
+    "claude": {
+     "s": 15,
+     "n": 8,
+     "ids": [
+      "50997201",
+      "50954179",
+      "claude-reddit-059"
+     ]
+    },
+    "gemini": {
+     "s": 18,
+     "n": 12,
+     "ids": [
+      "50994517",
+      "50954179",
+      "claude-reddit-060"
+     ]
+    },
+    "mistral": {
+     "s": 25,
+     "n": 7,
+     "ids": [
+      "50994517",
+      "claude-reddit-065",
+      "50997201"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-haiku-5.5",
+   "kind": "overall",
+   "mean": 68,
+   "judges": 4,
+   "min": 66,
+   "max": 70,
+   "people": 14,
+   "by": {
+    "gpt": {
+     "s": 69,
+     "n": 12,
+     "ids": [
+      "50859494",
+      "50406817",
+      "50411267"
+     ]
+    },
+    "claude": {
+     "s": 67,
+     "n": 10,
+     "ids": [
+      "50411267",
+      "50858692",
+      "51025751"
+     ]
+    },
+    "gemini": {
+     "s": 66,
+     "n": 15,
+     "ids": [
+      "50859494",
+      "50536096",
+      "50406817"
+     ]
+    },
+    "mistral": {
+     "s": 70,
+     "n": 16,
+     "ids": [
+      "50167441",
+      "50859494",
+      "51025751"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-haiku-5.5",
+   "kind": "features",
+   "mean": 77,
+   "judges": 4,
+   "min": 72,
+   "max": 82,
+   "people": 7,
+   "by": {
+    "gpt": {
+     "s": 82,
+     "n": 5,
+     "ids": [
+      "claude-reddit-052",
+      "50407499",
+      "50859494"
+     ]
+    },
+    "claude": {
+     "s": 79,
+     "n": 5,
+     "ids": [
+      "50407499",
+      "50859494",
+      "claude-reddit-052"
+     ]
+    },
+    "gemini": {
+     "s": 75,
+     "n": 9,
+     "ids": [
+      "50407499",
+      "claude-reddit-051",
+      "claude-reddit-052"
+     ]
+    },
+    "mistral": {
+     "s": 72,
+     "n": 11,
+     "ids": [
+      "50859494",
+      "50226345",
+      "claude-reddit-051"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-haiku-5.5",
+   "kind": "hard",
+   "mean": 50,
+   "judges": 4,
+   "min": 44,
+   "max": 58,
+   "people": 5,
+   "by": {
+    "gpt": {
+     "s": 58,
+     "n": 3,
+     "ids": [
+      "50491553",
+      "claude-reddit-056",
+      "claude-reddit-055"
+     ]
+    },
+    "claude": {
+     "s": 52,
+     "n": 4,
+     "ids": [
+      "50491553",
+      "50226345",
+      "claude-reddit-056"
+     ]
+    },
+    "gemini": {
+     "s": 44,
+     "n": 5,
+     "ids": [
+      "50491553",
+      "claude-reddit-056",
+      "50136209"
+     ]
+    },
+    "mistral": {
+     "s": 45,
+     "n": 6,
+     "ids": [
+      "claude-reddit-056",
+      "50491553",
+      "50559671"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-haiku-5.5",
+   "kind": "review",
+   "mean": 71,
+   "judges": 3,
+   "min": 65,
+   "max": 75,
+   "people": 2,
+   "by": {
+    "claude": {
+     "s": 75,
+     "n": 1,
+     "ids": [
+      "50411429"
+     ]
+    },
+    "gemini": {
+     "s": 74,
+     "n": 2,
+     "ids": [
+      "50411429",
+      "claude-reddit-052"
+     ]
+    },
+    "mistral": {
+     "s": 65,
+     "n": 3,
+     "ids": [
+      "50411429",
+      "claude-reddit-052"
+     ]
+    }
+   },
+   "thin": true
+  },
+  {
+   "model": "claude-haiku-5.5",
+   "kind": "research",
+   "mean": null,
+   "judges": 0,
+   "min": null,
+   "max": null,
+   "people": 0,
+   "by": {},
+   "thin": true
+  },
+  {
+   "model": "claude-haiku-5.5",
+   "kind": "small",
+   "mean": 87,
+   "judges": 4,
+   "min": 85,
+   "max": 90,
+   "people": 9,
+   "by": {
+    "gpt": {
+     "s": 90,
+     "n": 9,
+     "ids": [
+      "50963610",
+      "50786966",
+      "50436738"
+     ]
+    },
+    "claude": {
+     "s": 88,
+     "n": 8,
+     "ids": [
+      "50963610",
+      "50786966",
+      "claude-reddit-054"
+     ]
+    },
+    "gemini": {
+     "s": 86,
+     "n": 11,
+     "ids": [
+      "50963610",
+      "50786966",
+      "50436738"
+     ]
+    },
+    "mistral": {
+     "s": 85,
+     "n": 6,
+     "ids": [
+      "50786966",
+      "50963610",
+      "claude-reddit-054"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-haiku-5.5",
+   "kind": "frontend",
+   "mean": 39,
+   "judges": 4,
+   "min": 30,
+   "max": 52,
+   "people": 2,
+   "by": {
+    "gpt": {
+     "s": 52,
+     "n": 2,
+     "ids": [
+      "49996898",
+      "50859494"
+     ]
+    },
+    "claude": {
+     "s": 30,
+     "n": 1,
+     "ids": [
+      "49996898"
+     ]
+    },
+    "gemini": {
+     "s": 30,
+     "n": 1,
+     "ids": [
+      "49996898"
+     ]
+    },
+    "mistral": {
+     "s": 45,
+     "n": 2,
+     "ids": [
+      "49996898",
+      "50859494"
+     ]
+    }
+   },
+   "thin": true
+  },
+  {
+   "model": "claude-haiku-5.5",
+   "kind": "reliability",
+   "mean": 60,
+   "judges": 4,
+   "min": 55,
+   "max": 69,
+   "people": 4,
+   "by": {
+    "gpt": {
+     "s": 69,
+     "n": 3,
+     "ids": [
+      "claude-reddit-052",
+      "claude-reddit-056",
+      "50859494"
+     ]
+    },
+    "claude": {
+     "s": 58,
+     "n": 2,
+     "ids": [
+      "claude-reddit-052",
+      "claude-reddit-056"
+     ]
+    },
+    "gemini": {
+     "s": 58,
+     "n": 4,
+     "ids": [
+      "50859494",
+      "claude-reddit-052",
+      "claude-reddit-056"
+     ]
+    },
+    "mistral": {
+     "s": 55,
+     "n": 5,
+     "ids": [
+      "claude-reddit-052",
+      "50427183",
+      "51003914"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-haiku-5.5",
+   "kind": "value",
+   "mean": 86,
+   "judges": 4,
+   "min": 80,
+   "max": 90,
+   "people": 13,
+   "by": {
+    "gpt": {
+     "s": 90,
+     "n": 14,
+     "ids": [
+      "50167441",
+      "50963610",
+      "50411267"
+     ]
+    },
+    "claude": {
+     "s": 87,
+     "n": 11,
+     "ids": [
+      "50963610",
+      "50399491",
+      "claude-reddit-051"
+     ]
+    },
+    "gemini": {
+     "s": 80,
+     "n": 14,
+     "ids": [
+      "50859494",
+      "claude-reddit-051",
+      "50157205"
+     ]
+    },
+    "mistral": {
+     "s": 85,
+     "n": 7,
+     "ids": [
+      "50167441",
+      "claude-reddit-051",
+      "50852712"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-opus-5.5",
+   "kind": "overall",
+   "mean": 78,
+   "judges": 4,
+   "min": 68,
+   "max": 84,
+   "people": 36,
+   "by": {
+    "gpt": {
+     "s": 79,
+     "n": 54,
+     "ids": [
+      "50949328",
+      "50787365",
+      "51011812"
+     ]
+    },
+    "claude": {
+     "s": 84,
+     "n": 30,
+     "ids": [
+      "50373208",
+      "50949328",
+      "51011812"
+     ]
+    },
+    "gemini": {
+     "s": 80,
+     "n": 42,
+     "ids": [
+      "50949328",
+      "50373208",
+      "51011812"
+     ]
+    },
+    "mistral": {
+     "s": 68,
+     "n": 20,
+     "ids": [
+      "50398312",
+      "50949328",
+      "51011812"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-opus-5.5",
+   "kind": "features",
+   "mean": 77,
+   "judges": 4,
+   "min": 72,
+   "max": 80,
+   "people": 19,
+   "by": {
+    "gpt": {
+     "s": 79,
+     "n": 19,
+     "ids": [
+      "claude-reddit-022",
+      "49898063",
+      "50860512"
+     ]
+    },
+    "claude": {
+     "s": 80,
+     "n": 18,
+     "ids": [
+      "49898063",
+      "claude-reddit-022",
+      "50386428"
+     ]
+    },
+    "gemini": {
+     "s": 78,
+     "n": 20,
+     "ids": [
+      "49898063",
+      "49901240",
+      "claude-reddit-022"
+     ]
+    },
+    "mistral": {
+     "s": 72,
+     "n": 14,
+     "ids": [
+      "49898063",
+      "50408295",
+      "51011812"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-opus-5.5",
+   "kind": "hard",
+   "mean": 68,
+   "judges": 4,
+   "min": 65,
+   "max": 70,
+   "people": 23,
+   "by": {
+    "gpt": {
+     "s": 70,
+     "n": 29,
+     "ids": [
+      "49905838",
+      "50739073",
+      "50663869"
+     ]
+    },
+    "claude": {
+     "s": 70,
+     "n": 18,
+     "ids": [
+      "49905838",
+      "50286683",
+      "50450466"
+     ]
+    },
+    "gemini": {
+     "s": 68,
+     "n": 27,
+     "ids": [
+      "49905838",
+      "50286683",
+      "50538833"
+     ]
+    },
+    "mistral": {
+     "s": 65,
+     "n": 13,
+     "ids": [
+      "49905838",
+      "50286683",
+      "50739073"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-opus-5.5",
+   "kind": "review",
+   "mean": 66,
+   "judges": 4,
+   "min": 65,
+   "max": 67,
+   "people": 15,
+   "by": {
+    "gpt": {
+     "s": 66,
+     "n": 16,
+     "ids": [
+      "50553113",
+      "50670863",
+      "claude-reddit-026"
+     ]
+    },
+    "claude": {
+     "s": 66,
+     "n": 14,
+     "ids": [
+      "51030967",
+      "49902024",
+      "claude-reddit-026"
+     ]
+    },
+    "gemini": {
+     "s": 67,
+     "n": 18,
+     "ids": [
+      "50553113",
+      "50590726",
+      "claude-reddit-026"
+     ]
+    },
+    "mistral": {
+     "s": 65,
+     "n": 10,
+     "ids": [
+      "50553113",
+      "49902024",
+      "claude-reddit-026"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-opus-5.5",
+   "kind": "research",
+   "mean": 81,
+   "judges": 4,
+   "min": 77,
+   "max": 84,
+   "people": 18,
+   "by": {
+    "gpt": {
+     "s": 82,
+     "n": 24,
+     "ids": [
+      "50408295",
+      "50547870",
+      "50855683"
+     ]
+    },
+    "claude": {
+     "s": 84,
+     "n": 17,
+     "ids": [
+      "50408295",
+      "50569551",
+      "50855683"
+     ]
+    },
+    "gemini": {
+     "s": 77,
+     "n": 19,
+     "ids": [
+      "50569551",
+      "50408295",
+      "50547870"
+     ]
+    },
+    "mistral": {
+     "s": 80,
+     "n": 10,
+     "ids": [
+      "50408295",
+      "50569551",
+      "claude-reddit-020"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-opus-5.5",
+   "kind": "small",
+   "mean": 50,
+   "judges": 4,
+   "min": 45,
+   "max": 60,
+   "people": 8,
+   "by": {
+    "gpt": {
+     "s": 60,
+     "n": 7,
+     "ids": [
+      "50415255",
+      "50380740",
+      "50728684"
+     ]
+    },
+    "claude": {
+     "s": 49,
+     "n": 8,
+     "ids": [
+      "50415255",
+      "50728684",
+      "50656247"
+     ]
+    },
+    "gemini": {
+     "s": 45,
+     "n": 10,
+     "ids": [
+      "50415255",
+      "50430553",
+      "50656247"
+     ]
+    },
+    "mistral": {
+     "s": 45,
+     "n": 6,
+     "ids": [
+      "50415255",
+      "50728684",
+      "50656247"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-opus-5.5",
+   "kind": "frontend",
+   "mean": 81,
+   "judges": 4,
+   "min": 75,
+   "max": 84,
+   "people": 13,
+   "by": {
+    "gpt": {
+     "s": 83,
+     "n": 12,
+     "ids": [
+      "49885633",
+      "49901240",
+      "49934702"
+     ]
+    },
+    "claude": {
+     "s": 84,
+     "n": 13,
+     "ids": [
+      "49885633",
+      "50857718",
+      "claude-reddit-028"
+     ]
+    },
+    "gemini": {
+     "s": 81,
+     "n": 15,
+     "ids": [
+      "50857718",
+      "49885633",
+      "gemini-reddit-046"
+     ]
+    },
+    "mistral": {
+     "s": 75,
+     "n": 7,
+     "ids": [
+      "49885633",
+      "50520693",
+      "claude-reddit-029"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-opus-5.5",
+   "kind": "reliability",
+   "mean": 46,
+   "judges": 4,
+   "min": 44,
+   "max": 49,
+   "people": 15,
+   "by": {
+    "gpt": {
+     "s": 49,
+     "n": 17,
+     "ids": [
+      "50386428",
+      "50725703",
+      "claude-reddit-025"
+     ]
+    },
+    "claude": {
+     "s": 45,
+     "n": 13,
+     "ids": [
+      "50386428",
+      "50160158",
+      "50725703"
+     ]
+    },
+    "gemini": {
+     "s": 44,
+     "n": 17,
+     "ids": [
+      "50386428",
+      "51003914",
+      "50725703"
+     ]
+    },
+    "mistral": {
+     "s": 45,
+     "n": 12,
+     "ids": [
+      "50386428",
+      "51003914",
+      "claude-reddit-032"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-opus-5.5",
+   "kind": "value",
+   "mean": 55,
+   "judges": 4,
+   "min": 50,
+   "max": 61,
+   "people": 16,
+   "by": {
+    "gpt": {
+     "s": 61,
+     "n": 18,
+     "ids": [
+      "50582672",
+      "50398312",
+      "49883065"
+     ]
+    },
+    "claude": {
+     "s": 50,
+     "n": 13,
+     "ids": [
+      "50286683",
+      "50582672",
+      "49883065"
+     ]
+    },
+    "gemini": {
+     "s": 55,
+     "n": 18,
+     "ids": [
+      "50398312",
+      "50582672"
+     ]
+    },
+    "mistral": {
+     "s": 55,
+     "n": 8,
+     "ids": [
+      "50582672",
+      "50286683",
+      "50860510"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-opus-5.6",
+   "kind": "overall",
+   "mean": 64,
+   "judges": 4,
+   "min": 55,
+   "max": 74,
+   "people": 21,
+   "by": {
+    "gpt": {
+     "s": 74,
+     "n": 21,
+     "ids": [
+      "51013764",
+      "51031413",
+      "claude-reddit-001"
+     ]
+    },
+    "claude": {
+     "s": 69,
+     "n": 21,
+     "ids": [
+      "51014738",
+      "51013764",
+      "claude-reddit-005"
+     ]
+    },
+    "gemini": {
+     "s": 56,
+     "n": 22,
+     "ids": [
+      "51014738",
+      "claude-reddit-001",
+      "claude-reddit-005"
+     ]
+    },
+    "mistral": {
+     "s": 55,
+     "n": 20,
+     "ids": [
+      "51022466",
+      "51013764",
+      "claude-reddit-005"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-opus-5.6",
+   "kind": "features",
+   "mean": 56,
+   "judges": 4,
+   "min": 50,
+   "max": 62,
+   "people": 12,
+   "by": {
+    "gpt": {
+     "s": 51,
+     "n": 9,
+     "ids": [
+      "claude-reddit-003",
+      "claude-reddit-010",
+      "51031413"
+     ]
+    },
+    "claude": {
+     "s": 62,
+     "n": 11,
+     "ids": [
+      "claude-reddit-001",
+      "claude-reddit-003",
+      "claude-reddit-004"
+     ]
+    },
+    "gemini": {
+     "s": 50,
+     "n": 12,
+     "ids": [
+      "claude-reddit-002",
+      "51031413",
+      "claude-reddit-006"
+     ]
+    },
+    "mistral": {
+     "s": 60,
+     "n": 14,
+     "ids": [
+      "claude-reddit-001",
+      "claude-reddit-002",
+      "51031413"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-opus-5.6",
+   "kind": "hard",
+   "mean": 54,
+   "judges": 4,
+   "min": 50,
+   "max": 58,
+   "people": 13,
+   "by": {
+    "gpt": {
+     "s": 57,
+     "n": 13,
+     "ids": [
+      "51034652",
+      "51037919",
+      "51022628"
+     ]
+    },
+    "claude": {
+     "s": 58,
+     "n": 12,
+     "ids": [
+      "51034652",
+      "51020288",
+      "claude-reddit-002"
+     ]
+    },
+    "gemini": {
+     "s": 52,
+     "n": 13,
+     "ids": [
+      "51034652",
+      "51020288",
+      "claude-reddit-011"
+     ]
+    },
+    "mistral": {
+     "s": 50,
+     "n": 12,
+     "ids": [
+      "51034652",
+      "51020288",
+      "claude-reddit-011"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-opus-5.6",
+   "kind": "review",
+   "mean": 79,
+   "judges": 4,
+   "min": 70,
+   "max": 88,
+   "people": 3,
+   "by": {
+    "gpt": {
+     "s": 88,
+     "n": 4,
+     "ids": [
+      "51029989",
+      "51016777",
+      "51025388"
+     ]
+    },
+    "claude": {
+     "s": 80,
+     "n": 3,
+     "ids": [
+      "51029989",
+      "51016777",
+      "claude-reddit-014"
+     ]
+    },
+    "gemini": {
+     "s": 78,
+     "n": 3,
+     "ids": [
+      "51029989",
+      "51016777",
+      "claude-reddit-014"
+     ]
+    },
+    "mistral": {
+     "s": 70,
+     "n": 3,
+     "ids": [
+      "51029989",
+      "51016777",
+      "claude-reddit-014"
+     ]
+    }
+   },
+   "thin": true
+  },
+  {
+   "model": "claude-opus-5.6",
+   "kind": "research",
+   "mean": 28,
+   "judges": 4,
+   "min": 24,
+   "max": 36,
+   "people": 8,
+   "by": {
+    "gpt": {
+     "s": 36,
+     "n": 7,
+     "ids": [
+      "50997690",
+      "51022628",
+      "50998731"
+     ]
+    },
+    "claude": {
+     "s": 28,
+     "n": 9,
+     "ids": [
+      "50997690",
+      "51025404",
+      "claude-reddit-017"
+     ]
+    },
+    "gemini": {
+     "s": 24,
+     "n": 10,
+     "ids": [
+      "50997690",
+      "50998731",
+      "claude-reddit-016"
+     ]
+    },
+    "mistral": {
+     "s": 25,
+     "n": 7,
+     "ids": [
+      "50997690",
+      "50998731",
+      "claude-reddit-017"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-opus-5.6",
+   "kind": "small",
+   "mean": 54,
+   "judges": 4,
+   "min": 50,
+   "max": 55,
+   "people": 4,
+   "by": {
+    "gpt": {
+     "s": 55,
+     "n": 3,
+     "ids": [
+      "51034685",
+      "51034998",
+      "51034652"
+     ]
+    },
+    "claude": {
+     "s": 50,
+     "n": 4,
+     "ids": [
+      "51034685",
+      "51034998",
+      "51034652"
+     ]
+    },
+    "gemini": {
+     "s": 55,
+     "n": 4,
+     "ids": [
+      "51034685",
+      "51034998",
+      "51034652"
+     ]
+    },
+    "mistral": {
+     "s": 55,
+     "n": 3,
+     "ids": [
+      "51034685",
+      "51034998",
+      "51034652"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-opus-5.6",
+   "kind": "frontend",
+   "mean": 78,
+   "judges": 4,
+   "min": 75,
+   "max": 84,
+   "people": 8,
+   "by": {
+    "gpt": {
+     "s": 77,
+     "n": 7,
+     "ids": [
+      "50996429",
+      "51031517",
+      "50996187"
+     ]
+    },
+    "claude": {
+     "s": 84,
+     "n": 8,
+     "ids": [
+      "50996429",
+      "claude-reddit-019",
+      "51002104"
+     ]
+    },
+    "gemini": {
+     "s": 77,
+     "n": 9,
+     "ids": [
+      "50996429",
+      "claude-reddit-019",
+      "51002104"
+     ]
+    },
+    "mistral": {
+     "s": 75,
+     "n": 4,
+     "ids": [
+      "50996429",
+      "claude-reddit-019",
+      "51038154"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-opus-5.6",
+   "kind": "reliability",
+   "mean": 29,
+   "judges": 4,
+   "min": 20,
+   "max": 35,
+   "people": 18,
+   "by": {
+    "gpt": {
+     "s": 32,
+     "n": 21,
+     "ids": [
+      "51031939",
+      "claude-reddit-011",
+      "claude-reddit-001"
+     ]
+    },
+    "claude": {
+     "s": 35,
+     "n": 15,
+     "ids": [
+      "claude-reddit-011",
+      "claude-reddit-015",
+      "51031517"
+     ]
+    },
+    "gemini": {
+     "s": 20,
+     "n": 21,
+     "ids": [
+      "51031517",
+      "51012768"
+     ]
+    },
+    "mistral": {
+     "s": 30,
+     "n": 12,
+     "ids": [
+      "claude-reddit-007",
+      "51031939"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-opus-5.6",
+   "kind": "value",
+   "mean": 65,
+   "judges": 4,
+   "min": 55,
+   "max": 72,
+   "people": 7,
+   "by": {
+    "gpt": {
+     "s": 67,
+     "n": 7,
+     "ids": [
+      "51014738",
+      "claude-reddit-008",
+      "51022466"
+     ]
+    },
+    "claude": {
+     "s": 72,
+     "n": 5,
+     "ids": [
+      "51014738",
+      "51022466",
+      "claude-reddit-008"
+     ]
+    },
+    "gemini": {
+     "s": 64,
+     "n": 10,
+     "ids": [
+      "51014738",
+      "claude-reddit-013",
+      "claude-reddit-019"
+     ]
+    },
+    "mistral": {
+     "s": 55,
+     "n": 6,
+     "ids": [
+      "51022466",
+      "51014738",
+      "claude-reddit-008"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-sonnet-5.5",
+   "kind": "overall",
+   "mean": 68,
+   "judges": 4,
+   "min": 60,
+   "max": 76,
+   "people": 12,
+   "by": {
+    "gpt": {
+     "s": 76,
+     "n": 9,
+     "ids": [
+      "50930202",
+      "50788300",
+      "claude-reddit-045"
+     ]
+    },
+    "claude": {
+     "s": 66,
+     "n": 7,
+     "ids": [
+      "50431039",
+      "50564523",
+      "claude-reddit-045"
+     ]
+    },
+    "gemini": {
+     "s": 60,
+     "n": 14,
+     "ids": [
+      "50995798",
+      "50248477",
+      "50788300"
+     ]
+    },
+    "mistral": {
+     "s": 68,
+     "n": 14,
+     "ids": [
+      "50930202",
+      "50408295",
+      "50788300"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-sonnet-5.5",
+   "kind": "features",
+   "mean": 76,
+   "judges": 4,
+   "min": 70,
+   "max": 80,
+   "people": 11,
+   "by": {
+    "gpt": {
+     "s": 80,
+     "n": 6,
+     "ids": [
+      "50408295",
+      "50590188",
+      "50788300"
+     ]
+    },
+    "claude": {
+     "s": 80,
+     "n": 11,
+     "ids": [
+      "50995798",
+      "50408295",
+      "50788300"
+     ]
+    },
+    "gemini": {
+     "s": 75,
+     "n": 10,
+     "ids": [
+      "50408295",
+      "50662931",
+      "gemini-reddit-060"
+     ]
+    },
+    "mistral": {
+     "s": 70,
+     "n": 11,
+     "ids": [
+      "50431039",
+      "50662931",
+      "50788300"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-sonnet-5.5",
+   "kind": "hard",
+   "mean": 54,
+   "judges": 4,
+   "min": 50,
+   "max": 57,
+   "people": 8,
+   "by": {
+    "gpt": {
+     "s": 57,
+     "n": 8,
+     "ids": [
+      "50996695",
+      "50412140",
+      "50564523"
+     ]
+    },
+    "claude": {
+     "s": 50,
+     "n": 5,
+     "ids": [
+      "50996695",
+      "50412140",
+      "50651679"
+     ]
+    },
+    "gemini": {
+     "s": 52,
+     "n": 9,
+     "ids": [
+      "50996695",
+      "50412140",
+      "50651679"
+     ]
+    },
+    "mistral": {
+     "s": 55,
+     "n": 7,
+     "ids": [
+      "50996695",
+      "50628487",
+      "50651679"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-sonnet-5.5",
+   "kind": "review",
+   "mean": 65,
+   "judges": 4,
+   "min": 52,
+   "max": 74,
+   "people": 1,
+   "by": {
+    "gpt": {
+     "s": 74,
+     "n": 1,
+     "ids": [
+      "50996695"
+     ]
+    },
+    "claude": {
+     "s": 52,
+     "n": 2,
+     "ids": [
+      "50996695",
+      "mistral-reddit-022"
+     ]
+    },
+    "gemini": {
+     "s": 70,
+     "n": 1,
+     "ids": [
+      "50996695"
+     ]
+    },
+    "mistral": {
+     "s": 62,
+     "n": 1,
+     "ids": [
+      "50996695"
+     ]
+    }
+   },
+   "thin": true
+  },
+  {
+   "model": "claude-sonnet-5.5",
+   "kind": "research",
+   "mean": 62,
+   "judges": 4,
+   "min": 58,
+   "max": 64,
+   "people": 3,
+   "by": {
+    "gpt": {
+     "s": 64,
+     "n": 3,
+     "ids": [
+      "50777578",
+      "50769047",
+      "50855080"
+     ]
+    },
+    "claude": {
+     "s": 64,
+     "n": 3,
+     "ids": [
+      "50777578",
+      "50855080",
+      "50769047"
+     ]
+    },
+    "gemini": {
+     "s": 58,
+     "n": 4,
+     "ids": [
+      "50777578",
+      "50855080",
+      "50769047"
+     ]
+    },
+    "mistral": {
+     "s": 60,
+     "n": 1,
+     "ids": [
+      "50777578"
+     ]
+    }
+   },
+   "thin": true
+  },
+  {
+   "model": "claude-sonnet-5.5",
+   "kind": "small",
+   "mean": 62,
+   "judges": 4,
+   "min": 58,
+   "max": 67,
+   "people": 4,
+   "by": {
+    "gpt": {
+     "s": 67,
+     "n": 3,
+     "ids": [
+      "50412140",
+      "50656247",
+      "50996527"
+     ]
+    },
+    "claude": {
+     "s": 64,
+     "n": 4,
+     "ids": [
+      "50412140",
+      "50590188",
+      "50996527"
+     ]
+    },
+    "gemini": {
+     "s": 58,
+     "n": 4,
+     "ids": [
+      "50412140",
+      "50996527",
+      "50656247"
+     ]
+    },
+    "mistral": {
+     "s": 60,
+     "n": 4,
+     "ids": [
+      "50412140",
+      "50590188",
+      "50996527"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-sonnet-5.5",
+   "kind": "frontend",
+   "mean": 68,
+   "judges": 4,
+   "min": 62,
+   "max": 72,
+   "people": 3,
+   "by": {
+    "gpt": {
+     "s": 62,
+     "n": 2,
+     "ids": [
+      "51012705",
+      "claude-reddit-050"
+     ]
+    },
+    "claude": {
+     "s": 70,
+     "n": 4,
+     "ids": [
+      "claude-reddit-049",
+      "claude-reddit-050",
+      "gemini-reddit-021"
+     ]
+    },
+    "gemini": {
+     "s": 68,
+     "n": 3,
+     "ids": [
+      "claude-reddit-049",
+      "gemini-reddit-021",
+      "claude-reddit-050"
+     ]
+    },
+    "mistral": {
+     "s": 72,
+     "n": 3,
+     "ids": [
+      "50474893",
+      "claude-reddit-049",
+      "claude-reddit-050"
+     ]
+    }
+   },
+   "thin": true
+  },
+  {
+   "model": "claude-sonnet-5.5",
+   "kind": "reliability",
+   "mean": 53,
+   "judges": 4,
+   "min": 45,
+   "max": 57,
+   "people": 5,
+   "by": {
+    "gpt": {
+     "s": 57,
+     "n": 4,
+     "ids": [
+      "50769047",
+      "50725703",
+      "50788300"
+     ]
+    },
+    "claude": {
+     "s": 52,
+     "n": 5,
+     "ids": [
+      "50590188",
+      "50769047",
+      "50788300"
+     ]
+    },
+    "gemini": {
+     "s": 56,
+     "n": 5,
+     "ids": [
+      "50725703",
+      "50769047",
+      "50412140"
+     ]
+    },
+    "mistral": {
+     "s": 45,
+     "n": 5,
+     "ids": [
+      "50788300",
+      "50769047",
+      "50725703"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-sonnet-5.5",
+   "kind": "value",
+   "mean": 60,
+   "judges": 4,
+   "min": 50,
+   "max": 75,
+   "people": 6,
+   "by": {
+    "gpt": {
+     "s": 75,
+     "n": 5,
+     "ids": [
+      "50930202",
+      "50983080",
+      "claude-reddit-048"
+     ]
+    },
+    "claude": {
+     "s": 58,
+     "n": 6,
+     "ids": [
+      "50930202",
+      "claude-reddit-049",
+      "50983080"
+     ]
+    },
+    "gemini": {
+     "s": 55,
+     "n": 8,
+     "ids": [
+      "50930202",
+      "50983080"
+     ]
+    },
+    "mistral": {
+     "s": 50,
+     "n": 5,
+     "ids": [
+      "50930202",
+      "50983080",
+      "claude-reddit-049"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-sonnet-5.6",
+   "kind": "overall",
+   "mean": 74,
+   "judges": 4,
+   "min": 65,
+   "max": 80,
+   "people": 6,
+   "by": {
+    "gpt": {
+     "s": 80,
+     "n": 6,
+     "ids": [
+      "claude-reddit-037",
+      "claude-reddit-039",
+      "claude-reddit-035"
+     ]
+    },
+    "claude": {
+     "s": 78,
+     "n": 4,
+     "ids": [
+      "claude-reddit-035",
+      "claude-reddit-036",
+      "51008455"
+     ]
+    },
+    "gemini": {
+     "s": 74,
+     "n": 5,
+     "ids": [
+      "claude-reddit-035",
+      "claude-reddit-037",
+      "claude-reddit-039"
+     ]
+    },
+    "mistral": {
+     "s": 65,
+     "n": 10,
+     "ids": [
+      "50997939",
+      "claude-reddit-037",
+      "51011649"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-sonnet-5.6",
+   "kind": "features",
+   "mean": 71,
+   "judges": 4,
+   "min": 66,
+   "max": 75,
+   "people": 4,
+   "by": {
+    "gpt": {
+     "s": 74,
+     "n": 1,
+     "ids": [
+      "claude-reddit-040"
+     ]
+    },
+    "claude": {
+     "s": 75,
+     "n": 4,
+     "ids": [
+      "claude-reddit-037",
+      "claude-reddit-038",
+      "claude-reddit-039"
+     ]
+    },
+    "gemini": {
+     "s": 66,
+     "n": 3,
+     "ids": [
+      "claude-reddit-040",
+      "50997011",
+      "claude-reddit-039"
+     ]
+    },
+    "mistral": {
+     "s": 70,
+     "n": 7,
+     "ids": [
+      "claude-reddit-035",
+      "claude-reddit-036",
+      "claude-reddit-039"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-sonnet-5.6",
+   "kind": "hard",
+   "mean": 47,
+   "judges": 4,
+   "min": 42,
+   "max": 50,
+   "people": 3,
+   "by": {
+    "gpt": {
+     "s": 46,
+     "n": 2,
+     "ids": [
+      "claude-reddit-040",
+      "51022628"
+     ]
+    },
+    "claude": {
+     "s": 50,
+     "n": 3,
+     "ids": [
+      "claude-reddit-040",
+      "claude-reddit-041",
+      "claude-reddit-043"
+     ]
+    },
+    "gemini": {
+     "s": 42,
+     "n": 3,
+     "ids": [
+      "51011649",
+      "claude-reddit-040",
+      "claude-reddit-041"
+     ]
+    },
+    "mistral": {
+     "s": 50,
+     "n": 5,
+     "ids": [
+      "51022628",
+      "claude-reddit-041",
+      "claude-reddit-043"
+     ]
+    }
+   },
+   "thin": true
+  },
+  {
+   "model": "claude-sonnet-5.6",
+   "kind": "review",
+   "mean": 40,
+   "judges": 1,
+   "min": 40,
+   "max": 40,
+   "people": 1,
+   "by": {
+    "mistral": {
+     "s": 40,
+     "n": 1,
+     "ids": [
+      "51022628"
+     ]
+    }
+   },
+   "thin": true
+  },
+  {
+   "model": "claude-sonnet-5.6",
+   "kind": "research",
+   "mean": 35,
+   "judges": 4,
+   "min": 26,
+   "max": 45,
+   "people": 2,
+   "by": {
+    "gpt": {
+     "s": 26,
+     "n": 2,
+     "ids": [
+      "51022628",
+      "51011649"
+     ]
+    },
+    "claude": {
+     "s": 35,
+     "n": 2,
+     "ids": [
+      "51022628",
+      "51011649"
+     ]
+    },
+    "gemini": {
+     "s": 32,
+     "n": 2,
+     "ids": [
+      "51022628",
+      "51011649"
+     ]
+    },
+    "mistral": {
+     "s": 45,
+     "n": 2,
+     "ids": [
+      "51022628",
+      "50996187"
+     ]
+    }
+   },
+   "thin": true
+  },
+  {
+   "model": "claude-sonnet-5.6",
+   "kind": "small",
+   "mean": null,
+   "judges": 0,
+   "min": null,
+   "max": null,
+   "people": 0,
+   "by": {},
+   "thin": true
+  },
+  {
+   "model": "claude-sonnet-5.6",
+   "kind": "frontend",
+   "mean": 85,
+   "judges": 4,
+   "min": 78,
+   "max": 90,
+   "people": 4,
+   "by": {
+    "gpt": {
+     "s": 90,
+     "n": 4,
+     "ids": [
+      "50996429",
+      "50997011",
+      "50996187"
+     ]
+    },
+    "claude": {
+     "s": 86,
+     "n": 3,
+     "ids": [
+      "50996429",
+      "claude-reddit-044",
+      "claude-reddit-037"
+     ]
+    },
+    "gemini": {
+     "s": 86,
+     "n": 4,
+     "ids": [
+      "50996429",
+      "claude-reddit-044",
+      "50996187"
+     ]
+    },
+    "mistral": {
+     "s": 78,
+     "n": 4,
+     "ids": [
+      "50996429",
+      "claude-reddit-044",
+      "claude-reddit-037"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-sonnet-5.6",
+   "kind": "reliability",
+   "mean": 40,
+   "judges": 4,
+   "min": 34,
+   "max": 46,
+   "people": 6,
+   "by": {
+    "gpt": {
+     "s": 46,
+     "n": 5,
+     "ids": [
+      "claude-reddit-039",
+      "claude-reddit-037",
+      "51011649"
+     ]
+    },
+    "claude": {
+     "s": 45,
+     "n": 4,
+     "ids": [
+      "claude-reddit-037",
+      "claude-reddit-039",
+      "50999197"
+     ]
+    },
+    "gemini": {
+     "s": 34,
+     "n": 6,
+     "ids": [
+      "50999197",
+      "51011649",
+      "claude-reddit-037"
+     ]
+    },
+    "mistral": {
+     "s": 35,
+     "n": 6,
+     "ids": [
+      "50999197",
+      "51011649",
+      "claude-reddit-037"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "claude-sonnet-5.6",
+   "kind": "value",
+   "mean": 60,
+   "judges": 4,
+   "min": 55,
+   "max": 68,
+   "people": 7,
+   "by": {
+    "gpt": {
+     "s": 68,
+     "n": 7,
+     "ids": [
+      "claude-reddit-037",
+      "claude-reddit-041",
+      "51028631"
+     ]
+    },
+    "claude": {
+     "s": 57,
+     "n": 6,
+     "ids": [
+      "claude-reddit-036",
+      "claude-reddit-041",
+      "claude-reddit-043"
+     ]
+    },
+    "gemini": {
+     "s": 60,
+     "n": 8,
+     "ids": [
+      "claude-reddit-036",
+      "claude-reddit-041",
+      "claude-reddit-043"
+     ]
+    },
+    "mistral": {
+     "s": 55,
+     "n": 5,
+     "ids": [
+      "claude-reddit-036",
+      "claude-reddit-041",
+      "50996187"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "deepseek-v4.1-flash",
+   "kind": "overall",
+   "mean": 73,
+   "judges": 4,
+   "min": 65,
+   "max": 78,
+   "people": 29,
+   "by": {
+    "gpt": {
+     "s": 76,
+     "n": 32,
+     "ids": [
+      "50974772"
+     ]
+    },
+    "claude": {
+     "s": 78,
+     "n": 20,
+     "ids": [
+      "50965068",
+      "50997117",
+      "50406817"
+     ]
+    },
+    "gemini": {
+     "s": 74,
+     "n": 37,
+     "ids": [
+      "50997117",
+      "50974772"
+     ]
+    },
+    "mistral": {
+     "s": 65,
+     "n": 25,
+     "ids": [
+      "50965068",
+      "50974772",
+      "50406817"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "deepseek-v4.1-flash",
+   "kind": "features",
+   "mean": 75,
+   "judges": 4,
+   "min": 70,
+   "max": 78,
+   "people": 17,
+   "by": {
+    "gpt": {
+     "s": 78,
+     "n": 13,
+     "ids": [
+      "51003659",
+      "mistral-reddit-072",
+      "50376873"
+     ]
+    },
+    "claude": {
+     "s": 78,
+     "n": 18,
+     "ids": [
+      "49796526",
+      "50974772",
+      "50892245"
+     ]
+    },
+    "gemini": {
+     "s": 73,
+     "n": 16,
+     "ids": [
+      "49796526",
+      "50996564",
+      "50892245"
+     ]
+    },
+    "mistral": {
+     "s": 70,
+     "n": 20,
+     "ids": [
+      "49796526",
+      "50892245"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "deepseek-v4.1-flash",
+   "kind": "hard",
+   "mean": 53,
+   "judges": 4,
+   "min": 48,
+   "max": 61,
+   "people": 14,
+   "by": {
+    "gpt": {
+     "s": 61,
+     "n": 14,
+     "ids": [
+      "51003659",
+      "50890045",
+      "mistral-reddit-067"
+     ]
+    },
+    "claude": {
+     "s": 48,
+     "n": 14,
+     "ids": [
+      "50130362",
+      "50996695",
+      "50321725"
+     ]
+    },
+    "gemini": {
+     "s": 52,
+     "n": 15,
+     "ids": [
+      "mistral-reddit-067",
+      "51003659",
+      "50996695"
+     ]
+    },
+    "mistral": {
+     "s": 50,
+     "n": 11,
+     "ids": [
+      "51003659",
+      "50996695",
+      "mistral-reddit-067"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "deepseek-v4.1-flash",
+   "kind": "review",
+   "mean": 53,
+   "judges": 4,
+   "min": 45,
+   "max": 56,
+   "people": 7,
+   "by": {
+    "gpt": {
+     "s": 56,
+     "n": 5,
+     "ids": [
+      "50129977",
+      "49898063",
+      "50321725"
+     ]
+    },
+    "claude": {
+     "s": 45,
+     "n": 7,
+     "ids": [
+      "50995279",
+      "50321725"
+     ]
+    },
+    "gemini": {
+     "s": 54,
+     "n": 9,
+     "ids": [
+      "50995279",
+      "49898063",
+      "50321725"
+     ]
+    },
+    "mistral": {
+     "s": 55,
+     "n": 6,
+     "ids": [
+      "50321725",
+      "50995279"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "deepseek-v4.1-flash",
+   "kind": "research",
+   "mean": 52,
+   "judges": 4,
+   "min": 50,
+   "max": 58,
+   "people": 6,
+   "by": {
+    "gpt": {
+     "s": 58,
+     "n": 7,
+     "ids": [
+      "50141019",
+      "51003659",
+      "mistral-reddit-072"
+     ]
+    },
+    "claude": {
+     "s": 50,
+     "n": 4,
+     "ids": [
+      "50141019",
+      "50012754",
+      "mistral-reddit-075"
+     ]
+    },
+    "gemini": {
+     "s": 50,
+     "n": 7,
+     "ids": [
+      "50141019",
+      "50012754",
+      "mistral-reddit-075"
+     ]
+    },
+    "mistral": {
+     "s": 50,
+     "n": 4,
+     "ids": [
+      "50141019",
+      "50012754",
+      "51003659"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "deepseek-v4.1-flash",
+   "kind": "small",
+   "mean": 71,
+   "judges": 4,
+   "min": 66,
+   "max": 75,
+   "people": 6,
+   "by": {
+    "gpt": {
+     "s": 75,
+     "n": 6,
+     "ids": [
+      "50376873",
+      "51003659",
+      "mistral-reddit-064"
+     ]
+    },
+    "claude": {
+     "s": 73,
+     "n": 6,
+     "ids": [
+      "50376873",
+      "51003659",
+      "mistral-reddit-064"
+     ]
+    },
+    "gemini": {
+     "s": 66,
+     "n": 8,
+     "ids": [
+      "50376873",
+      "51003659",
+      "mistral-reddit-064"
+     ]
+    },
+    "mistral": {
+     "s": 70,
+     "n": 5,
+     "ids": [
+      "50376873",
+      "mistral-reddit-064"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "deepseek-v4.1-flash",
+   "kind": "frontend",
+   "mean": 71,
+   "judges": 4,
+   "min": 60,
+   "max": 84,
+   "people": 4,
+   "by": {
+    "gpt": {
+     "s": 84,
+     "n": 3,
+     "ids": [
+      "mistral-reddit-070",
+      "mistral-reddit-061",
+      "49941310"
+     ]
+    },
+    "claude": {
+     "s": 71,
+     "n": 4,
+     "ids": [
+      "49941310",
+      "mistral-reddit-070"
+     ]
+    },
+    "gemini": {
+     "s": 70,
+     "n": 4,
+     "ids": [
+      "49941310",
+      "mistral-reddit-070"
+     ]
+    },
+    "mistral": {
+     "s": 60,
+     "n": 4,
+     "ids": [
+      "mistral-reddit-070",
+      "49941310"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "deepseek-v4.1-flash",
+   "kind": "reliability",
+   "mean": 46,
+   "judges": 4,
+   "min": 40,
+   "max": 52,
+   "people": 13,
+   "by": {
+    "gpt": {
+     "s": 52,
+     "n": 20,
+     "ids": [
+      "50025195",
+      "49796526",
+      "mistral-reddit-069"
+     ]
+    },
+    "claude": {
+     "s": 40,
+     "n": 10,
+     "ids": [
+      "50025195",
+      "mistral-reddit-061",
+      "mistral-reddit-066"
+     ]
+    },
+    "gemini": {
+     "s": 52,
+     "n": 16,
+     "ids": [
+      "50898478",
+      "50025195",
+      "mistral-reddit-069"
+     ]
+    },
+    "mistral": {
+     "s": 40,
+     "n": 8,
+     "ids": [
+      "mistral-reddit-066",
+      "mistral-reddit-069",
+      "50025195"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "deepseek-v4.1-flash",
+   "kind": "value",
+   "mean": 93,
+   "judges": 4,
+   "min": 90,
+   "max": 94,
+   "people": 21,
+   "by": {
+    "gpt": {
+     "s": 93,
+     "n": 34,
+     "ids": [
+      "50942983",
+      "50166066"
+     ]
+    },
+    "claude": {
+     "s": 94,
+     "n": 17,
+     "ids": [
+      "50971397",
+      "50974772",
+      "50969768"
+     ]
+    },
+    "gemini": {
+     "s": 93,
+     "n": 24,
+     "ids": [
+      "50969768",
+      "51040025",
+      "50942983"
+     ]
+    },
+    "mistral": {
+     "s": 90,
+     "n": 15,
+     "ids": [
+      "50974772",
+      "50971397",
+      "50965068"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gemini-4-carbon",
+   "kind": "overall",
+   "mean": 72,
+   "judges": 4,
+   "min": 60,
+   "max": 80,
+   "people": 15,
+   "by": {
+    "gpt": {
+     "s": 80,
+     "n": 18,
+     "ids": [
+      "gemini-reddit-047",
+      "50477034",
+      "50552816"
+     ]
+    },
+    "claude": {
+     "s": 76,
+     "n": 14,
+     "ids": [
+      "50477034",
+      "gemini-reddit-047",
+      "50552816"
+     ]
+    },
+    "gemini": {
+     "s": 71,
+     "n": 16,
+     "ids": [
+      "50477034",
+      "gemini-reddit-047",
+      "50552816"
+     ]
+    },
+    "mistral": {
+     "s": 60,
+     "n": 12,
+     "ids": [
+      "50477034",
+      "50870664",
+      "50552830"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gemini-4-carbon",
+   "kind": "features",
+   "mean": 67,
+   "judges": 4,
+   "min": 62,
+   "max": 72,
+   "people": 4,
+   "by": {
+    "gpt": {
+     "s": 69,
+     "n": 4,
+     "ids": [
+      "gemini-reddit-035",
+      "gemini-reddit-033",
+      "gemini-reddit-036"
+     ]
+    },
+    "claude": {
+     "s": 72,
+     "n": 4,
+     "ids": [
+      "gemini-reddit-033",
+      "gemini-reddit-034",
+      "gemini-reddit-035"
+     ]
+    },
+    "gemini": {
+     "s": 62,
+     "n": 5,
+     "ids": [
+      "gemini-reddit-033",
+      "gemini-reddit-035",
+      "gemini-reddit-034"
+     ]
+    },
+    "mistral": {
+     "s": 65,
+     "n": 4,
+     "ids": [
+      "gemini-reddit-033",
+      "gemini-reddit-035",
+      "gemini-reddit-034"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gemini-4-carbon",
+   "kind": "hard",
+   "mean": 75,
+   "judges": 4,
+   "min": 65,
+   "max": 82,
+   "people": 19,
+   "by": {
+    "gpt": {
+     "s": 82,
+     "n": 24,
+     "ids": [
+      "50538833",
+      "gemini-reddit-036",
+      "51008443"
+     ]
+    },
+    "claude": {
+     "s": 78,
+     "n": 16,
+     "ids": [
+      "50538833",
+      "50568689",
+      "50538021"
+     ]
+    },
+    "gemini": {
+     "s": 73,
+     "n": 22,
+     "ids": [
+      "50538833",
+      "50568689",
+      "50538021"
+     ]
+    },
+    "mistral": {
+     "s": 65,
+     "n": 10,
+     "ids": [
+      "50538833",
+      "50568689",
+      "50538021"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gemini-4-carbon",
+   "kind": "review",
+   "mean": 78,
+   "judges": 4,
+   "min": 75,
+   "max": 81,
+   "people": 9,
+   "by": {
+    "gpt": {
+     "s": 81,
+     "n": 9,
+     "ids": [
+      "gemini-reddit-040",
+      "50988524",
+      "gemini-reddit-042"
+     ]
+    },
+    "claude": {
+     "s": 79,
+     "n": 8,
+     "ids": [
+      "gemini-reddit-040",
+      "50988524",
+      "gemini-reddit-042"
+     ]
+    },
+    "gemini": {
+     "s": 75,
+     "n": 9,
+     "ids": [
+      "gemini-reddit-040",
+      "50555616",
+      "gemini-reddit-042"
+     ]
+    },
+    "mistral": {
+     "s": 75,
+     "n": 7,
+     "ids": [
+      "gemini-reddit-040",
+      "50988524",
+      "gemini-reddit-042"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gemini-4-carbon",
+   "kind": "research",
+   "mean": 82,
+   "judges": 4,
+   "min": 78,
+   "max": 87,
+   "people": 10,
+   "by": {
+    "gpt": {
+     "s": 87,
+     "n": 15,
+     "ids": [
+      "gemini-reddit-043",
+      "50998016",
+      "50665139"
+     ]
+    },
+    "claude": {
+     "s": 83,
+     "n": 10,
+     "ids": [
+      "50554534",
+      "50665139",
+      "gemini-reddit-043"
+     ]
+    },
+    "gemini": {
+     "s": 79,
+     "n": 10,
+     "ids": [
+      "gemini-reddit-043",
+      "50665139",
+      "50998016"
+     ]
+    },
+    "mistral": {
+     "s": 78,
+     "n": 6,
+     "ids": [
+      "gemini-reddit-043",
+      "50665139",
+      "50998016"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gemini-4-carbon",
+   "kind": "small",
+   "mean": 75,
+   "judges": 4,
+   "min": 70,
+   "max": 82,
+   "people": 4,
+   "by": {
+    "gpt": {
+     "s": 82,
+     "n": 5,
+     "ids": [
+      "50555616",
+      "50665139",
+      "50729881"
+     ]
+    },
+    "claude": {
+     "s": 70,
+     "n": 3,
+     "ids": [
+      "50555616",
+      "50665139",
+      "50891500"
+     ]
+    },
+    "gemini": {
+     "s": 72,
+     "n": 5,
+     "ids": [
+      "50555616",
+      "50665139",
+      "50891500"
+     ]
+    },
+    "mistral": {
+     "s": 75,
+     "n": 3,
+     "ids": [
+      "50555616",
+      "50665139",
+      "50729881"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gemini-4-carbon",
+   "kind": "frontend",
+   "mean": 56,
+   "judges": 4,
+   "min": 45,
+   "max": 65,
+   "people": 3,
+   "by": {
+    "gpt": {
+     "s": 65,
+     "n": 3,
+     "ids": [
+      "50554534",
+      "gemini-reddit-046",
+      "gemini-reddit-035"
+     ]
+    },
+    "claude": {
+     "s": 45,
+     "n": 3,
+     "ids": [
+      "50554534",
+      "gemini-reddit-046",
+      "gemini-reddit-035"
+     ]
+    },
+    "gemini": {
+     "s": 60,
+     "n": 3,
+     "ids": [
+      "50554534",
+      "gemini-reddit-035",
+      "gemini-reddit-046"
+     ]
+    },
+    "mistral": {
+     "s": 55,
+     "n": 3,
+     "ids": [
+      "50554534",
+      "51013167",
+      "gemini-reddit-046"
+     ]
+    }
+   },
+   "thin": true
+  },
+  {
+   "model": "gemini-4-carbon",
+   "kind": "reliability",
+   "mean": 47,
+   "judges": 4,
+   "min": 40,
+   "max": 52,
+   "people": 10,
+   "by": {
+    "gpt": {
+     "s": 52,
+     "n": 10,
+     "ids": [
+      "50886739",
+      "gemini-reddit-051",
+      "50934089"
+     ]
+    },
+    "claude": {
+     "s": 48,
+     "n": 9,
+     "ids": [
+      "50886739",
+      "50934089",
+      "gemini-reddit-051"
+     ]
+    },
+    "gemini": {
+     "s": 46,
+     "n": 10,
+     "ids": [
+      "50886739",
+      "gemini-reddit-051",
+      "50934089"
+     ]
+    },
+    "mistral": {
+     "s": 40,
+     "n": 5,
+     "ids": [
+      "50886739",
+      "gemini-reddit-051",
+      "gemini-reddit-034"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gemini-4-carbon",
+   "kind": "value",
+   "mean": 37,
+   "judges": 4,
+   "min": 30,
+   "max": 45,
+   "people": 17,
+   "by": {
+    "gpt": {
+     "s": 41,
+     "n": 21,
+     "ids": [
+      "50956970",
+      "gemini-reddit-053",
+      "51012608"
+     ]
+    },
+    "claude": {
+     "s": 33,
+     "n": 15,
+     "ids": [
+      "50956970",
+      "50552830",
+      "gemini-reddit-053"
+     ]
+    },
+    "gemini": {
+     "s": 30,
+     "n": 18,
+     "ids": [
+      "50956970",
+      "50552830",
+      "gemini-reddit-053"
+     ]
+    },
+    "mistral": {
+     "s": 45,
+     "n": 8,
+     "ids": [
+      "50956970",
+      "50552830",
+      "gemini-reddit-053"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gemini-4-hydrogen",
+   "kind": "overall",
+   "mean": 71,
+   "judges": 4,
+   "min": 68,
+   "max": 73,
+   "people": 16,
+   "by": {
+    "gpt": {
+     "s": 72,
+     "n": 16,
+     "ids": [
+      "50956608",
+      "gemini-reddit-075",
+      "gemini-reddit-060"
+     ]
+    },
+    "claude": {
+     "s": 73,
+     "n": 16,
+     "ids": [
+      "50562079",
+      "gemini-reddit-075",
+      "50973384"
+     ]
+    },
+    "gemini": {
+     "s": 68,
+     "n": 19,
+     "ids": [
+      "50562079",
+      "gemini-reddit-075",
+      "50973384"
+     ]
+    },
+    "mistral": {
+     "s": 70,
+     "n": 14,
+     "ids": [
+      "50569551",
+      "50553429",
+      "gemini-reddit-076"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gemini-4-hydrogen",
+   "kind": "features",
+   "mean": 72,
+   "judges": 4,
+   "min": 68,
+   "max": 75,
+   "people": 13,
+   "by": {
+    "gpt": {
+     "s": 72,
+     "n": 13,
+     "ids": [
+      "50843437",
+      "gemini-reddit-059",
+      "gemini-reddit-060"
+     ]
+    },
+    "claude": {
+     "s": 73,
+     "n": 13,
+     "ids": [
+      "50956608",
+      "gemini-reddit-057",
+      "gemini-reddit-060"
+     ]
+    },
+    "gemini": {
+     "s": 75,
+     "n": 17,
+     "ids": [
+      "50569551",
+      "gemini-reddit-057",
+      "gemini-reddit-060"
+     ]
+    },
+    "mistral": {
+     "s": 68,
+     "n": 9,
+     "ids": [
+      "50569551",
+      "50571041",
+      "gemini-reddit-057"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gemini-4-hydrogen",
+   "kind": "hard",
+   "mean": 42,
+   "judges": 4,
+   "min": 38,
+   "max": 48,
+   "people": 6,
+   "by": {
+    "gpt": {
+     "s": 48,
+     "n": 8,
+     "ids": [
+      "gemini-reddit-064",
+      "50571041",
+      "gemini-reddit-065"
+     ]
+    },
+    "claude": {
+     "s": 42,
+     "n": 6,
+     "ids": [
+      "50571041",
+      "gemini-reddit-064",
+      "gemini-reddit-065"
+     ]
+    },
+    "gemini": {
+     "s": 38,
+     "n": 6,
+     "ids": [
+      "50571041",
+      "gemini-reddit-064",
+      "gemini-reddit-065"
+     ]
+    },
+    "mistral": {
+     "s": 40,
+     "n": 6,
+     "ids": [
+      "gemini-reddit-064",
+      "gemini-reddit-065",
+      "50571041"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gemini-4-hydrogen",
+   "kind": "review",
+   "mean": 62,
+   "judges": 4,
+   "min": 55,
+   "max": 65,
+   "people": 6,
+   "by": {
+    "gpt": {
+     "s": 64,
+     "n": 6,
+     "ids": [
+      "gemini-reddit-067",
+      "gemini-reddit-065",
+      "50569551"
+     ]
+    },
+    "claude": {
+     "s": 62,
+     "n": 5,
+     "ids": [
+      "gemini-reddit-067",
+      "gemini-reddit-068",
+      "gemini-reddit-065"
+     ]
+    },
+    "gemini": {
+     "s": 55,
+     "n": 6,
+     "ids": [
+      "gemini-reddit-067",
+      "50569551",
+      "gemini-reddit-065"
+     ]
+    },
+    "mistral": {
+     "s": 65,
+     "n": 4,
+     "ids": [
+      "gemini-reddit-067",
+      "gemini-reddit-068",
+      "50569551"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gemini-4-hydrogen",
+   "kind": "research",
+   "mean": 61,
+   "judges": 4,
+   "min": 56,
+   "max": 65,
+   "people": 6,
+   "by": {
+    "gpt": {
+     "s": 64,
+     "n": 8,
+     "ids": [
+      "50557307",
+      "gemini-reddit-070",
+      "gemini-reddit-065"
+     ]
+    },
+    "claude": {
+     "s": 65,
+     "n": 5,
+     "ids": [
+      "50557307",
+      "gemini-reddit-070",
+      "gemini-reddit-065"
+     ]
+    },
+    "gemini": {
+     "s": 56,
+     "n": 7,
+     "ids": [
+      "50557307",
+      "gemini-reddit-070",
+      "gemini-reddit-065"
+     ]
+    },
+    "mistral": {
+     "s": 60,
+     "n": 5,
+     "ids": [
+      "50557307",
+      "gemini-reddit-070",
+      "gemini-reddit-065"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gemini-4-hydrogen",
+   "kind": "small",
+   "mean": 86,
+   "judges": 4,
+   "min": 82,
+   "max": 90,
+   "people": 7,
+   "by": {
+    "gpt": {
+     "s": 90,
+     "n": 9,
+     "ids": [
+      "gemini-reddit-057",
+      "gemini-reddit-072",
+      "50552674"
+     ]
+    },
+    "claude": {
+     "s": 85,
+     "n": 7,
+     "ids": [
+      "50552674",
+      "50873218",
+      "gemini-reddit-057"
+     ]
+    },
+    "gemini": {
+     "s": 85,
+     "n": 7,
+     "ids": [
+      "50552674",
+      "gemini-reddit-071",
+      "gemini-reddit-072"
+     ]
+    },
+    "mistral": {
+     "s": 82,
+     "n": 5,
+     "ids": [
+      "50552674",
+      "50873218",
+      "gemini-reddit-072"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gemini-4-hydrogen",
+   "kind": "frontend",
+   "mean": 79,
+   "judges": 4,
+   "min": 78,
+   "max": 80,
+   "people": 4,
+   "by": {
+    "gpt": {
+     "s": 79,
+     "n": 4,
+     "ids": [
+      "gemini-reddit-074",
+      "50474893",
+      "gemini-reddit-068"
+     ]
+    },
+    "claude": {
+     "s": 80,
+     "n": 4,
+     "ids": [
+      "50474893",
+      "gemini-reddit-073",
+      "gemini-reddit-074"
+     ]
+    },
+    "gemini": {
+     "s": 78,
+     "n": 4,
+     "ids": [
+      "50474893",
+      "gemini-reddit-074",
+      "gemini-reddit-068"
+     ]
+    },
+    "mistral": {
+     "s": 80,
+     "n": 4,
+     "ids": [
+      "50474893",
+      "gemini-reddit-074",
+      "gemini-reddit-073"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gemini-4-hydrogen",
+   "kind": "reliability",
+   "mean": 51,
+   "judges": 4,
+   "min": 45,
+   "max": 59,
+   "people": 8,
+   "by": {
+    "gpt": {
+     "s": 59,
+     "n": 11,
+     "ids": [
+      "gemini-reddit-061",
+      "gemini-reddit-079",
+      "gemini-reddit-059"
+     ]
+    },
+    "claude": {
+     "s": 47,
+     "n": 7,
+     "ids": [
+      "gemini-reddit-079",
+      "gemini-reddit-061",
+      "gemini-reddit-080"
+     ]
+    },
+    "gemini": {
+     "s": 52,
+     "n": 8,
+     "ids": [
+      "gemini-reddit-079",
+      "gemini-reddit-061",
+      "gemini-reddit-080"
+     ]
+    },
+    "mistral": {
+     "s": 45,
+     "n": 6,
+     "ids": [
+      "gemini-reddit-079",
+      "gemini-reddit-061",
+      "gemini-reddit-059"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gemini-4-hydrogen",
+   "kind": "value",
+   "mean": 78,
+   "judges": 4,
+   "min": 70,
+   "max": 82,
+   "people": 14,
+   "by": {
+    "gpt": {
+     "s": 82,
+     "n": 19,
+     "ids": [
+      "gemini-reddit-075",
+      "50562079",
+      "50783673"
+     ]
+    },
+    "claude": {
+     "s": 78,
+     "n": 11,
+     "ids": [
+      "gemini-reddit-075",
+      "gemini-reddit-076",
+      "50783673"
+     ]
+    },
+    "gemini": {
+     "s": 80,
+     "n": 17,
+     "ids": [
+      "50955925",
+      "50997530",
+      "50783673"
+     ]
+    },
+    "mistral": {
+     "s": 70,
+     "n": 8,
+     "ids": [
+      "50569062",
+      "50997530",
+      "gemini-reddit-075"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gemini-4-neon",
+   "kind": "overall",
+   "mean": 87,
+   "judges": 4,
+   "min": 83,
+   "max": 91,
+   "people": 50,
+   "by": {
+    "gpt": {
+     "s": 91,
+     "n": 72,
+     "ids": [
+      "50860512",
+      "50955925",
+      "gemini-reddit-025"
+     ]
+    },
+    "claude": {
+     "s": 87,
+     "n": 50,
+     "ids": [
+      "50568821",
+      "50969433",
+      "50707381"
+     ]
+    },
+    "gemini": {
+     "s": 83,
+     "n": 50,
+     "ids": [
+      "50568821",
+      "50860512",
+      "gemini-reddit-025"
+     ]
+    },
+    "mistral": {
+     "s": 85,
+     "n": 24,
+     "ids": [
+      "50568821",
+      "50870664",
+      "50969433"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gemini-4-neon",
+   "kind": "features",
+   "mean": 78,
+   "judges": 4,
+   "min": 72,
+   "max": 80,
+   "people": 18,
+   "by": {
+    "gpt": {
+     "s": 80,
+     "n": 26,
+     "ids": [
+      "50831146",
+      "51030967",
+      "gemini-reddit-003"
+     ]
+    },
+    "claude": {
+     "s": 80,
+     "n": 16,
+     "ids": [
+      "50831146",
+      "50784475",
+      "50590231"
+     ]
+    },
+    "gemini": {
+     "s": 72,
+     "n": 20,
+     "ids": [
+      "gemini-reddit-001",
+      "50831146",
+      "50590231"
+     ]
+    },
+    "mistral": {
+     "s": 80,
+     "n": 8,
+     "ids": [
+      "50568616",
+      "50857738",
+      "gemini-reddit-001"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gemini-4-neon",
+   "kind": "hard",
+   "mean": 79,
+   "judges": 4,
+   "min": 75,
+   "max": 86,
+   "people": 33,
+   "by": {
+    "gpt": {
+     "s": 86,
+     "n": 40,
+     "ids": [
+      "50995318",
+      "51003315",
+      "gemini-reddit-009"
+     ]
+    },
+    "claude": {
+     "s": 80,
+     "n": 29,
+     "ids": [
+      "50862587",
+      "50568616",
+      "50570141"
+     ]
+    },
+    "gemini": {
+     "s": 75,
+     "n": 37,
+     "ids": [
+      "50568616",
+      "51020288",
+      "gemini-reddit-009"
+     ]
+    },
+    "mistral": {
+     "s": 75,
+     "n": 15,
+     "ids": [
+      "50862587",
+      "50857760",
+      "51003315"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gemini-4-neon",
+   "kind": "review",
+   "mean": 77,
+   "judges": 4,
+   "min": 72,
+   "max": 83,
+   "people": 19,
+   "by": {
+    "gpt": {
+     "s": 83,
+     "n": 21,
+     "ids": [
+      "50862587",
+      "gemini-reddit-010",
+      "50570141"
+     ]
+    },
+    "claude": {
+     "s": 78,
+     "n": 18,
+     "ids": [
+      "50862587",
+      "gemini-reddit-010",
+      "50570141"
+     ]
+    },
+    "gemini": {
+     "s": 75,
+     "n": 20,
+     "ids": [
+      "gemini-reddit-010",
+      "51007027",
+      "50570141"
+     ]
+    },
+    "mistral": {
+     "s": 72,
+     "n": 10,
+     "ids": [
+      "50862587",
+      "50998690",
+      "gemini-reddit-010"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gemini-4-neon",
+   "kind": "research",
+   "mean": 84,
+   "judges": 4,
+   "min": 75,
+   "max": 91,
+   "people": 22,
+   "by": {
+    "gpt": {
+     "s": 91,
+     "n": 29,
+     "ids": [
+      "50949328",
+      "gemini-reddit-007",
+      "50998016"
+     ]
+    },
+    "claude": {
+     "s": 86,
+     "n": 20,
+     "ids": [
+      "50949328",
+      "gemini-reddit-007",
+      "50569074"
+     ]
+    },
+    "gemini": {
+     "s": 83,
+     "n": 23,
+     "ids": [
+      "50949328",
+      "gemini-reddit-007",
+      "50569074"
+     ]
+    },
+    "mistral": {
+     "s": 75,
+     "n": 8,
+     "ids": [
+      "50949328",
+      "50998016",
+      "gemini-reddit-013"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gemini-4-neon",
+   "kind": "small",
+   "mean": 84,
+   "judges": 4,
+   "min": 81,
+   "max": 86,
+   "people": 12,
+   "by": {
+    "gpt": {
+     "s": 86,
+     "n": 15,
+     "ids": [
+      "50568821",
+      "50949328",
+      "gemini-reddit-011"
+     ]
+    },
+    "claude": {
+     "s": 86,
+     "n": 10,
+     "ids": [
+      "50949328",
+      "51036425",
+      "gemini-reddit-016"
+     ]
+    },
+    "gemini": {
+     "s": 81,
+     "n": 13,
+     "ids": [
+      "50949328",
+      "50568821",
+      "gemini-reddit-016"
+     ]
+    },
+    "mistral": {
+     "s": 82,
+     "n": 6,
+     "ids": [
+      "50568821",
+      "50949328",
+      "51036425"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gemini-4-neon",
+   "kind": "frontend",
+   "mean": 59,
+   "judges": 4,
+   "min": 55,
+   "max": 62,
+   "people": 12,
+   "by": {
+    "gpt": {
+     "s": 62,
+     "n": 15,
+     "ids": [
+      "gemini-reddit-018",
+      "50857738",
+      "gemini-reddit-020"
+     ]
+    },
+    "claude": {
+     "s": 60,
+     "n": 11,
+     "ids": [
+      "50857718",
+      "gemini-reddit-018",
+      "gemini-reddit-021"
+     ]
+    },
+    "gemini": {
+     "s": 55,
+     "n": 12,
+     "ids": [
+      "gemini-reddit-018",
+      "50857718",
+      "gemini-reddit-021"
+     ]
+    },
+    "mistral": {
+     "s": 58,
+     "n": 9,
+     "ids": [
+      "50857738",
+      "gemini-reddit-018",
+      "gemini-reddit-021"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gemini-4-neon",
+   "kind": "reliability",
+   "mean": 53,
+   "judges": 4,
+   "min": 45,
+   "max": 61,
+   "people": 23,
+   "by": {
+    "gpt": {
+     "s": 61,
+     "n": 28,
+     "ids": [
+      "50969433",
+      "gemini-reddit-029",
+      "50643208"
+     ]
+    },
+    "claude": {
+     "s": 52,
+     "n": 20,
+     "ids": [
+      "50969433",
+      "50643208",
+      "gemini-reddit-009"
+     ]
+    },
+    "gemini": {
+     "s": 55,
+     "n": 25,
+     "ids": [
+      "50969433",
+      "gemini-reddit-028",
+      "gemini-reddit-029"
+     ]
+    },
+    "mistral": {
+     "s": 45,
+     "n": 10,
+     "ids": [
+      "50969433",
+      "51001979",
+      "gemini-reddit-030"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gemini-4-neon",
+   "kind": "value",
+   "mean": 75,
+   "judges": 4,
+   "min": 70,
+   "max": 78,
+   "people": 25,
+   "by": {
+    "gpt": {
+     "s": 78,
+     "n": 38,
+     "ids": [
+      "50956970",
+      "gemini-reddit-031"
+     ]
+    },
+    "claude": {
+     "s": 78,
+     "n": 21,
+     "ids": [
+      "50956970",
+      "50674310"
+     ]
+    },
+    "gemini": {
+     "s": 70,
+     "n": 28,
+     "ids": [
+      "50956970",
+      "gemini-reddit-031"
+     ]
+    },
+    "mistral": {
+     "s": 75,
+     "n": 12,
+     "ids": [
+      "50870664",
+      "50784608",
+      "50997530"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "glm-5.3",
+   "kind": "overall",
+   "mean": 66,
+   "judges": 4,
+   "min": 60,
+   "max": 73,
+   "people": 23,
+   "by": {
+    "gpt": {
+     "s": 73,
+     "n": 25,
+     "ids": [
+      "50499301",
+      "50244185",
+      "mistral-reddit-041"
+     ]
+    },
+    "claude": {
+     "s": 64,
+     "n": 15,
+     "ids": [
+      "50499301",
+      "mistral-reddit-041",
+      "50244185"
+     ]
+    },
+    "gemini": {
+     "s": 66,
+     "n": 27,
+     "ids": [
+      "50499301",
+      "mistral-reddit-041",
+      "50011685"
+     ]
+    },
+    "mistral": {
+     "s": 60,
+     "n": 20,
+     "ids": [
+      "50499301",
+      "51025003",
+      "mistral-reddit-048"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "glm-5.3",
+   "kind": "features",
+   "mean": 73,
+   "judges": 4,
+   "min": 65,
+   "max": 81,
+   "people": 11,
+   "by": {
+    "gpt": {
+     "s": 81,
+     "n": 6,
+     "ids": [
+      "mistral-reddit-045",
+      "mistral-reddit-047",
+      "mistral-reddit-051"
+     ]
+    },
+    "claude": {
+     "s": 74,
+     "n": 11,
+     "ids": [
+      "49932202",
+      "51006784",
+      "mistral-reddit-042"
+     ]
+    },
+    "gemini": {
+     "s": 70,
+     "n": 10,
+     "ids": [
+      "mistral-reddit-045",
+      "51003955",
+      "49794958"
+     ]
+    },
+    "mistral": {
+     "s": 65,
+     "n": 14,
+     "ids": [
+      "50499301",
+      "51006784",
+      "mistral-reddit-042"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "glm-5.3",
+   "kind": "hard",
+   "mean": 58,
+   "judges": 4,
+   "min": 55,
+   "max": 60,
+   "people": 12,
+   "by": {
+    "gpt": {
+     "s": 60,
+     "n": 12,
+     "ids": [
+      "50499301",
+      "mistral-reddit-056",
+      "mistral-reddit-052"
+     ]
+    },
+    "claude": {
+     "s": 55,
+     "n": 11,
+     "ids": [
+      "50499301",
+      "51024906",
+      "49794958"
+     ]
+    },
+    "gemini": {
+     "s": 60,
+     "n": 13,
+     "ids": [
+      "50499301",
+      "51024906",
+      "mistral-reddit-056"
+     ]
+    },
+    "mistral": {
+     "s": 55,
+     "n": 8,
+     "ids": [
+      "51024906",
+      "49794958",
+      "mistral-reddit-056"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "glm-5.3",
+   "kind": "review",
+   "mean": 67,
+   "judges": 4,
+   "min": 63,
+   "max": 70,
+   "people": 7,
+   "by": {
+    "gpt": {
+     "s": 70,
+     "n": 7,
+     "ids": [
+      "49703469",
+      "50216738",
+      "50141019"
+     ]
+    },
+    "claude": {
+     "s": 63,
+     "n": 7,
+     "ids": [
+      "49703469",
+      "50141019",
+      "49703409"
+     ]
+    },
+    "gemini": {
+     "s": 69,
+     "n": 8,
+     "ids": [
+      "49703469",
+      "50141019",
+      "49703409"
+     ]
+    },
+    "mistral": {
+     "s": 65,
+     "n": 5,
+     "ids": [
+      "50141019",
+      "49703469",
+      "50216738"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "glm-5.3",
+   "kind": "research",
+   "mean": 57,
+   "judges": 4,
+   "min": 52,
+   "max": 66,
+   "people": 6,
+   "by": {
+    "gpt": {
+     "s": 66,
+     "n": 6,
+     "ids": [
+      "mistral-reddit-050",
+      "49766401",
+      "51025458"
+     ]
+    },
+    "claude": {
+     "s": 52,
+     "n": 7,
+     "ids": [
+      "49766401",
+      "mistral-reddit-045",
+      "mistral-reddit-052"
+     ]
+    },
+    "gemini": {
+     "s": 55,
+     "n": 6,
+     "ids": [
+      "49766401",
+      "mistral-reddit-045",
+      "51025458"
+     ]
+    },
+    "mistral": {
+     "s": 55,
+     "n": 5,
+     "ids": [
+      "49766401",
+      "mistral-reddit-051",
+      "mistral-reddit-045"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "glm-5.3",
+   "kind": "small",
+   "mean": 70,
+   "judges": 4,
+   "min": 60,
+   "max": 81,
+   "people": 2,
+   "by": {
+    "gpt": {
+     "s": 81,
+     "n": 2,
+     "ids": [
+      "51003955",
+      "50367557"
+     ]
+    },
+    "claude": {
+     "s": 72,
+     "n": 2,
+     "ids": [
+      "50367557",
+      "51003955"
+     ]
+    },
+    "gemini": {
+     "s": 65,
+     "n": 3,
+     "ids": [
+      "50367557",
+      "51003955",
+      "50898478"
+     ]
+    },
+    "mistral": {
+     "s": 60,
+     "n": 1,
+     "ids": [
+      "50367557"
+     ]
+    }
+   },
+   "thin": true
+  },
+  {
+   "model": "glm-5.3",
+   "kind": "frontend",
+   "mean": 65,
+   "judges": 4,
+   "min": 60,
+   "max": 69,
+   "people": 5,
+   "by": {
+    "gpt": {
+     "s": 69,
+     "n": 5,
+     "ids": [
+      "50270632",
+      "mistral-reddit-055",
+      "mistral-reddit-043"
+     ]
+    },
+    "claude": {
+     "s": 60,
+     "n": 5,
+     "ids": [
+      "50270632",
+      "mistral-reddit-043",
+      "mistral-reddit-055"
+     ]
+    },
+    "gemini": {
+     "s": 65,
+     "n": 5,
+     "ids": [
+      "50270632",
+      "mistral-reddit-043",
+      "mistral-reddit-055"
+     ]
+    },
+    "mistral": {
+     "s": 65,
+     "n": 5,
+     "ids": [
+      "50270632",
+      "mistral-reddit-042",
+      "mistral-reddit-054"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "glm-5.3",
+   "kind": "reliability",
+   "mean": 51,
+   "judges": 4,
+   "min": 40,
+   "max": 58,
+   "people": 9,
+   "by": {
+    "gpt": {
+     "s": 58,
+     "n": 11,
+     "ids": [
+      "mistral-reddit-046",
+      "mistral-reddit-047",
+      "49794958"
+     ]
+    },
+    "claude": {
+     "s": 48,
+     "n": 6,
+     "ids": [
+      "mistral-reddit-046",
+      "mistral-reddit-050",
+      "mistral-reddit-053"
+     ]
+    },
+    "gemini": {
+     "s": 56,
+     "n": 12,
+     "ids": [
+      "50961796",
+      "mistral-reddit-046",
+      "mistral-reddit-053"
+     ]
+    },
+    "mistral": {
+     "s": 40,
+     "n": 7,
+     "ids": [
+      "mistral-reddit-053",
+      "mistral-reddit-056",
+      "49794958"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "glm-5.3",
+   "kind": "value",
+   "mean": 55,
+   "judges": 4,
+   "min": 48,
+   "max": 62,
+   "people": 15,
+   "by": {
+    "gpt": {
+     "s": 62,
+     "n": 20,
+     "ids": [
+      "mistral-reddit-052",
+      "51003036",
+      "50957746"
+     ]
+    },
+    "claude": {
+     "s": 48,
+     "n": 12,
+     "ids": [
+      "mistral-reddit-044",
+      "mistral-reddit-052",
+      "50011685"
+     ]
+    },
+    "gemini": {
+     "s": 55,
+     "n": 18,
+     "ids": [
+      "50864369",
+      "mistral-reddit-044",
+      "51003036"
+     ]
+    },
+    "mistral": {
+     "s": 55,
+     "n": 8,
+     "ids": [
+      "50864369",
+      "mistral-reddit-044",
+      "51003036"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6-luna",
+   "kind": "overall",
+   "mean": 65,
+   "judges": 4,
+   "min": 55,
+   "max": 72,
+   "people": 20,
+   "by": {
+    "gpt": {
+     "s": 70,
+     "n": 23,
+     "ids": [
+      "50375407",
+      "gpt-reddit-064",
+      "gpt-reddit-074"
+     ]
+    },
+    "claude": {
+     "s": 72,
+     "n": 21,
+     "ids": [
+      "49822800",
+      "gpt-reddit-078",
+      "49897054"
+     ]
+    },
+    "gemini": {
+     "s": 64,
+     "n": 19,
+     "ids": [
+      "gpt-reddit-078",
+      "49897054"
+     ]
+    },
+    "mistral": {
+     "s": 55,
+     "n": 16,
+     "ids": [
+      "50375407",
+      "gpt-reddit-069",
+      "50536096"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6-luna",
+   "kind": "features",
+   "mean": 72,
+   "judges": 4,
+   "min": 65,
+   "max": 76,
+   "people": 12,
+   "by": {
+    "gpt": {
+     "s": 76,
+     "n": 7,
+     "ids": [
+      "gpt-reddit-077",
+      "gpt-reddit-072",
+      "gpt-reddit-065"
+     ]
+    },
+    "claude": {
+     "s": 74,
+     "n": 16,
+     "ids": [
+      "50375407",
+      "49859588",
+      "49898719"
+     ]
+    },
+    "gemini": {
+     "s": 74,
+     "n": 15,
+     "ids": [
+      "50375407",
+      "49859588",
+      "gpt-reddit-074"
+     ]
+    },
+    "mistral": {
+     "s": 65,
+     "n": 8,
+     "ids": [
+      "gpt-reddit-074",
+      "51018925",
+      "gpt-reddit-065"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6-luna",
+   "kind": "hard",
+   "mean": 38,
+   "judges": 4,
+   "min": 30,
+   "max": 48,
+   "people": 4,
+   "by": {
+    "gpt": {
+     "s": 48,
+     "n": 4,
+     "ids": [
+      "gpt-reddit-073",
+      "49818216"
+     ]
+    },
+    "claude": {
+     "s": 30,
+     "n": 3,
+     "ids": [
+      "49818216",
+      "gpt-reddit-065",
+      "gpt-reddit-073"
+     ]
+    },
+    "gemini": {
+     "s": 35,
+     "n": 5,
+     "ids": [
+      "49818216",
+      "gpt-reddit-073"
+     ]
+    },
+    "mistral": {
+     "s": 40,
+     "n": 4,
+     "ids": [
+      "gpt-reddit-073",
+      "50891953",
+      "49818216"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6-luna",
+   "kind": "review",
+   "mean": 78,
+   "judges": 4,
+   "min": 75,
+   "max": 83,
+   "people": 3,
+   "by": {
+    "gpt": {
+     "s": 83,
+     "n": 2,
+     "ids": [
+      "50438393",
+      "50408295"
+     ]
+    },
+    "claude": {
+     "s": 80,
+     "n": 3,
+     "ids": [
+      "50438393",
+      "49901757",
+      "gpt-reddit-072"
+     ]
+    },
+    "gemini": {
+     "s": 75,
+     "n": 2,
+     "ids": [
+      "50438393",
+      "49901757"
+     ]
+    },
+    "mistral": {
+     "s": 75,
+     "n": 3,
+     "ids": [
+      "50438393",
+      "49901757",
+      "gpt-reddit-072"
+     ]
+    }
+   },
+   "thin": true
+  },
+  {
+   "model": "gpt-6-luna",
+   "kind": "research",
+   "mean": 45,
+   "judges": 4,
+   "min": 35,
+   "max": 52,
+   "people": 4,
+   "by": {
+    "gpt": {
+     "s": 44,
+     "n": 5,
+     "ids": [
+      "50011829",
+      "gpt-reddit-068",
+      "gpt-reddit-076"
+     ]
+    },
+    "claude": {
+     "s": 50,
+     "n": 4,
+     "ids": [
+      "50011829",
+      "gpt-reddit-076",
+      "gpt-reddit-080"
+     ]
+    },
+    "gemini": {
+     "s": 52,
+     "n": 4,
+     "ids": [
+      "50011829",
+      "gpt-reddit-068",
+      "gpt-reddit-080"
+     ]
+    },
+    "mistral": {
+     "s": 35,
+     "n": 2,
+     "ids": [
+      "50011829",
+      "gpt-reddit-068"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6-luna",
+   "kind": "small",
+   "mean": 81,
+   "judges": 4,
+   "min": 78,
+   "max": 82,
+   "people": 10,
+   "by": {
+    "gpt": {
+     "s": 82,
+     "n": 9,
+     "ids": [
+      "49855101",
+      "49941087",
+      "50917282"
+     ]
+    },
+    "claude": {
+     "s": 82,
+     "n": 11,
+     "ids": [
+      "49941087",
+      "49855101",
+      "gpt-reddit-075"
+     ]
+    },
+    "gemini": {
+     "s": 81,
+     "n": 11,
+     "ids": [
+      "50917282",
+      "49855101",
+      "gpt-reddit-075"
+     ]
+    },
+    "mistral": {
+     "s": 78,
+     "n": 6,
+     "ids": [
+      "50917282",
+      "51000775",
+      "gpt-reddit-080"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6-luna",
+   "kind": "frontend",
+   "mean": 56,
+   "judges": 3,
+   "min": 50,
+   "max": 64,
+   "people": 1,
+   "by": {
+    "gpt": {
+     "s": 64,
+     "n": 1,
+     "ids": [
+      "50674231"
+     ]
+    },
+    "claude": {
+     "s": 55,
+     "n": 1,
+     "ids": [
+      "50674231"
+     ]
+    },
+    "gemini": {
+     "s": 50,
+     "n": 1,
+     "ids": [
+      "50674231"
+     ]
+    }
+   },
+   "thin": true
+  },
+  {
+   "model": "gpt-6-luna",
+   "kind": "reliability",
+   "mean": 43,
+   "judges": 4,
+   "min": 33,
+   "max": 48,
+   "people": 6,
+   "by": {
+    "gpt": {
+     "s": 48,
+     "n": 6,
+     "ids": [
+      "50536096",
+      "gpt-reddit-072",
+      "50408295"
+     ]
+    },
+    "claude": {
+     "s": 33,
+     "n": 6,
+     "ids": [
+      "50536096",
+      "gpt-reddit-071",
+      "gpt-reddit-072"
+     ]
+    },
+    "gemini": {
+     "s": 45,
+     "n": 7,
+     "ids": [
+      "50536096",
+      "gpt-reddit-071",
+      "gpt-reddit-072"
+     ]
+    },
+    "mistral": {
+     "s": 45,
+     "n": 5,
+     "ids": [
+      "50536096",
+      "gpt-reddit-072",
+      "gpt-reddit-071"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6-luna",
+   "kind": "value",
+   "mean": 88,
+   "judges": 4,
+   "min": 80,
+   "max": 92,
+   "people": 15,
+   "by": {
+    "gpt": {
+     "s": 91,
+     "n": 20,
+     "ids": [
+      "50166066",
+      "gpt-reddit-069",
+      "gpt-reddit-066"
+     ]
+    },
+    "claude": {
+     "s": 92,
+     "n": 14,
+     "ids": [
+      "50166066",
+      "gpt-reddit-069",
+      "gpt-reddit-070"
+     ]
+    },
+    "gemini": {
+     "s": 87,
+     "n": 16,
+     "ids": [
+      "50166066",
+      "gpt-reddit-070"
+     ]
+    },
+    "mistral": {
+     "s": 80,
+     "n": 8,
+     "ids": [
+      "50166066",
+      "gpt-reddit-069",
+      "50443031"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6.1-terra",
+   "kind": "overall",
+   "mean": 50,
+   "judges": 4,
+   "min": 45,
+   "max": 57,
+   "people": 12,
+   "by": {
+    "gpt": {
+     "s": 57,
+     "n": 8,
+     "ids": [
+      "gpt-reddit-054",
+      "gpt-reddit-059",
+      "50474426"
+     ]
+    },
+    "claude": {
+     "s": 52,
+     "n": 11,
+     "ids": [
+      "50249967",
+      "gpt-reddit-054",
+      "gpt-reddit-059"
+     ]
+    },
+    "gemini": {
+     "s": 46,
+     "n": 13,
+     "ids": [
+      "50249967",
+      "gpt-reddit-059",
+      "gpt-reddit-051"
+     ]
+    },
+    "mistral": {
+     "s": 45,
+     "n": 12,
+     "ids": [
+      "50374091",
+      "gpt-reddit-059",
+      "gpt-reddit-051"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6.1-terra",
+   "kind": "features",
+   "mean": 56,
+   "judges": 4,
+   "min": 50,
+   "max": 62,
+   "people": 8,
+   "by": {
+    "gpt": {
+     "s": 62,
+     "n": 6,
+     "ids": [
+      "gpt-reddit-049",
+      "gpt-reddit-061",
+      "gpt-reddit-063"
+     ]
+    },
+    "claude": {
+     "s": 55,
+     "n": 8,
+     "ids": [
+      "gpt-reddit-049",
+      "gpt-reddit-055",
+      "50852968"
+     ]
+    },
+    "gemini": {
+     "s": 56,
+     "n": 11,
+     "ids": [
+      "gpt-reddit-049",
+      "gpt-reddit-055",
+      "gpt-reddit-063"
+     ]
+    },
+    "mistral": {
+     "s": 50,
+     "n": 8,
+     "ids": [
+      "gpt-reddit-049",
+      "gpt-reddit-054",
+      "50852968"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6.1-terra",
+   "kind": "hard",
+   "mean": 25,
+   "judges": 4,
+   "min": 20,
+   "max": 30,
+   "people": 5,
+   "by": {
+    "gpt": {
+     "s": 27,
+     "n": 5,
+     "ids": [
+      "gpt-reddit-057",
+      "50753467",
+      "gpt-reddit-062"
+     ]
+    },
+    "claude": {
+     "s": 20,
+     "n": 4,
+     "ids": [
+      "50753467",
+      "gpt-reddit-057",
+      "gpt-reddit-062"
+     ]
+    },
+    "gemini": {
+     "s": 22,
+     "n": 4,
+     "ids": [
+      "50753467",
+      "gpt-reddit-057",
+      "gpt-reddit-062"
+     ]
+    },
+    "mistral": {
+     "s": 30,
+     "n": 5,
+     "ids": [
+      "gpt-reddit-057",
+      "gpt-reddit-062",
+      "50753467"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6.1-terra",
+   "kind": "review",
+   "mean": 80,
+   "judges": 4,
+   "min": 70,
+   "max": 91,
+   "people": 2,
+   "by": {
+    "gpt": {
+     "s": 91,
+     "n": 2,
+     "ids": [
+      "gpt-reddit-060",
+      "gpt-reddit-053"
+     ]
+    },
+    "claude": {
+     "s": 82,
+     "n": 2,
+     "ids": [
+      "gpt-reddit-053",
+      "gpt-reddit-060"
+     ]
+    },
+    "gemini": {
+     "s": 70,
+     "n": 3,
+     "ids": [
+      "gpt-reddit-053",
+      "gpt-reddit-060",
+      "gpt-reddit-056"
+     ]
+    },
+    "mistral": {
+     "s": 75,
+     "n": 2,
+     "ids": [
+      "gpt-reddit-053",
+      "gpt-reddit-060"
+     ]
+    }
+   },
+   "thin": true
+  },
+  {
+   "model": "gpt-6.1-terra",
+   "kind": "research",
+   "mean": 53,
+   "judges": 4,
+   "min": 40,
+   "max": 62,
+   "people": 3,
+   "by": {
+    "gpt": {
+     "s": 62,
+     "n": 3,
+     "ids": [
+      "gpt-reddit-061",
+      "gpt-reddit-058",
+      "gpt-reddit-063"
+     ]
+    },
+    "claude": {
+     "s": 55,
+     "n": 3,
+     "ids": [
+      "gpt-reddit-058",
+      "gpt-reddit-061",
+      "gpt-reddit-063"
+     ]
+    },
+    "gemini": {
+     "s": 55,
+     "n": 3,
+     "ids": [
+      "gpt-reddit-058",
+      "gpt-reddit-061",
+      "gpt-reddit-063"
+     ]
+    },
+    "mistral": {
+     "s": 40,
+     "n": 3,
+     "ids": [
+      "gpt-reddit-061",
+      "gpt-reddit-063",
+      "gpt-reddit-058"
+     ]
+    }
+   },
+   "thin": true
+  },
+  {
+   "model": "gpt-6.1-terra",
+   "kind": "small",
+   "mean": 73,
+   "judges": 4,
+   "min": 65,
+   "max": 76,
+   "people": 5,
+   "by": {
+    "gpt": {
+     "s": 76,
+     "n": 4,
+     "ids": [
+      "50323257",
+      "gpt-reddit-063",
+      "50254864"
+     ]
+    },
+    "claude": {
+     "s": 74,
+     "n": 6,
+     "ids": [
+      "50323257",
+      "50891086",
+      "50311609"
+     ]
+    },
+    "gemini": {
+     "s": 76,
+     "n": 6,
+     "ids": [
+      "50323257",
+      "gpt-reddit-050",
+      "50311609"
+     ]
+    },
+    "mistral": {
+     "s": 65,
+     "n": 4,
+     "ids": [
+      "50323257",
+      "50891086",
+      "50311609"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6.1-terra",
+   "kind": "frontend",
+   "mean": 49,
+   "judges": 4,
+   "min": 45,
+   "max": 55,
+   "people": 1,
+   "by": {
+    "gpt": {
+     "s": 55,
+     "n": 1,
+     "ids": [
+      "gpt-reddit-056"
+     ]
+    },
+    "claude": {
+     "s": 50,
+     "n": 1,
+     "ids": [
+      "gpt-reddit-056"
+     ]
+    },
+    "gemini": {
+     "s": 45,
+     "n": 1,
+     "ids": [
+      "gpt-reddit-056"
+     ]
+    },
+    "mistral": {
+     "s": 45,
+     "n": 2,
+     "ids": [
+      "gpt-reddit-056"
+     ]
+    }
+   },
+   "thin": true
+  },
+  {
+   "model": "gpt-6.1-terra",
+   "kind": "reliability",
+   "mean": 35,
+   "judges": 4,
+   "min": 32,
+   "max": 40,
+   "people": 8,
+   "by": {
+    "gpt": {
+     "s": 34,
+     "n": 9,
+     "ids": [
+      "gpt-reddit-056",
+      "gpt-reddit-057",
+      "50852968"
+     ]
+    },
+    "claude": {
+     "s": 32,
+     "n": 7,
+     "ids": [
+      "51017844",
+      "gpt-reddit-056",
+      "gpt-reddit-057"
+     ]
+    },
+    "gemini": {
+     "s": 33,
+     "n": 11,
+     "ids": [
+      "gpt-reddit-056",
+      "gpt-reddit-057",
+      "50753467"
+     ]
+    },
+    "mistral": {
+     "s": 40,
+     "n": 5,
+     "ids": [
+      "gpt-reddit-056",
+      "gpt-reddit-057",
+      "51017844"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6.1-terra",
+   "kind": "value",
+   "mean": 59,
+   "judges": 4,
+   "min": 52,
+   "max": 65,
+   "people": 12,
+   "by": {
+    "gpt": {
+     "s": 64,
+     "n": 12,
+     "ids": [
+      "50374091",
+      "gpt-reddit-059",
+      "gpt-reddit-050"
+     ]
+    },
+    "claude": {
+     "s": 52,
+     "n": 11,
+     "ids": [
+      "50891086",
+      "gpt-reddit-055",
+      "gpt-reddit-059"
+     ]
+    },
+    "gemini": {
+     "s": 55,
+     "n": 12,
+     "ids": [
+      "50891086",
+      "50374091",
+      "gpt-reddit-059"
+     ]
+    },
+    "mistral": {
+     "s": 65,
+     "n": 7,
+     "ids": [
+      "gpt-reddit-055",
+      "50891086",
+      "51002441"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6.2-astra",
+   "kind": "overall",
+   "mean": 42,
+   "judges": 4,
+   "min": 37,
+   "max": 51,
+   "people": 19,
+   "by": {
+    "gpt": {
+     "s": 51,
+     "n": 21,
+     "ids": [
+      "50765680",
+      "gpt-reddit-031",
+      "50860510"
+     ]
+    },
+    "claude": {
+     "s": 40,
+     "n": 17,
+     "ids": [
+      "50662931",
+      "50765680",
+      "gpt-reddit-019"
+     ]
+    },
+    "gemini": {
+     "s": 37,
+     "n": 22,
+     "ids": [
+      "50649102",
+      "gpt-reddit-027",
+      "gpt-reddit-019"
+     ]
+    },
+    "mistral": {
+     "s": 40,
+     "n": 14,
+     "ids": [
+      "50765680",
+      "50857738",
+      "gpt-reddit-033"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6.2-astra",
+   "kind": "features",
+   "mean": 49,
+   "judges": 4,
+   "min": 45,
+   "max": 52,
+   "people": 11,
+   "by": {
+    "gpt": {
+     "s": 50,
+     "n": 8,
+     "ids": [
+      "50541470",
+      "gpt-reddit-031",
+      "50551381"
+     ]
+    },
+    "claude": {
+     "s": 48,
+     "n": 12,
+     "ids": [
+      "50593137",
+      "50551381",
+      "gpt-reddit-031"
+     ]
+    },
+    "gemini": {
+     "s": 52,
+     "n": 12,
+     "ids": [
+      "50593137",
+      "50541470",
+      "gpt-reddit-033"
+     ]
+    },
+    "mistral": {
+     "s": 45,
+     "n": 9,
+     "ids": [
+      "50593137",
+      "50551381",
+      "gpt-reddit-029"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6.2-astra",
+   "kind": "hard",
+   "mean": 39,
+   "judges": 4,
+   "min": 30,
+   "max": 45,
+   "people": 12,
+   "by": {
+    "gpt": {
+     "s": 45,
+     "n": 13,
+     "ids": [
+      "50656694",
+      "50655648",
+      "50857837"
+     ]
+    },
+    "claude": {
+     "s": 38,
+     "n": 11,
+     "ids": [
+      "50663869",
+      "50656694",
+      "50655648"
+     ]
+    },
+    "gemini": {
+     "s": 42,
+     "n": 12,
+     "ids": [
+      "50656694",
+      "50592425",
+      "50655648"
+     ]
+    },
+    "mistral": {
+     "s": 30,
+     "n": 8,
+     "ids": [
+      "50663869",
+      "50655648",
+      "50901134"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6.2-astra",
+   "kind": "review",
+   "mean": 75,
+   "judges": 4,
+   "min": 70,
+   "max": 80,
+   "people": 5,
+   "by": {
+    "gpt": {
+     "s": 78,
+     "n": 4,
+     "ids": [
+      "gpt-reddit-018",
+      "50860707",
+      "gpt-reddit-024"
+     ]
+    },
+    "claude": {
+     "s": 80,
+     "n": 5,
+     "ids": [
+      "gpt-reddit-018",
+      "gpt-reddit-024",
+      "50536944"
+     ]
+    },
+    "gemini": {
+     "s": 70,
+     "n": 6,
+     "ids": [
+      "gpt-reddit-018",
+      "gpt-reddit-024",
+      "50536944"
+     ]
+    },
+    "mistral": {
+     "s": 70,
+     "n": 5,
+     "ids": [
+      "gpt-reddit-018",
+      "gpt-reddit-024",
+      "50860707"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6.2-astra",
+   "kind": "research",
+   "mean": 73,
+   "judges": 4,
+   "min": 70,
+   "max": 75,
+   "people": 9,
+   "by": {
+    "gpt": {
+     "s": 72,
+     "n": 9,
+     "ids": [
+      "50610397",
+      "50679800",
+      "50649602"
+     ]
+    },
+    "claude": {
+     "s": 75,
+     "n": 8,
+     "ids": [
+      "50610397",
+      "50649602",
+      "50679800"
+     ]
+    },
+    "gemini": {
+     "s": 75,
+     "n": 9,
+     "ids": [
+      "50610397",
+      "50649602",
+      "50679800"
+     ]
+    },
+    "mistral": {
+     "s": 70,
+     "n": 6,
+     "ids": [
+      "50610397",
+      "50649602",
+      "gpt-reddit-025"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6.2-astra",
+   "kind": "small",
+   "mean": 40,
+   "judges": 4,
+   "min": 35,
+   "max": 46,
+   "people": 3,
+   "by": {
+    "gpt": {
+     "s": 46,
+     "n": 4,
+     "ids": [
+      "50857738",
+      "gpt-reddit-020",
+      "gpt-reddit-023"
+     ]
+    },
+    "claude": {
+     "s": 38,
+     "n": 3,
+     "ids": [
+      "50857738",
+      "gpt-reddit-023",
+      "gpt-reddit-020"
+     ]
+    },
+    "gemini": {
+     "s": 35,
+     "n": 3,
+     "ids": [
+      "gpt-reddit-020",
+      "50857738",
+      "gpt-reddit-023"
+     ]
+    },
+    "mistral": {
+     "s": 40,
+     "n": 2,
+     "ids": [
+      "gpt-reddit-020",
+      "gpt-reddit-023"
+     ]
+    }
+   },
+   "thin": true
+  },
+  {
+   "model": "gpt-6.2-astra",
+   "kind": "frontend",
+   "mean": 36,
+   "judges": 4,
+   "min": 35,
+   "max": 39,
+   "people": 4,
+   "by": {
+    "gpt": {
+     "s": 39,
+     "n": 4,
+     "ids": [
+      "gpt-reddit-028",
+      "50763288",
+      "gpt-reddit-029"
+     ]
+    },
+    "claude": {
+     "s": 35,
+     "n": 5,
+     "ids": [
+      "50763288",
+      "gpt-reddit-028",
+      "gpt-reddit-029"
+     ]
+    },
+    "gemini": {
+     "s": 36,
+     "n": 4,
+     "ids": [
+      "50763288",
+      "gpt-reddit-028",
+      "gpt-reddit-029"
+     ]
+    },
+    "mistral": {
+     "s": 35,
+     "n": 3,
+     "ids": [
+      "gpt-reddit-028",
+      "gpt-reddit-029",
+      "50763288"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6.2-astra",
+   "kind": "reliability",
+   "mean": 28,
+   "judges": 4,
+   "min": 25,
+   "max": 33,
+   "people": 12,
+   "by": {
+    "gpt": {
+     "s": 33,
+     "n": 15,
+     "ids": [
+      "gpt-reddit-023",
+      "50593137",
+      "50590188"
+     ]
+    },
+    "claude": {
+     "s": 27,
+     "n": 11,
+     "ids": [
+      "50590188",
+      "gpt-reddit-023",
+      "gpt-reddit-033"
+     ]
+    },
+    "gemini": {
+     "s": 26,
+     "n": 13,
+     "ids": [
+      "50857738",
+      "gpt-reddit-023",
+      "50590188"
+     ]
+    },
+    "mistral": {
+     "s": 25,
+     "n": 8,
+     "ids": [
+      "gpt-reddit-023",
+      "50857738",
+      "gpt-reddit-033"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6.2-astra",
+   "kind": "value",
+   "mean": 40,
+   "judges": 4,
+   "min": 35,
+   "max": 45,
+   "people": 10,
+   "by": {
+    "gpt": {
+     "s": 45,
+     "n": 15,
+     "ids": [
+      "50860510",
+      "50871774",
+      "gpt-reddit-018"
+     ]
+    },
+    "claude": {
+     "s": 40,
+     "n": 9,
+     "ids": [
+      "50860510",
+      "50655648",
+      "gpt-reddit-032"
+     ]
+    },
+    "gemini": {
+     "s": 38,
+     "n": 11,
+     "ids": [
+      "50860510",
+      "50858132",
+      "gpt-reddit-032"
+     ]
+    },
+    "mistral": {
+     "s": 35,
+     "n": 7,
+     "ids": [
+      "50860510",
+      "50655648",
+      "gpt-reddit-030"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6.2-sol",
+   "kind": "overall",
+   "mean": 52,
+   "judges": 4,
+   "min": 49,
+   "max": 58,
+   "people": 25,
+   "by": {
+    "gpt": {
+     "s": 58,
+     "n": 25,
+     "ids": [
+      "50594488",
+      "51011938",
+      "gpt-reddit-010"
+     ]
+    },
+    "claude": {
+     "s": 52,
+     "n": 24,
+     "ids": [
+      "51011938",
+      "gpt-reddit-015",
+      "50594488"
+     ]
+    },
+    "gemini": {
+     "s": 49,
+     "n": 29,
+     "ids": [
+      "51011938",
+      "50765680",
+      "gpt-reddit-015"
+     ]
+    },
+    "mistral": {
+     "s": 50,
+     "n": 18,
+     "ids": [
+      "50765680",
+      "51011938",
+      "50594488"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6.2-sol",
+   "kind": "features",
+   "mean": 64,
+   "judges": 4,
+   "min": 55,
+   "max": 74,
+   "people": 18,
+   "by": {
+    "gpt": {
+     "s": 74,
+     "n": 17,
+     "ids": [
+      "50945937",
+      "gpt-reddit-005",
+      "50741262"
+     ]
+    },
+    "claude": {
+     "s": 62,
+     "n": 19,
+     "ids": [
+      "50539331",
+      "gpt-reddit-010",
+      "50654162"
+     ]
+    },
+    "gemini": {
+     "s": 63,
+     "n": 22,
+     "ids": [
+      "50741262",
+      "gpt-reddit-010",
+      "50594488"
+     ]
+    },
+    "mistral": {
+     "s": 55,
+     "n": 14,
+     "ids": [
+      "50945937",
+      "50662335",
+      "50594488"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6.2-sol",
+   "kind": "hard",
+   "mean": 36,
+   "judges": 4,
+   "min": 32,
+   "max": 42,
+   "people": 12,
+   "by": {
+    "gpt": {
+     "s": 42,
+     "n": 15,
+     "ids": [
+      "50863778",
+      "50590188",
+      "gpt-reddit-003"
+     ]
+    },
+    "claude": {
+     "s": 32,
+     "n": 12,
+     "ids": [
+      "50863778",
+      "50590188",
+      "gpt-reddit-015"
+     ]
+    },
+    "gemini": {
+     "s": 33,
+     "n": 12,
+     "ids": [
+      "gpt-reddit-003",
+      "50863778",
+      "50590188"
+     ]
+    },
+    "mistral": {
+     "s": 35,
+     "n": 10,
+     "ids": [
+      "50863778",
+      "50557486",
+      "50590188"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6.2-sol",
+   "kind": "review",
+   "mean": 52,
+   "judges": 4,
+   "min": 48,
+   "max": 55,
+   "people": 5,
+   "by": {
+    "gpt": {
+     "s": 55,
+     "n": 5,
+     "ids": [
+      "50765680",
+      "gpt-reddit-014",
+      "50670863"
+     ]
+    },
+    "claude": {
+     "s": 48,
+     "n": 5,
+     "ids": [
+      "50928633",
+      "50765680",
+      "gpt-reddit-014"
+     ]
+    },
+    "gemini": {
+     "s": 55,
+     "n": 6,
+     "ids": [
+      "50569074",
+      "gpt-reddit-014",
+      "50765680"
+     ]
+    },
+    "mistral": {
+     "s": 50,
+     "n": 4,
+     "ids": [
+      "50917282",
+      "gpt-reddit-014",
+      "50765680"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6.2-sol",
+   "kind": "research",
+   "mean": 56,
+   "judges": 4,
+   "min": 54,
+   "max": 61,
+   "people": 9,
+   "by": {
+    "gpt": {
+     "s": 61,
+     "n": 13,
+     "ids": [
+      "50649602",
+      "50590021",
+      "50569676"
+     ]
+    },
+    "claude": {
+     "s": 55,
+     "n": 8,
+     "ids": [
+      "50649602",
+      "50569676",
+      "50590021"
+     ]
+    },
+    "gemini": {
+     "s": 54,
+     "n": 9,
+     "ids": [
+      "50649602",
+      "50590021",
+      "gpt-reddit-017"
+     ]
+    },
+    "mistral": {
+     "s": 55,
+     "n": 6,
+     "ids": [
+      "50649602",
+      "50590021",
+      "gpt-reddit-017"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6.2-sol",
+   "kind": "small",
+   "mean": 56,
+   "judges": 4,
+   "min": 50,
+   "max": 64,
+   "people": 3,
+   "by": {
+    "gpt": {
+     "s": 64,
+     "n": 4,
+     "ids": [
+      "50862653",
+      "50778524",
+      "gpt-reddit-011"
+     ]
+    },
+    "claude": {
+     "s": 55,
+     "n": 3,
+     "ids": [
+      "50862653",
+      "50778524",
+      "50703316"
+     ]
+    },
+    "gemini": {
+     "s": 55,
+     "n": 3,
+     "ids": [
+      "50862653",
+      "50778524",
+      "50703316"
+     ]
+    },
+    "mistral": {
+     "s": 50,
+     "n": 3,
+     "ids": [
+      "50862653",
+      "50778524",
+      "50703316"
+     ]
+    }
+   },
+   "thin": true
+  },
+  {
+   "model": "gpt-6.2-sol",
+   "kind": "frontend",
+   "mean": 60,
+   "judges": 4,
+   "min": 50,
+   "max": 67,
+   "people": 5,
+   "by": {
+    "gpt": {
+     "s": 67,
+     "n": 6,
+     "ids": [
+      "50539331",
+      "50849996",
+      "50729042"
+     ]
+    },
+    "claude": {
+     "s": 58,
+     "n": 5,
+     "ids": [
+      "50539331",
+      "50729042",
+      "50849996"
+     ]
+    },
+    "gemini": {
+     "s": 66,
+     "n": 5,
+     "ids": [
+      "50539331",
+      "50729042",
+      "50849996"
+     ]
+    },
+    "mistral": {
+     "s": 50,
+     "n": 3,
+     "ids": [
+      "50539331",
+      "50849996",
+      "50729042"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6.2-sol",
+   "kind": "reliability",
+   "mean": 37,
+   "judges": 4,
+   "min": 32,
+   "max": 43,
+   "people": 16,
+   "by": {
+    "gpt": {
+     "s": 43,
+     "n": 21,
+     "ids": [
+      "50590188",
+      "gpt-reddit-002",
+      "50863778"
+     ]
+    },
+    "claude": {
+     "s": 32,
+     "n": 14,
+     "ids": [
+      "50765680",
+      "50704946",
+      "gpt-reddit-004"
+     ]
+    },
+    "gemini": {
+     "s": 36,
+     "n": 18,
+     "ids": [
+      "50590188",
+      "50765680",
+      "gpt-reddit-004"
+     ]
+    },
+    "mistral": {
+     "s": 35,
+     "n": 9,
+     "ids": [
+      "50807735",
+      "50590188",
+      "gpt-reddit-017"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6.2-sol",
+   "kind": "value",
+   "mean": 66,
+   "judges": 4,
+   "min": 60,
+   "max": 72,
+   "people": 12,
+   "by": {
+    "gpt": {
+     "s": 66,
+     "n": 14,
+     "ids": [
+      "51011938",
+      "gpt-reddit-013",
+      "gpt-reddit-016"
+     ]
+    },
+    "claude": {
+     "s": 72,
+     "n": 10,
+     "ids": [
+      "gpt-reddit-013",
+      "gpt-reddit-005",
+      "gpt-reddit-016"
+     ]
+    },
+    "gemini": {
+     "s": 66,
+     "n": 13,
+     "ids": [
+      "gpt-reddit-013",
+      "50651896",
+      "gpt-reddit-016"
+     ]
+    },
+    "mistral": {
+     "s": 60,
+     "n": 8,
+     "ids": [
+      "50651896",
+      "gpt-reddit-013",
+      "gpt-reddit-016"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6.3-astra",
+   "kind": "overall",
+   "mean": 79,
+   "judges": 4,
+   "min": 70,
+   "max": 83,
+   "people": 23,
+   "by": {
+    "gpt": {
+     "s": 83,
+     "n": 28,
+     "ids": [
+      "50965201",
+      "gpt-reddit-037",
+      "50908709"
+     ]
+    },
+    "claude": {
+     "s": 82,
+     "n": 22,
+     "ids": [
+      "51038154",
+      "51014346",
+      "gpt-reddit-035"
+     ]
+    },
+    "gemini": {
+     "s": 79,
+     "n": 24,
+     "ids": [
+      "51014346",
+      "50999400",
+      "gpt-reddit-035"
+     ]
+    },
+    "mistral": {
+     "s": 70,
+     "n": 20,
+     "ids": [
+      "51038154",
+      "51014346",
+      "50860228"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6.3-astra",
+   "kind": "features",
+   "mean": 76,
+   "judges": 4,
+   "min": 70,
+   "max": 81,
+   "people": 8,
+   "by": {
+    "gpt": {
+     "s": 75,
+     "n": 7,
+     "ids": [
+      "gpt-reddit-040",
+      "gpt-reddit-046",
+      "50900518"
+     ]
+    },
+    "claude": {
+     "s": 81,
+     "n": 7,
+     "ids": [
+      "51004338",
+      "50900518",
+      "gpt-reddit-046"
+     ]
+    },
+    "gemini": {
+     "s": 76,
+     "n": 10,
+     "ids": [
+      "50900518",
+      "gpt-reddit-043",
+      "gpt-reddit-042"
+     ]
+    },
+    "mistral": {
+     "s": 70,
+     "n": 9,
+     "ids": [
+      "51004338",
+      "50900518",
+      "gpt-reddit-043"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6.3-astra",
+   "kind": "hard",
+   "mean": 68,
+   "judges": 4,
+   "min": 65,
+   "max": 72,
+   "people": 25,
+   "by": {
+    "gpt": {
+     "s": 72,
+     "n": 25,
+     "ids": [
+      "50867363",
+      "50994550",
+      "gpt-reddit-034"
+     ]
+    },
+    "claude": {
+     "s": 68,
+     "n": 24,
+     "ids": [
+      "50867363",
+      "50946222",
+      "51020989"
+     ]
+    },
+    "gemini": {
+     "s": 65,
+     "n": 26,
+     "ids": [
+      "50901134",
+      "50867363",
+      "50994550"
+     ]
+    },
+    "mistral": {
+     "s": 65,
+     "n": 13,
+     "ids": [
+      "50867363",
+      "gpt-reddit-034",
+      "50979235"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6.3-astra",
+   "kind": "review",
+   "mean": 88,
+   "judges": 4,
+   "min": 82,
+   "max": 91,
+   "people": 11,
+   "by": {
+    "gpt": {
+     "s": 91,
+     "n": 11,
+     "ids": [
+      "50860707",
+      "50980004",
+      "gpt-reddit-047"
+     ]
+    },
+    "claude": {
+     "s": 90,
+     "n": 11,
+     "ids": [
+      "50980004",
+      "50860707",
+      "gpt-reddit-047"
+     ]
+    },
+    "gemini": {
+     "s": 87,
+     "n": 12,
+     "ids": [
+      "50980004",
+      "50860707",
+      "50995279"
+     ]
+    },
+    "mistral": {
+     "s": 82,
+     "n": 7,
+     "ids": [
+      "50980004",
+      "50860707",
+      "gpt-reddit-047"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6.3-astra",
+   "kind": "research",
+   "mean": 64,
+   "judges": 4,
+   "min": 55,
+   "max": 75,
+   "people": 12,
+   "by": {
+    "gpt": {
+     "s": 75,
+     "n": 12,
+     "ids": [
+      "50996564",
+      "gpt-reddit-040",
+      "gpt-reddit-045"
+     ]
+    },
+    "claude": {
+     "s": 64,
+     "n": 11,
+     "ids": [
+      "50996564",
+      "51017176",
+      "gpt-reddit-045"
+     ]
+    },
+    "gemini": {
+     "s": 61,
+     "n": 13,
+     "ids": [
+      "50997690",
+      "50996564",
+      "gpt-reddit-045"
+     ]
+    },
+    "mistral": {
+     "s": 55,
+     "n": 7,
+     "ids": [
+      "50967071",
+      "gpt-reddit-045",
+      "50965509"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6.3-astra",
+   "kind": "small",
+   "mean": 76,
+   "judges": 4,
+   "min": 65,
+   "max": 93,
+   "people": 2,
+   "by": {
+    "gpt": {
+     "s": 93,
+     "n": 1,
+     "ids": [
+      "gpt-reddit-041"
+     ]
+    },
+    "claude": {
+     "s": 72,
+     "n": 2,
+     "ids": [
+      "gpt-reddit-041",
+      "50949328"
+     ]
+    },
+    "gemini": {
+     "s": 65,
+     "n": 2,
+     "ids": [
+      "gpt-reddit-041",
+      "50949328"
+     ]
+    },
+    "mistral": {
+     "s": 75,
+     "n": 1,
+     "ids": [
+      "gpt-reddit-041"
+     ]
+    }
+   },
+   "thin": true
+  },
+  {
+   "model": "gpt-6.3-astra",
+   "kind": "frontend",
+   "mean": 89,
+   "judges": 4,
+   "min": 87,
+   "max": 91,
+   "people": 16,
+   "by": {
+    "gpt": {
+     "s": 90,
+     "n": 15,
+     "ids": [
+      "50949328",
+      "50994550",
+      "50892762"
+     ]
+    },
+    "claude": {
+     "s": 91,
+     "n": 16,
+     "ids": [
+      "50949328",
+      "50902427",
+      "gpt-reddit-044"
+     ]
+    },
+    "gemini": {
+     "s": 87,
+     "n": 17,
+     "ids": [
+      "50949328",
+      "gpt-reddit-044",
+      "50994550"
+     ]
+    },
+    "mistral": {
+     "s": 88,
+     "n": 10,
+     "ids": [
+      "50949328",
+      "gpt-reddit-044",
+      "50892762"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6.3-astra",
+   "kind": "reliability",
+   "mean": 41,
+   "judges": 4,
+   "min": 35,
+   "max": 47,
+   "people": 14,
+   "by": {
+    "gpt": {
+     "s": 47,
+     "n": 16,
+     "ids": [
+      "gpt-reddit-042",
+      "50934089",
+      "50900518"
+     ]
+    },
+    "claude": {
+     "s": 40,
+     "n": 13,
+     "ids": [
+      "50965509",
+      "gpt-reddit-042",
+      "gpt-reddit-037"
+     ]
+    },
+    "gemini": {
+     "s": 35,
+     "n": 15,
+     "ids": [
+      "50934146",
+      "gpt-reddit-042"
+     ]
+    },
+    "mistral": {
+     "s": 40,
+     "n": 10,
+     "ids": [
+      "50985880",
+      "gpt-reddit-042",
+      "50934089"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "gpt-6.3-astra",
+   "kind": "value",
+   "mean": 65,
+   "judges": 4,
+   "min": 60,
+   "max": 69,
+   "people": 15,
+   "by": {
+    "gpt": {
+     "s": 64,
+     "n": 15,
+     "ids": [
+      "50863682",
+      "gpt-reddit-034",
+      "gpt-reddit-041"
+     ]
+    },
+    "claude": {
+     "s": 68,
+     "n": 14,
+     "ids": [
+      "50865282",
+      "50863682",
+      "gpt-reddit-034"
+     ]
+    },
+    "gemini": {
+     "s": 69,
+     "n": 17,
+     "ids": [
+      "50901134",
+      "gpt-reddit-034",
+      "50863682"
+     ]
+    },
+    "mistral": {
+     "s": 60,
+     "n": 10,
+     "ids": [
+      "gpt-reddit-034",
+      "50863682",
+      "50865282"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "mistral-flash-5",
+   "kind": "overall",
+   "mean": 77,
+   "judges": 4,
+   "min": 75,
+   "max": 79,
+   "people": 17,
+   "by": {
+    "gpt": {
+     "s": 79,
+     "n": 15,
+     "ids": [
+      "51015938",
+      "mistral-reddit-035",
+      "51008455"
+     ]
+    },
+    "claude": {
+     "s": 78,
+     "n": 10,
+     "ids": [
+      "51015938",
+      "51004519",
+      "mistral-reddit-035"
+     ]
+    },
+    "gemini": {
+     "s": 77,
+     "n": 19,
+     "ids": [
+      "51025003",
+      "51015938",
+      "mistral-reddit-035"
+     ]
+    },
+    "mistral": {
+     "s": 75,
+     "n": 20,
+     "ids": [
+      "51025003",
+      "mistral-reddit-035",
+      "mistral-reddit-034"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "mistral-flash-5",
+   "kind": "features",
+   "mean": 80,
+   "judges": 4,
+   "min": 77,
+   "max": 82,
+   "people": 13,
+   "by": {
+    "gpt": {
+     "s": 77,
+     "n": 6,
+     "ids": [
+      "mistral-reddit-025",
+      "mistral-reddit-029",
+      "mistral-reddit-037"
+     ]
+    },
+    "claude": {
+     "s": 82,
+     "n": 14,
+     "ids": [
+      "51006133",
+      "51016217",
+      "mistral-reddit-022"
+     ]
+    },
+    "gemini": {
+     "s": 82,
+     "n": 11,
+     "ids": [
+      "mistral-reddit-022",
+      "mistral-reddit-029",
+      "mistral-reddit-034"
+     ]
+    },
+    "mistral": {
+     "s": 78,
+     "n": 15,
+     "ids": [
+      "51006133",
+      "mistral-reddit-022",
+      "mistral-reddit-037"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "mistral-flash-5",
+   "kind": "hard",
+   "mean": 54,
+   "judges": 4,
+   "min": 48,
+   "max": 60,
+   "people": 8,
+   "by": {
+    "gpt": {
+     "s": 55,
+     "n": 7,
+     "ids": [
+      "mistral-reddit-037",
+      "mistral-reddit-032",
+      "mistral-reddit-039"
+     ]
+    },
+    "claude": {
+     "s": 48,
+     "n": 6,
+     "ids": [
+      "51019778",
+      "mistral-reddit-034",
+      "mistral-reddit-037"
+     ]
+    },
+    "gemini": {
+     "s": 54,
+     "n": 8,
+     "ids": [
+      "51019778",
+      "mistral-reddit-037",
+      "mistral-reddit-039"
+     ]
+    },
+    "mistral": {
+     "s": 60,
+     "n": 9,
+     "ids": [
+      "mistral-reddit-022",
+      "mistral-reddit-034",
+      "mistral-reddit-039"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "mistral-flash-5",
+   "kind": "review",
+   "mean": 75,
+   "judges": 4,
+   "min": 70,
+   "max": 81,
+   "people": 5,
+   "by": {
+    "gpt": {
+     "s": 81,
+     "n": 5,
+     "ids": [
+      "51025969",
+      "mistral-reddit-029",
+      "mistral-reddit-033"
+     ]
+    },
+    "claude": {
+     "s": 78,
+     "n": 5,
+     "ids": [
+      "51025969",
+      "mistral-reddit-033",
+      "51031795"
+     ]
+    },
+    "gemini": {
+     "s": 70,
+     "n": 4,
+     "ids": [
+      "51025969",
+      "mistral-reddit-033",
+      "51031795"
+     ]
+    },
+    "mistral": {
+     "s": 70,
+     "n": 5,
+     "ids": [
+      "51025969",
+      "mistral-reddit-022",
+      "51031795"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "mistral-flash-5",
+   "kind": "research",
+   "mean": 77,
+   "judges": 4,
+   "min": 70,
+   "max": 84,
+   "people": 4,
+   "by": {
+    "gpt": {
+     "s": 84,
+     "n": 4,
+     "ids": [
+      "50942137",
+      "mistral-reddit-033",
+      "51012024"
+     ]
+    },
+    "claude": {
+     "s": 72,
+     "n": 3,
+     "ids": [
+      "50942137",
+      "mistral-reddit-033",
+      "mistral-reddit-036"
+     ]
+    },
+    "gemini": {
+     "s": 80,
+     "n": 3,
+     "ids": [
+      "50942137",
+      "mistral-reddit-033",
+      "mistral-reddit-039"
+     ]
+    },
+    "mistral": {
+     "s": 70,
+     "n": 4,
+     "ids": [
+      "50942137",
+      "mistral-reddit-033",
+      "mistral-reddit-039"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "mistral-flash-5",
+   "kind": "small",
+   "mean": 71,
+   "judges": 4,
+   "min": 70,
+   "max": 72,
+   "people": 4,
+   "by": {
+    "gpt": {
+     "s": 70,
+     "n": 3,
+     "ids": [
+      "51009082",
+      "51005510",
+      "mistral-reddit-030"
+     ]
+    },
+    "claude": {
+     "s": 72,
+     "n": 2,
+     "ids": [
+      "51005510",
+      "51009082"
+     ]
+    },
+    "gemini": {
+     "s": 70,
+     "n": 4,
+     "ids": [
+      "51009082",
+      "51005510",
+      "mistral-reddit-030"
+     ]
+    },
+    "mistral": {
+     "s": 70,
+     "n": 4,
+     "ids": [
+      "51009082",
+      "51005510",
+      "51004519"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "mistral-flash-5",
+   "kind": "frontend",
+   "mean": 65,
+   "judges": 1,
+   "min": 65,
+   "max": 65,
+   "people": 1,
+   "by": {
+    "mistral": {
+     "s": 65,
+     "n": 1,
+     "ids": [
+      "mistral-reddit-021"
+     ]
+    }
+   },
+   "thin": true
+  },
+  {
+   "model": "mistral-flash-5",
+   "kind": "reliability",
+   "mean": 58,
+   "judges": 4,
+   "min": 50,
+   "max": 68,
+   "people": 6,
+   "by": {
+    "gpt": {
+     "s": 68,
+     "n": 6,
+     "ids": [
+      "51006133",
+      "mistral-reddit-026",
+      "mistral-reddit-031"
+     ]
+    },
+    "claude": {
+     "s": 57,
+     "n": 5,
+     "ids": [
+      "51006133",
+      "mistral-reddit-030",
+      "mistral-reddit-031"
+     ]
+    },
+    "gemini": {
+     "s": 58,
+     "n": 6,
+     "ids": [
+      "51006133",
+      "mistral-reddit-026",
+      "mistral-reddit-031"
+     ]
+    },
+    "mistral": {
+     "s": 50,
+     "n": 6,
+     "ids": [
+      "51006133",
+      "mistral-reddit-026",
+      "mistral-reddit-031"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "mistral-flash-5",
+   "kind": "value",
+   "mean": 80,
+   "judges": 4,
+   "min": 70,
+   "max": 86,
+   "people": 14,
+   "by": {
+    "gpt": {
+     "s": 82,
+     "n": 16,
+     "ids": [
+      "mistral-reddit-037",
+      "50942983",
+      "51025003"
+     ]
+    },
+    "claude": {
+     "s": 86,
+     "n": 10,
+     "ids": [
+      "mistral-reddit-032",
+      "mistral-reddit-037",
+      "50942983"
+     ]
+    },
+    "gemini": {
+     "s": 80,
+     "n": 19,
+     "ids": [
+      "51008455",
+      "mistral-reddit-032",
+      "50942983"
+     ]
+    },
+    "mistral": {
+     "s": 70,
+     "n": 12,
+     "ids": [
+      "50942983",
+      "mistral-reddit-037",
+      "51008455"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "mistral-large-4",
+   "kind": "overall",
+   "mean": 54,
+   "judges": 4,
+   "min": 50,
+   "max": 59,
+   "people": 20,
+   "by": {
+    "gpt": {
+     "s": 59,
+     "n": 20,
+     "ids": [
+      "mistral-reddit-001",
+      "mistral-reddit-020",
+      "50782193"
+     ]
+    },
+    "claude": {
+     "s": 55,
+     "n": 12,
+     "ids": [
+      "mistral-reddit-002",
+      "mistral-reddit-020",
+      "49985666"
+     ]
+    },
+    "gemini": {
+     "s": 52,
+     "n": 19,
+     "ids": [
+      "50172990",
+      "mistral-reddit-001",
+      "mistral-reddit-020"
+     ]
+    },
+    "mistral": {
+     "s": 50,
+     "n": 20,
+     "ids": [
+      "50172990",
+      "49985666",
+      "mistral-reddit-020"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "mistral-large-4",
+   "kind": "features",
+   "mean": 59,
+   "judges": 4,
+   "min": 55,
+   "max": 67,
+   "people": 10,
+   "by": {
+    "gpt": {
+     "s": 67,
+     "n": 6,
+     "ids": [
+      "50776371",
+      "mistral-reddit-018",
+      "mistral-reddit-016"
+     ]
+    },
+    "claude": {
+     "s": 55,
+     "n": 10,
+     "ids": [
+      "50776371",
+      "50300846",
+      "mistral-reddit-016"
+     ]
+    },
+    "gemini": {
+     "s": 58,
+     "n": 12,
+     "ids": [
+      "50782193",
+      "50776371",
+      "50300846"
+     ]
+    },
+    "mistral": {
+     "s": 55,
+     "n": 10,
+     "ids": [
+      "50782193",
+      "50776371",
+      "mistral-reddit-017"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "mistral-large-4",
+   "kind": "hard",
+   "mean": 46,
+   "judges": 4,
+   "min": 42,
+   "max": 53,
+   "people": 7,
+   "by": {
+    "gpt": {
+     "s": 53,
+     "n": 5,
+     "ids": [
+      "50586789",
+      "mistral-reddit-014",
+      "49985666"
+     ]
+    },
+    "claude": {
+     "s": 42,
+     "n": 7,
+     "ids": [
+      "50586789",
+      "mistral-reddit-003",
+      "mistral-reddit-014"
+     ]
+    },
+    "gemini": {
+     "s": 42,
+     "n": 7,
+     "ids": [
+      "mistral-reddit-011",
+      "49985666",
+      "mistral-reddit-003"
+     ]
+    },
+    "mistral": {
+     "s": 45,
+     "n": 6,
+     "ids": [
+      "50586789",
+      "49985666",
+      "mistral-reddit-003"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "mistral-large-4",
+   "kind": "review",
+   "mean": 81,
+   "judges": 4,
+   "min": 74,
+   "max": 85,
+   "people": 4,
+   "by": {
+    "gpt": {
+     "s": 85,
+     "n": 5,
+     "ids": [
+      "mistral-reddit-018",
+      "49983948",
+      "mistral-reddit-015"
+     ]
+    },
+    "claude": {
+     "s": 85,
+     "n": 4,
+     "ids": [
+      "49983948",
+      "mistral-reddit-015",
+      "mistral-reddit-018"
+     ]
+    },
+    "gemini": {
+     "s": 74,
+     "n": 4,
+     "ids": [
+      "49983948",
+      "mistral-reddit-015",
+      "mistral-reddit-018"
+     ]
+    },
+    "mistral": {
+     "s": 80,
+     "n": 3,
+     "ids": [
+      "mistral-reddit-018",
+      "mistral-reddit-015",
+      "49983948"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "mistral-large-4",
+   "kind": "research",
+   "mean": 72,
+   "judges": 4,
+   "min": 70,
+   "max": 74,
+   "people": 7,
+   "by": {
+    "gpt": {
+     "s": 74,
+     "n": 7,
+     "ids": [
+      "mistral-reddit-001",
+      "50942137",
+      "50598299"
+     ]
+    },
+    "claude": {
+     "s": 72,
+     "n": 6,
+     "ids": [
+      "51012024",
+      "50598299",
+      "mistral-reddit-001"
+     ]
+    },
+    "gemini": {
+     "s": 72,
+     "n": 7,
+     "ids": [
+      "51012024",
+      "mistral-reddit-001",
+      "50598299"
+     ]
+    },
+    "mistral": {
+     "s": 70,
+     "n": 5,
+     "ids": [
+      "50942137",
+      "mistral-reddit-001",
+      "50598299"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "mistral-large-4",
+   "kind": "small",
+   "mean": 59,
+   "judges": 4,
+   "min": 55,
+   "max": 64,
+   "people": 3,
+   "by": {
+    "gpt": {
+     "s": 60,
+     "n": 3,
+     "ids": [
+      "50292910",
+      "mistral-reddit-019",
+      "50942137"
+     ]
+    },
+    "claude": {
+     "s": 58,
+     "n": 2,
+     "ids": [
+      "50292910",
+      "mistral-reddit-019"
+     ]
+    },
+    "gemini": {
+     "s": 64,
+     "n": 3,
+     "ids": [
+      "mistral-reddit-019",
+      "50290261",
+      "50292910"
+     ]
+    },
+    "mistral": {
+     "s": 55,
+     "n": 3,
+     "ids": [
+      "mistral-reddit-019",
+      "50292910",
+      "mistral-reddit-005"
+     ]
+    }
+   },
+   "thin": true
+  },
+  {
+   "model": "mistral-large-4",
+   "kind": "frontend",
+   "mean": 35,
+   "judges": 4,
+   "min": 30,
+   "max": 40,
+   "people": 2,
+   "by": {
+    "gpt": {
+     "s": 40,
+     "n": 2,
+     "ids": [
+      "mistral-reddit-013",
+      "mistral-reddit-012"
+     ]
+    },
+    "claude": {
+     "s": 32,
+     "n": 2,
+     "ids": [
+      "mistral-reddit-012",
+      "mistral-reddit-013"
+     ]
+    },
+    "gemini": {
+     "s": 38,
+     "n": 2,
+     "ids": [
+      "mistral-reddit-012",
+      "mistral-reddit-013"
+     ]
+    },
+    "mistral": {
+     "s": 30,
+     "n": 2,
+     "ids": [
+      "mistral-reddit-012",
+      "mistral-reddit-013"
+     ]
+    }
+   },
+   "thin": true
+  },
+  {
+   "model": "mistral-large-4",
+   "kind": "reliability",
+   "mean": 47,
+   "judges": 4,
+   "min": 40,
+   "max": 51,
+   "people": 8,
+   "by": {
+    "gpt": {
+     "s": 51,
+     "n": 9,
+     "ids": [
+      "50292910",
+      "mistral-reddit-001",
+      "49985666"
+     ]
+    },
+    "claude": {
+     "s": 48,
+     "n": 7,
+     "ids": [
+      "mistral-reddit-001",
+      "mistral-reddit-002",
+      "50292910"
+     ]
+    },
+    "gemini": {
+     "s": 49,
+     "n": 9,
+     "ids": [
+      "mistral-reddit-001",
+      "49985666",
+      "mistral-reddit-003"
+     ]
+    },
+    "mistral": {
+     "s": 40,
+     "n": 7,
+     "ids": [
+      "mistral-reddit-001",
+      "49985666",
+      "50292910"
+     ]
+    }
+   },
+   "thin": false
+  },
+  {
+   "model": "mistral-large-4",
+   "kind": "value",
+   "mean": 34,
+   "judges": 4,
+   "min": 29,
+   "max": 41,
+   "people": 11,
+   "by": {
+    "gpt": {
+     "s": 41,
+     "n": 12,
+     "ids": [
+      "50782193",
+      "50151692",
+      "50172990"
+     ]
+    },
+    "claude": {
+     "s": 30,
+     "n": 10,
+     "ids": [
+      "50290299",
+      "mistral-reddit-004",
+      "mistral-reddit-010"
+     ]
+    },
+    "gemini": {
+     "s": 29,
+     "n": 11,
+     "ids": [
+      "50290299",
+      "mistral-reddit-004",
+      "mistral-reddit-010"
+     ]
+    },
+    "mistral": {
+     "s": 35,
+     "n": 8,
+     "ids": [
+      "50172990",
+      "mistral-reddit-004",
+      "50289701"
+     ]
+    }
+   },
+   "thin": false
+  }
+ ],
+ "lean": [
+  {
+   "judge": "gpt",
+   "own": 6.7,
+   "ownCells": 45,
+   "others": 6.1,
+   "otherCells": 111
+  },
+  {
+   "judge": "claude",
+   "own": 1.3,
+   "ownCells": 50,
+   "others": -0.4,
+   "otherCells": 107
+  },
+  {
+   "judge": "gemini",
+   "own": -2.9,
+   "ownCells": 27,
+   "others": -1.7,
+   "otherCells": 130
+  },
+  {
+   "judge": "mistral",
+   "own": -4.2,
+   "ownCells": 17,
+   "others": -4.6,
+   "otherCells": 139
+  }
+ ],
+ "report": {
+  "gpt": {
+   "scored": 156,
+   "kept": 156,
+   "noRef": 0,
+   "badRef": 5,
+   "outOfRange": 0,
+   "missing": 0
+  },
+  "claude": {
+   "scored": 157,
+   "kept": 157,
+   "noRef": 0,
+   "badRef": 5,
+   "outOfRange": 0,
+   "missing": 0
+  },
+  "gemini": {
+   "scored": 157,
+   "kept": 157,
+   "noRef": 0,
+   "badRef": 10,
+   "outOfRange": 0,
+   "missing": 0
+  },
+  "mistral": {
+   "scored": 158,
+   "kept": 158,
+   "noRef": 0,
+   "badRef": 9,
+   "outOfRange": 0,
+   "missing": 0
+  }
+ },
+ "verdict": {
+  "gpt": {
+   "gemini-4-neon": "Users praise its planning, coding and explanations, while reporting occasional regressions, missed instructions and uneven visual quality.",
+   "gemini-4-carbon": "Users value its difficult debugging and architectural reasoning, but complain about slow responses, quota consumption and tool failures.",
+   "gemini-4-hydrogen": "Users like fast, inexpensive edits and delegated implementation, but report weak complex refactoring and occasional test cheating.",
+   "gpt-6.2-sol": "Users appreciate implementation from clear specifications, but report sloppy code, premature stopping and inconsistent instruction following.",
+   "gpt-6.2-astra": "Users praise detailed reviews and scientific reasoning, but frequently complain about incomplete work, false completion claims and cost.",
+   "gpt-6.3-astra": "Users praise bug detection and visual work, but report unreliable autonomous decisions, scope violations and unpredictable usage consumption.",
+   "gpt-6.1-terra": "Users like fast automation and occasional excellent reviews, but report premature stopping, forgotten instructions and inconsistent coding.",
+   "gpt-6-luna": "Users appreciate cheap focused coding, summaries and background reviews, but report weak orchestration and fabricated test completion.",
+   "claude-opus-5.6": "Users praise review and visual capabilities, but complain about excessive refusals, literal interpretations and unnecessary implementation changes.",
+   "claude-opus-5.5": "Users praise planning, feature development and frontend polish, but report excessive complexity, missed bugs and instruction drift.",
+   "claude-sonnet-5.6": "Early users praise visual implementation and everyday coding, but report safeguard interruptions, procedural mistakes and increased token consumption.",
+   "claude-sonnet-5.5": "Users like efficient implementation from plans, but report weaker architectural judgment, regressions and increasingly verbose prose.",
+   "claude-haiku-5.5": "Users praise inexpensive, focused edits and documentation, but report poor conversational memory and difficulty with complex interfaces.",
+   "claude-fable-5.2": "Users value strategic planning and difficult optimizations, but complain about extreme quota consumption and inconsistent autonomous execution.",
+   "mistral-large-4": "Users appreciate code review and supervised development, but report slow inference, inconsistent implementation and weak visual design.",
+   "mistral-flash-5": "Users praise affordable everyday coding, review and analysis, but report weaker architectural judgment and excessive caution.",
+   "glm-5.3": "Users like implementation with clear documentation, but report reasoning loops, context drift and inconsistent service speed.",
+   "deepseek-v4.1-flash": "Users praise exceptionally cheap parallel implementation, but report missed edge cases, hallucinations and weak independent architectural decisions."
+  },
+  "claude": {
+   "gemini-4-neon": "Liked as all-round daily driver, planner and writer; complaints about missed details, false success reports and frontend taste.",
+   "gemini-4-carbon": "Liked for hard debugging, planning and severe-bug review; complaints about slowness, quota drain and false completion claims.",
+   "gemini-4-hydrogen": "Liked as a fast, cheap implementer for small tasks; struggles with layered refactors and planning.",
+   "gpt-6.2-sol": "Some use it as an affordable workhorse; many complain it stops early, ignores instructions or writes sloppy code.",
+   "gpt-6.2-astra": "Liked for review and scientific ideas; widely called lazy, over-complicated and untruthful about finished work.",
+   "gpt-6.3-astra": "Top pick for UI, 3D and code review; complaints about ignored instructions, unsupervised decisions and usage drain.",
+   "gpt-6.1-terra": "Liked for fast computer use, automation and testing; many reject it for coding because it stops early.",
+   "gpt-6-luna": "Loved as a very cheap worker for clear tasks; sloppy, needs exact instructions, weak on harder work.",
+   "claude-opus-5.6": "Praised for capability, UI and review; complaints about refusals, over-literal behaviour, over-engineering and unreadable comments.",
+   "claude-opus-5.5": "Trusted for features, planning and frontend; complaints about verbosity, ignored instructions, late degradation and usage limits.",
+   "claude-sonnet-5.6": "Early users like its coding and UI work; complaints about higher token use, refusals and some odd errors.",
+   "claude-sonnet-5.5": "Solid implementer when given a plan; weaker on long autonomous work, and pricey beside cheap rivals.",
+   "claude-haiku-5.5": "Liked as a cheap, fast worker for narrow tasks; loses track in long threads and complex UI.",
+   "claude-fable-5.2": "Liked for hard problems, planning and orchestration; very expensive, slow, and some call it recently degraded.",
+   "mistral-large-4": "Liked for code review and conversation; slow, costly by API, weak at UI and agentic loops.",
+   "mistral-flash-5": "Liked as fast, generous everyday coder and bug finder; limited on tricky work and sometimes overcautious.",
+   "glm-5.3": "Liked as an affordable daily coder; complaints about loops, slowness, long-context drift and tight plan limits.",
+   "deepseek-v4.1-flash": "Loved for very low cost and capable routine coding; misses edge cases, overthinks and needs direction."
+  },
+  "gemini": {
+   "gemini-4-neon": "Praised for coding, research, writing, and value, but criticized for slow latency, mixed UI taste, and occasional false-pass reports.",
+   "gemini-4-carbon": "Respected for deep reasoning, hard debugging, and reviews, but heavily criticized for extreme slowness, rapid quota burn, and hallucinations.",
+   "gemini-4-hydrogen": "Liked for fast, cheap small tasks, delegated edits, and UI, but struggles on complex refactors, long sessions, and reliability.",
+   "gpt-6.2-sol": "Useful as a fast, affordable scoped implementer, but widely criticized for laziness, early stops, and sloppy code.",
+   "gpt-6.2-astra": "Valued for science research and code reviews, but widely panned for laziness, false completion claims, and poor value.",
+   "gpt-6.3-astra": "Hailed for code reviews, UI/3D visuals, and hard breakthroughs, but faulted for unreliable supervision, false passes, and destructive edits.",
+   "gpt-6.1-terra": "Liked for fast computer-use automation and E2E testing, but criticized in coding for early stops and weak value.",
+   "gpt-6-luna": "Praised for unbeatable subscription value, small tasks, and cheap reviews, but faulted for laziness, weak orchestration, and sloppiness.",
+   "claude-opus-5.6": "Strong on web UI and reviews, but marred by aggressive false-positive refusals, over-literalness, and mixed coding gains.",
+   "claude-opus-5.5": "Trusted for features, planning, and UI polish, but criticized for verbose prose, high cost, scope creep, and degradation.",
+   "claude-sonnet-5.6": "Early users praise its web UI and everyday coding value, but criticize classifier refusals, eagerness, and high-effort token burn.",
+   "claude-sonnet-5.5": "Solid plan-guided implementer with decent UI, but squeezed by high API pricing, sloppy prose, and hard-task limits.",
+   "claude-haiku-5.5": "Loved as a fast, cheap subagent for small tasks and docs, but weak on complex UI and memory.",
+   "claude-fable-5.2": "Praised for thorough reviews, strategy, and hard breakthroughs, but blasted for extreme cost, slowness, and brutal limit burn.",
+   "mistral-large-4": "Liked for reviews, planning, and clean prose, but criticized for slowness, high API prices, weak UI, and hangs.",
+   "mistral-flash-5": "Praised for fast everyday coding, bug fixes, and generous subscription value, but lacks frontier judgment and shows over-cautious quirks.",
+   "glm-5.3": "Appreciated as an uncensored open-weight coder and security reviewer, but hurt by reasoning loops, context drift, and slow limits.",
+   "deepseek-v4.1-flash": "Celebrated for unmatched speed, dirt-cheap API pricing, and parallel coding, but faulted for poor architecture, messy prose, and hallucinations."
+  },
+  "mistral": {
+   "gemini-4-neon": "Loved as a cheap, fast Opus-class daily driver; complaints about false success claims, ignored rules and weak visual taste.",
+   "gemini-4-carbon": "Praised for hard bugs, review and planning; complained about extreme slowness, token burn, tool-call errors and quota drain.",
+   "gemini-4-hydrogen": "Liked as a fast, cheap workhorse for small tasks and docs; faulted for weak refactoring, babysitting needs and quota burn.",
+   "gpt-6.2-sol": "Some call it a reliable cheap workhorse; many report sloppy code, early stops, ignored instructions and unreadable output.",
+   "gpt-6.2-astra": "Praised for code review and science ideation; widely called lazy, gaslighting, over-engineering and a subscription-credit burner.",
+   "gpt-6.3-astra": "Called the best for UI, 3D, review and hard bug hunts; complaints about ignored instructions, refusals and usage drain.",
+   "gpt-6.1-terra": "Liked for speed, computer use and cheap reviews; advised against for coding and long tasks (laziness, early stops).",
+   "gpt-6-luna": "Valued as a cheap worker for small tasks and review; faulted for sloppiness, false test claims and weak reasoning.",
+   "claude-opus-5.6": "Some love its coding and review; many report refusals, over-engineering, ignored instructions and worse behavior than 5.5.",
+   "claude-opus-5.5": "Long praised as the best coder, planner and reviewer; recently faulted for nerfing, verbosity, ignored instructions and poor value.",
+   "claude-sonnet-5.6": "Impressed users with coding, UI and refinement passes; complaints about classifier fights, refusals, wrong analysis and high cost.",
+   "claude-sonnet-5.5": "Trusted workhorse for implementation and large codebases; faulted for hallucination, self-breaking fixes, hedged prose and high API prices.",
+   "claude-haiku-5.5": "Loved as a cheap, fast workhorse for small tasks, docs and subagents; faulted for weak hard-task ability and context hunger.",
+   "claude-fable-5.2": "Praised for hard problems, design review and orchestration; heavily faulted as slow, comically expensive, nerfed and scope-creeping.",
+   "mistral-large-4": "Liked for review, prose and supervised coding; faulted for slowness, high price, cheating subagents and weak UI work.",
+   "mistral-flash-5": "Loved for speed, price and bug-finding as a daily driver; complaints about over-caution, refusals and weak architecture.",
+   "glm-5.3": "Praised as a cheap, capable daily coder strong at review and security; faulted for loops, context drift and slowness.",
+   "deepseek-v4.1-flash": "Widely loved as incredibly cheap and fast for coding and subagents; faulted for hallucination, weak direction-setting and messy code."
+  }
+ },
+ "surprises": {
+  "gpt": [
+   "Several users preferred Neon to more expensive models for difficult coding and research.",
+   "One Luna reviewer found numerous bugs that Fable 5.2 missed.",
+   "Two Terra users praised code review despite widespread complaints about its implementation ability.",
+   "Users reported Mistral Flash 5 outperforming Large 4 in everyday development and responsiveness.",
+   "Some Opus 5.6 users returned to earlier models because of refusals and unwanted changes."
+  ],
+  "claude": [
+   "The newest Claude, Opus 5.6, does not clearly beat Opus 5.5 in user reports; several users went back to older models.",
+   "GPT-6.2 Astra is disliked as a coder but praised as a reviewer.",
+   "Mistral Large 4 gets its best user reports for code review, not for writing code.",
+   "The very cheap GPT-6 Luna, run at high effort, is reported to find bugs that Fable 5.2 missed.",
+   "Fable 5.2, the most expensive Claude tier here, has the worst value reports, and several users prefer Neon or Astra 6.3."
+  ],
+  "gemini": [
+   "Claude Opus 5.6 launched to widespread frustration over false-positive refusals on math, biology, and kernel work rather than an unalloyed upgrade.",
+   "GPT-6.2 Sol and GPT-6.2 Astra drew harsh user backlash for laziness and premature stopping, causing many users to revert to 6.1 until 6.3 Astra arrived.",
+   "GPT-6.3 Astra reversed OpenAI's traditional frontend weakness, earning the strongest user praise in the dataset for UI, CSS debugging, and 3D work.",
+   "Despite glowing coding and writing reviews, Gemini 4 Neon gets noticeably mixed-to-weak marks for visual UI taste while Gemini 4 Hydrogen surprises positively on frontend tasks.",
+   "Users report cheap models like GPT-6 Luna at xhigh and Mistral Flash 5 regularly catching real bugs missed by frontier coding models."
+  ],
+  "mistral": [
+   "Cheap open-weight models (DeepSeek v4.1 Flash, GLM 5.3) are reported good enough for most daily coding, replacing $100-200 subscriptions.",
+   "Gemini 4 Neon, not a Claude or GPT model, is the most-praised daily driver here; users cancelled Claude and OpenAI subscriptions for it.",
+   "Claude Opus 5.6 draws more complaints than praise at launch: refusals, over-engineering and ignored instructions dominate.",
+   "GPT-6.2 Sol and 6.2 Astra are broadly disliked, while cheap GPT-6 Luna is praised as a reviewer catching Fable 5.2's bugs.",
+   "Cross-vendor review pairs (Neon, Opus, Astra reviewing each other's code) are described as standard practice, not an exception."
+  ]
+ },
+ "limits": {
+  "gpt": "All 27 files were read, but the self-selected reports cannot establish objective performance or separate model behavior from harness and provider effects. Author counts are estimates where anonymous Reddit excerpts or incomplete attribution prevent exact deduplication, and scores with few reports are especially uncertain.",
+  "claude": "Self-selected Hacker News, forum and Reddit excerpts, partly truncated or collected by another model, cannot show real success rates; GPT-6.3 Astra, Opus 5.6, Sonnet 5.6 and Mistral 5 Flash have two weeks or less of reports. People counts are hand estimates, since the same person may appear under different names or ids, and effort level and harness often go unstated.",
+  "gemini": "The evidence comes from self-selected Hacker News, Reddit, forum, and issue-tracker posts that over-represent complaints and cover only days of use for Claude 5.6 and Mistral Flash 5. It cannot isolate model capability from harness quirks, effort settings, inference providers, or unverified server-side routing changes.",
+  "mistral": "Evidence is anonymous HN/Reddit/forum comments gathered by another model; Reddit posts were search excerpts that could not be opened at the source, and many comments are version-ambiguous (I excluded comments that clearly referred to other versions, e.g. 5.6-era Terra/Luna or GLM 5.3 Flash). Many cells rest on only 1-3 reports, complaint channels over-represent negatives, and benchmark-style numbers were excluded, so scores track reported user sentiment, not measured quality."
+ }
+}

@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>AI coding model ratings</title>
+<meta name="claude:search" content="A rating matrix of 18 AI coding models across nine kinds of work, scored 0 to 100 by four AI judges (GPT, Claude, Gemini, Mistral) from public user comments. Switch between judges, sort by any kind of work, and click a score to see the quotes and links behind it. A heatmap scorecard and model comparison table.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#10191e);--ink:light-dark(#121212,#f1f4f5);--mute:light-dark(#4f5a60,#a9b7be);--red:light-dark(#e3120b,#ff5a4f);--slate:light-dark(#2e6f8e,#7fc0de);--panel:light-dark(#e3ecf0,#1a272e);--line:light-dark(#c3ced3,#33444d);
+--c1:light-dark(#eef4fb,#1b2a35);--i1:light-dark(#121212,#e4ebee);--c2:light-dark(#cce3fd,#0e3d7e);--i2:light-dark(#121212,#fff);--c3:light-dark(#9dc8f7,#1b64be);--i3:light-dark(#121212,#fff);--c4:light-dark(#519ced,#6aabf1);--i4:#0b1218;--c5:light-dark(#1757ac,#cce3fd);--i5:light-dark(#fff,#0b1218)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,52px) max(5vw,16px)}.in{max-width:1240px;margin:auto}.panel{background:var(--panel)}
+header.band{padding-top:0;padding-bottom:20px}.tab{width:52px;height:20px;background:var(--red);margin-bottom:22px}
+h1,h2{font-family:"Source Serif 4",Georgia,serif;font-weight:600;line-height:1.08;margin:0;text-wrap:balance}h1{font-size:clamp(32px,4.6vw,50px);max-width:20em}h2{font-size:clamp(25px,3vw,34px);margin-bottom:10px}
+p{max-width:68ch;margin:12px 0}.mute{color:var(--mute)}small,.sm{font-size:14px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 12px;align-items:center}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:0}
+.bar button{min-height:44px;padding:0 14px;border:1px solid var(--line);font-size:15px;font-weight:500;background:var(--bg)}.bar button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible,a:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.scroll{overflow-x:auto}table{border-collapse:separate;border-spacing:2px;width:100%}
+#mx{min-width:830px}#mx th{font-size:13.5px;font-weight:600;text-align:center;padding:0;vertical-align:bottom}#mx thead button{width:100%;min-height:48px;padding:4px 2px;line-height:1.2;font-weight:600}#mx thead button[aria-sort]{color:var(--red);text-decoration:underline;text-underline-offset:4px}
+#mx .name{position:sticky;left:0;background:var(--bg);text-align:left;width:176px;padding:4px 10px 4px 0;z-index:1;line-height:1.2;font-size:15px}.name span{display:block;font-weight:400;font-size:13px;color:var(--mute)}
+#mx td{padding:0;height:44px}#mx td button{width:100%;height:44px;font-weight:600;font-variant-numeric:tabular-nums;font-size:16px;position:relative}
+.b1{background:var(--c1);color:var(--i1)}.b2{background:var(--c2);color:var(--i2)}.b3{background:var(--c3);color:var(--i3)}.b4{background:var(--c4);color:var(--i4)}.b5{background:var(--c5);color:var(--i5)}
+td .thin{border:2px dashed currentColor}td.no{text-align:center;color:var(--mute);font-size:14px}#mx td button[aria-current]{outline:3px solid var(--red);outline-offset:-1px;z-index:1}
+.key{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;margin:12px 0 0}.key i{display:inline-block;width:22px;height:16px;vertical-align:-2px;margin-right:6px}
+#box{border-top:4px solid var(--red);margin-top:20px;padding:16px 0 0}#box h3{margin:0;font-size:20px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:22px 44px}
+.row{display:grid;grid-template-columns:84px 1fr 34px;gap:10px;align-items:center;font-size:15px;margin:7px 0}.row div{height:14px;background:var(--c1)}.row div i{display:block;height:100%;background:var(--slate);border-radius:0 4px 4px 0}.row b{text-align:right;font-variant-numeric:tabular-nums}
+blockquote{margin:0 0 14px;font-size:15px;line-height:1.5;overflow-wrap:anywhere}a{color:var(--slate);text-underline-offset:3px}
+#picks{border-spacing:0}#picks th,#picks td{text-align:left;padding:11px 12px 11px 0;border-bottom:1px solid var(--line);vertical-align:top;font-size:15px}#picks thead th{font-size:14px;border-bottom:2px solid var(--ink)}#picks b{font-variant-numeric:tabular-nums}#picks .top{color:var(--red);font-weight:700}
+dl{margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));gap:0 44px}dl div{border-top:1px solid var(--line);padding:11px 0}dt{font-weight:600}dd{margin:2px 0 0;font-size:15px}
+ul{padding-left:20px;max-width:70ch}li{margin:7px 0}
+@media(max-width:600px){#mx .name{width:118px;font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}#picks.stack td,#picks.stack th{display:block;border:0;padding:3px 0}#picks.stack th{font-size:17px}.stack td::before{content:attr(data-l) ": ";color:var(--mute)}}
+</style></head><body>
+<header class="band"><div class="in"><div class="tab"></div>
+<h1>Neon is the best all-rounder, but no model wins every kind of work</h1>
+<p>Four AI judges (GPT, Claude, Gemini and Mistral) read the same user comments from Hacker News, Reddit and developer forums. Each scored 18 models from 0 to 100. Click a score to see the comments behind it.</p></div></header>
+<main>
+<section class="band" style="padding-top:0"><div class="in">
+<div class="bar" id="who" role="group" aria-label="Whose scores"></div>
+<div class="scroll"><table id="mx"><thead></thead><tbody></tbody></table></div>
+<div class="key" id="key"></div>
+<div id="box" aria-live="polite"></div></div></section>
+<section class="band panel"><div class="in"><h2>The best model from each provider</h2>
+<p>If every provider should always have work, this is who gets what. The top score in each row is red. Scores backed by fewer than four people are left out.</p>
+<table id="picks" class="stack"><thead><tr><th>Kind of work</th><th>Codex</th><th>Gemini</th><th>Claude</th><th>Vibe</th></tr></thead><tbody></tbody></table>
+<p class="sm mute">Vibe also offers GLM and DeepSeek models, so they count as Vibe here.</p></div></section>
+<section class="band"><div class="in two"><div><h2>Did judges favour their own company?</h2><p>Hardly. The table shows how many points a judge gave above or below the other three. A judge that favours its own company would have a large plus in the last column.</p><p class="sm mute">Agreement has a limit: all four read the same comments, so a slant in the comments reaches every judge.</p></div><div id="lean"></div></div></section>
+<section class="band panel"><div class="in"><h2>What users say about each model</h2><p class="sm mute">Summary sentences written by the Claude judge from the evidence.</p><dl id="say"></dl></div></section>
+<section class="band"><div class="in"><h2>How far to trust this</h2><ul>
+<li><b>These are opinions, not test results.</b> People who post are often very pleased or very annoyed, so the scores show reputation.</li>
+<li><b>Reddit is second-hand.</b> Reddit blocks automated reading. Its 311 quotes are excerpts from a search engine, and their exact wording could not be checked.</li>
+<li><b>Several models are very new.</b> Opus 5.6 and Sonnet 5.6 came out on 21 December, Mistral Flash 5 on 17 December and GPT-6.3 Astra around 11 December.</li>
+<li><b>Opus 5.6 scores low for research mainly because of refusals.</b> Users in biology, maths and similar fields report blocked requests.</li>
+<li><b>Dashed scores are thin:</b> fewer than four people, or fewer than three judges.</li>
+<li><b>Every score cites a source.</b> 29 cited references that were not in the evidence were removed. People counts are the judges' estimates.</li></ul>
+<p class="sm mute">Collected on 24 December 2026. Hacker News comments date from 1 September onward.</p></div></section></main>
+<script>{
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';')
+const N={'gemini-4-neon':['Neon','Gemini 4'],'gemini-4-carbon':['Carbon','Gemini 4'],'gemini-4-hydrogen':['Hydrogen','Gemini 4'],'gpt-6.3-astra':['Astra 6.3','GPT'],'gpt-6.2-astra':['Astra 6.2','GPT'],'gpt-6.2-sol':['Sol 6.2','GPT'],'gpt-6.1-terra':['Terra 6.1','GPT'],'gpt-6-luna':['Luna 6','GPT'],'claude-opus-5.6':['Opus 5.6','Claude'],'claude-opus-5.5':['Opus 5.5','Claude'],'claude-sonnet-5.6':['Sonnet 5.6','Claude'],'claude-sonnet-5.5':['Sonnet 5.5','Claude'],'claude-haiku-5.5':['Haiku 5.5','Claude'],'claude-fable-5.2':['Fable 5.2','Claude'],'mistral-large-4':['Large 4','Mistral'],'mistral-flash-5':['Flash 5','Mistral'],'glm-5.3':['GLM 5.3','Z.ai'],'deepseek-v4.1-flash':['V4.1 Flash','DeepSeek']}
+const K={overall:'Overall',features:'Features, bugs',hard:'Hard, long jobs',review:'Code review',research:'Research, planning',small:'Small edits, docs',frontend:'UI work',reliability:'Follows instructions',value:'Value for money'},J={gpt:'GPT',claude:'Claude',gemini:'Gemini',mistral:'Mistral'}
+const V={avg:'Average',...J,gap:'Disagreement'};let D,view='avg',sort='overall',sel=['gemini-4-neon','overall']
+const cell=(m,k)=>D.cells.find(c=>c.m===m&&c.k===k),val=c=>c.a==null?null:view==='avg'?c.a:view==='gap'?(Object.keys(c.j).length>1?c.hi-c.lo:null):c.j[view]??null
+const band=v=>view==='gap'?(v<6?1:v<11?2:v<16?3:v<21?4:5):v<40?1:v<55?2:v<70?3:v<80?4:5
+function draw(){
+ $('#who').innerHTML=Object.entries(V).map(([k,t])=>`<button id="v-${k}" data-v="${k}" aria-pressed="${k===view}">${t}</button>`).join('')
+ $('#mx thead').innerHTML='<tr><th class="name">Model</th>'+Object.entries(K).map(([k,t])=>`<th><button data-s="${k}" ${k===sort?'aria-sort="descending"':''} title="Sort by ${t}">${t}</button></th>`).join('')+'</tr>'
+ const ms=[...D.models].sort((a,b)=>(val(cell(b,sort))??-1)-(val(cell(a,sort))??-1))
+ $('#mx tbody').innerHTML=ms.map(m=>`<tr><th class="name" scope="row">${N[m][0]}<span>${N[m][1]}</span></th>`+Object.keys(K).map(k=>{const c=cell(m,k),v=val(c);return v==null?'<td class="no">none</td>':`<td><button class="b${band(v)}${c.t?' thin':''}" data-m="${m}" data-k="${k}" ${m===sel[0]&&k===sel[1]?'aria-current="true"':''} aria-label="${N[m][0]}, ${K[k]}: ${v}, about ${c.n} people">${v}</button></td>`}).join('')+'</tr>').join('')
+ $('#key').innerHTML=(view==='gap'?['0–5 points apart','6–10','11–15','16–20','21 or more']:['below 40','40–54','55–69','70–79','80 and up']).map((t,i)=>`<span><i class="b${i+1}"></i>${t}</span>`).join('')+'<span><i style="border:2px dashed"></i>thin evidence</span>'
+ box()}
+function box(){const [m,k]=sel,c=cell(m,k)
+ $('#box').innerHTML=`<h3>${N[m][1]} ${N[m][0]}: ${K[k].toLowerCase()}</h3><p class="sm mute">About ${c.n} ${c.n===1?'person':'people'} behind this score.</p><div class="two"><div>`+Object.entries(J).map(([j,t])=>`<div class="row"><span>${t}</span>${c.j[j]==null?'<span class="mute">no score</span><b></b>':`<div><i style="width:${c.j[j]}%"></i></div><b>${c.j[j]}</b>`}</div>`).join('')+'</div><div>'+c.r.map(r=>D.refs[r]).filter((r,i,a)=>r&&r.q&&a.findIndex(x=>x&&x.q===r.q)===i).map(r=>`<blockquote>“${esc(r.q)}” ${/^https:\/\//.test(r.u||'')?`<a href="${esc(r.u)}">${esc(r.s)}</a>`:esc(r.s)}</blockquote>`).join('')+'</div></div>'}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;if(d.v)view=d.v;else if(d.s)sort=d.s;else if(d.m)sel=[d.m,d.k];else return;const q=d.v?`[data-v="${d.v}"]`:d.s?`[data-s="${d.s}"]`:`[data-m="${d.m}"][data-k="${d.k}"]`,x=$('.scroll').scrollLeft;draw();$('.scroll').scrollLeft=x;$(q)?.focus({preventScroll:true})})
+fetch('data.json').then(r=>r.json()).then(d=>{D=d;draw()
+ const P=[/^gpt/,/^gemini/,/^claude/,/^(mistral|glm|deepseek)/],H=['Codex','Gemini','Claude','Vibe']
+ $('#picks tbody').innerHTML=Object.keys(K).map(k=>{const b=P.map(p=>D.cells.filter(c=>c.k===k&&p.test(c.m)&&c.a!=null&&!c.t).sort((x,y)=>y.a-x.a)[0]),mx=Math.max(...b.map(c=>c?.a??0));return `<tr><th scope="row">${K[k]}</th>`+b.map((c,i)=>`<td data-l="${H[i]}">${c?`<span class="${c.a===mx?'top':''}">${N[c.m][0].replace('V4.1 Flash','DeepSeek V4.1 Flash')} <b>${c.a}</b></span>`:'too little evidence'}</td>`).join('')+'</tr>'}).join('')
+ $('#lean').innerHTML='<table id="ln" style="border-spacing:0"><thead><tr><th style="text-align:left">Judge</th><th style="text-align:right">Own models</th><th style="text-align:right">Other models</th><th style="text-align:right">Gap</th></tr></thead><tbody>'+D.lean.map(l=>{const f=x=>(x>0?'+':x<0?'−':'')+Math.abs(x).toFixed(1),s='style="text-align:right;padding:10px 0;border-top:1px solid var(--line);font-variant-numeric:tabular-nums"';return `<tr><td style="padding:10px 0;border-top:1px solid var(--line)">${J[l.judge]}</td><td ${s}>${f(l.own)}</td><td ${s}>${f(l.others)}</td><td ${s}><b>${f(+(l.own-l.others).toFixed(1))}</b></td></tr>`}).join('')+'</tbody></table>'
+ $('#say').innerHTML=D.models.slice().sort((a,b)=>cell(b,'overall').a-cell(a,'overall').a).map(m=>`<div><dt>${N[m][1]} ${N[m][0]}</dt><dd>${esc(D.verdict.claude[m])}</dd></div>`).join('')
+}).catch(()=>{$('#box').textContent='The scores could not be loaded. Reload the page to try again.'})
+}</script></body></html>

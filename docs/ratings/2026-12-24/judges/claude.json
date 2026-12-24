@@ -1,0 +1,1489 @@
+{
+ "scores": {
+  "gemini-4-neon": {
+   "overall": {
+    "s": 87,
+    "n": 50,
+    "ids": [
+     "50568821",
+     "50969433",
+     "50707381"
+    ]
+   },
+   "features": {
+    "s": 80,
+    "n": 16,
+    "ids": [
+     "50831146",
+     "50784475",
+     "50590231"
+    ]
+   },
+   "hard": {
+    "s": 80,
+    "n": 29,
+    "ids": [
+     "50862587",
+     "50568616",
+     "50570141"
+    ]
+   },
+   "review": {
+    "s": 78,
+    "n": 18,
+    "ids": [
+     "50862587",
+     "gemini-reddit-010",
+     "50570141"
+    ]
+   },
+   "research": {
+    "s": 86,
+    "n": 20,
+    "ids": [
+     "50949328",
+     "gemini-reddit-007",
+     "50569074"
+    ]
+   },
+   "small": {
+    "s": 86,
+    "n": 10,
+    "ids": [
+     "50949328",
+     "51036425",
+     "gemini-reddit-016"
+    ]
+   },
+   "frontend": {
+    "s": 60,
+    "n": 11,
+    "ids": [
+     "50857718",
+     "gemini-reddit-018",
+     "gemini-reddit-021"
+    ]
+   },
+   "reliability": {
+    "s": 52,
+    "n": 20,
+    "ids": [
+     "50969433",
+     "50643208",
+     "gemini-reddit-009"
+    ]
+   },
+   "value": {
+    "s": 78,
+    "n": 21,
+    "ids": [
+     "50956970",
+     "50582672",
+     "50674310"
+    ]
+   }
+  },
+  "gemini-4-carbon": {
+   "overall": {
+    "s": 76,
+    "n": 14,
+    "ids": [
+     "50477034",
+     "gemini-reddit-047",
+     "50552816"
+    ]
+   },
+   "features": {
+    "s": 72,
+    "n": 4,
+    "ids": [
+     "gemini-reddit-033",
+     "gemini-reddit-034",
+     "gemini-reddit-035"
+    ]
+   },
+   "hard": {
+    "s": 78,
+    "n": 16,
+    "ids": [
+     "50538833",
+     "50568689",
+     "50538021"
+    ]
+   },
+   "review": {
+    "s": 79,
+    "n": 8,
+    "ids": [
+     "gemini-reddit-040",
+     "50988524",
+     "gemini-reddit-042"
+    ]
+   },
+   "research": {
+    "s": 83,
+    "n": 10,
+    "ids": [
+     "50554534",
+     "50665139",
+     "gemini-reddit-043"
+    ]
+   },
+   "small": {
+    "s": 70,
+    "n": 3,
+    "ids": [
+     "50555616",
+     "50665139",
+     "50891500"
+    ]
+   },
+   "frontend": {
+    "s": 45,
+    "n": 3,
+    "ids": [
+     "50554534",
+     "gemini-reddit-046",
+     "gemini-reddit-035"
+    ]
+   },
+   "reliability": {
+    "s": 48,
+    "n": 9,
+    "ids": [
+     "50886739",
+     "50934089",
+     "gemini-reddit-051"
+    ]
+   },
+   "value": {
+    "s": 33,
+    "n": 15,
+    "ids": [
+     "50956970",
+     "50552830",
+     "gemini-reddit-053"
+    ]
+   }
+  },
+  "gemini-4-hydrogen": {
+   "overall": {
+    "s": 73,
+    "n": 16,
+    "ids": [
+     "50562079",
+     "gemini-reddit-075",
+     "50973384"
+    ]
+   },
+   "features": {
+    "s": 73,
+    "n": 13,
+    "ids": [
+     "50956608",
+     "gemini-reddit-057",
+     "gemini-reddit-060"
+    ]
+   },
+   "hard": {
+    "s": 42,
+    "n": 6,
+    "ids": [
+     "50571041",
+     "gemini-reddit-064",
+     "gemini-reddit-065"
+    ]
+   },
+   "review": {
+    "s": 62,
+    "n": 5,
+    "ids": [
+     "gemini-reddit-067",
+     "gemini-reddit-068",
+     "gemini-reddit-065"
+    ]
+   },
+   "research": {
+    "s": 65,
+    "n": 5,
+    "ids": [
+     "50557307",
+     "gemini-reddit-070",
+     "gemini-reddit-065"
+    ]
+   },
+   "small": {
+    "s": 85,
+    "n": 7,
+    "ids": [
+     "50552674",
+     "50873218",
+     "gemini-reddit-057"
+    ]
+   },
+   "frontend": {
+    "s": 80,
+    "n": 4,
+    "ids": [
+     "50474893",
+     "gemini-reddit-073",
+     "gemini-reddit-074"
+    ]
+   },
+   "reliability": {
+    "s": 47,
+    "n": 7,
+    "ids": [
+     "gemini-reddit-079",
+     "gemini-reddit-061",
+     "gemini-reddit-080"
+    ]
+   },
+   "value": {
+    "s": 78,
+    "n": 11,
+    "ids": [
+     "gemini-reddit-075",
+     "gemini-reddit-076",
+     "50783673"
+    ]
+   }
+  },
+  "gpt-6.2-sol": {
+   "overall": {
+    "s": 52,
+    "n": 24,
+    "ids": [
+     "51011938",
+     "gpt-reddit-015",
+     "50594488"
+    ]
+   },
+   "features": {
+    "s": 62,
+    "n": 19,
+    "ids": [
+     "50539331",
+     "gpt-reddit-010",
+     "50654162"
+    ]
+   },
+   "hard": {
+    "s": 32,
+    "n": 12,
+    "ids": [
+     "50863778",
+     "50590188",
+     "gpt-reddit-015"
+    ]
+   },
+   "review": {
+    "s": 48,
+    "n": 5,
+    "ids": [
+     "50928633",
+     "50765680",
+     "gpt-reddit-014"
+    ]
+   },
+   "research": {
+    "s": 55,
+    "n": 8,
+    "ids": [
+     "50649602",
+     "50569676",
+     "50590021"
+    ]
+   },
+   "small": {
+    "s": 55,
+    "n": 3,
+    "ids": [
+     "50862653",
+     "50778524",
+     "50703316"
+    ]
+   },
+   "frontend": {
+    "s": 58,
+    "n": 5,
+    "ids": [
+     "50539331",
+     "50729042",
+     "50849996"
+    ]
+   },
+   "reliability": {
+    "s": 32,
+    "n": 14,
+    "ids": [
+     "50765680",
+     "50704946",
+     "gpt-reddit-004"
+    ]
+   },
+   "value": {
+    "s": 72,
+    "n": 10,
+    "ids": [
+     "gpt-reddit-013",
+     "gpt-reddit-005",
+     "gpt-reddit-016"
+    ]
+   }
+  },
+  "gpt-6.2-astra": {
+   "overall": {
+    "s": 40,
+    "n": 17,
+    "ids": [
+     "50662931",
+     "50765680",
+     "gpt-reddit-019"
+    ]
+   },
+   "features": {
+    "s": 48,
+    "n": 12,
+    "ids": [
+     "50593137",
+     "50551381",
+     "gpt-reddit-031"
+    ]
+   },
+   "hard": {
+    "s": 38,
+    "n": 11,
+    "ids": [
+     "50663869",
+     "50656694",
+     "50655648"
+    ]
+   },
+   "review": {
+    "s": 80,
+    "n": 5,
+    "ids": [
+     "gpt-reddit-018",
+     "gpt-reddit-024",
+     "50536944"
+    ]
+   },
+   "research": {
+    "s": 75,
+    "n": 8,
+    "ids": [
+     "50610397",
+     "50649602",
+     "50679800"
+    ]
+   },
+   "small": {
+    "s": 38,
+    "n": 3,
+    "ids": [
+     "50857738",
+     "gpt-reddit-023",
+     "gpt-reddit-020"
+    ]
+   },
+   "frontend": {
+    "s": 35,
+    "n": 5,
+    "ids": [
+     "50763288",
+     "gpt-reddit-028",
+     "gpt-reddit-029"
+    ]
+   },
+   "reliability": {
+    "s": 27,
+    "n": 11,
+    "ids": [
+     "50590188",
+     "gpt-reddit-023",
+     "gpt-reddit-033"
+    ]
+   },
+   "value": {
+    "s": 40,
+    "n": 9,
+    "ids": [
+     "50860510",
+     "50655648",
+     "gpt-reddit-032"
+    ]
+   }
+  },
+  "gpt-6.3-astra": {
+   "overall": {
+    "s": 82,
+    "n": 22,
+    "ids": [
+     "51038154",
+     "51014346",
+     "gpt-reddit-035"
+    ]
+   },
+   "features": {
+    "s": 81,
+    "n": 7,
+    "ids": [
+     "51004338",
+     "50900518",
+     "gpt-reddit-046"
+    ]
+   },
+   "hard": {
+    "s": 68,
+    "n": 24,
+    "ids": [
+     "50867363",
+     "50946222",
+     "51020989"
+    ]
+   },
+   "review": {
+    "s": 90,
+    "n": 11,
+    "ids": [
+     "50980004",
+     "50860707",
+     "gpt-reddit-047"
+    ]
+   },
+   "research": {
+    "s": 64,
+    "n": 11,
+    "ids": [
+     "50996564",
+     "51017176",
+     "gpt-reddit-045"
+    ]
+   },
+   "small": {
+    "s": 72,
+    "n": 2,
+    "ids": [
+     "gpt-reddit-041",
+     "50949328"
+    ]
+   },
+   "frontend": {
+    "s": 91,
+    "n": 16,
+    "ids": [
+     "50949328",
+     "50902427",
+     "gpt-reddit-044"
+    ]
+   },
+   "reliability": {
+    "s": 40,
+    "n": 13,
+    "ids": [
+     "50965509",
+     "gpt-reddit-042",
+     "gpt-reddit-037"
+    ]
+   },
+   "value": {
+    "s": 68,
+    "n": 14,
+    "ids": [
+     "50865282",
+     "50863682",
+     "gpt-reddit-034"
+    ]
+   }
+  },
+  "gpt-6.1-terra": {
+   "overall": {
+    "s": 52,
+    "n": 11,
+    "ids": [
+     "50249967",
+     "gpt-reddit-054",
+     "gpt-reddit-059"
+    ]
+   },
+   "features": {
+    "s": 55,
+    "n": 8,
+    "ids": [
+     "gpt-reddit-049",
+     "gpt-reddit-055",
+     "50852968"
+    ]
+   },
+   "hard": {
+    "s": 20,
+    "n": 4,
+    "ids": [
+     "50753467",
+     "gpt-reddit-057",
+     "gpt-reddit-062"
+    ]
+   },
+   "review": {
+    "s": 82,
+    "n": 2,
+    "ids": [
+     "gpt-reddit-053",
+     "gpt-reddit-060"
+    ]
+   },
+   "research": {
+    "s": 55,
+    "n": 3,
+    "ids": [
+     "gpt-reddit-058",
+     "gpt-reddit-061",
+     "gpt-reddit-063"
+    ]
+   },
+   "small": {
+    "s": 74,
+    "n": 6,
+    "ids": [
+     "50323257",
+     "50891086",
+     "50311609"
+    ]
+   },
+   "frontend": {
+    "s": 50,
+    "n": 1,
+    "ids": [
+     "gpt-reddit-056"
+    ]
+   },
+   "reliability": {
+    "s": 32,
+    "n": 7,
+    "ids": [
+     "51017844",
+     "gpt-reddit-056",
+     "gpt-reddit-057"
+    ]
+   },
+   "value": {
+    "s": 52,
+    "n": 11,
+    "ids": [
+     "50891086",
+     "gpt-reddit-055",
+     "gpt-reddit-059"
+    ]
+   }
+  },
+  "gpt-6-luna": {
+   "overall": {
+    "s": 72,
+    "n": 21,
+    "ids": [
+     "49822800",
+     "gpt-reddit-078",
+     "49897054"
+    ]
+   },
+   "features": {
+    "s": 74,
+    "n": 16,
+    "ids": [
+     "50375407",
+     "49859588",
+     "49898719"
+    ]
+   },
+   "hard": {
+    "s": 30,
+    "n": 3,
+    "ids": [
+     "49818216",
+     "gpt-reddit-065",
+     "gpt-reddit-073"
+    ]
+   },
+   "review": {
+    "s": 80,
+    "n": 3,
+    "ids": [
+     "50438393",
+     "49901757",
+     "gpt-reddit-072"
+    ]
+   },
+   "research": {
+    "s": 50,
+    "n": 4,
+    "ids": [
+     "50011829",
+     "gpt-reddit-076",
+     "gpt-reddit-080"
+    ]
+   },
+   "small": {
+    "s": 82,
+    "n": 11,
+    "ids": [
+     "49941087",
+     "49855101",
+     "gpt-reddit-075"
+    ]
+   },
+   "frontend": {
+    "s": 55,
+    "n": 1,
+    "ids": [
+     "50674231"
+    ]
+   },
+   "reliability": {
+    "s": 33,
+    "n": 6,
+    "ids": [
+     "50536096",
+     "gpt-reddit-071",
+     "gpt-reddit-072"
+    ]
+   },
+   "value": {
+    "s": 92,
+    "n": 14,
+    "ids": [
+     "50166066",
+     "gpt-reddit-069",
+     "gpt-reddit-070"
+    ]
+   }
+  },
+  "claude-opus-5.6": {
+   "overall": {
+    "s": 69,
+    "n": 21,
+    "ids": [
+     "51014738",
+     "51013764",
+     "claude-reddit-005"
+    ]
+   },
+   "features": {
+    "s": 62,
+    "n": 11,
+    "ids": [
+     "claude-reddit-001",
+     "claude-reddit-003",
+     "claude-reddit-004"
+    ]
+   },
+   "hard": {
+    "s": 58,
+    "n": 12,
+    "ids": [
+     "51034652",
+     "51020288",
+     "claude-reddit-002"
+    ]
+   },
+   "review": {
+    "s": 80,
+    "n": 3,
+    "ids": [
+     "51029989",
+     "51016777",
+     "claude-reddit-014"
+    ]
+   },
+   "research": {
+    "s": 28,
+    "n": 9,
+    "ids": [
+     "50997690",
+     "51025404",
+     "claude-reddit-017"
+    ]
+   },
+   "small": {
+    "s": 50,
+    "n": 4,
+    "ids": [
+     "51034685",
+     "51034998",
+     "51034652"
+    ]
+   },
+   "frontend": {
+    "s": 84,
+    "n": 8,
+    "ids": [
+     "50996429",
+     "claude-reddit-019",
+     "51002104"
+    ]
+   },
+   "reliability": {
+    "s": 35,
+    "n": 15,
+    "ids": [
+     "claude-reddit-011",
+     "claude-reddit-015",
+     "51031517"
+    ]
+   },
+   "value": {
+    "s": 72,
+    "n": 5,
+    "ids": [
+     "51014738",
+     "51022466",
+     "claude-reddit-008"
+    ]
+   }
+  },
+  "claude-opus-5.5": {
+   "overall": {
+    "s": 84,
+    "n": 30,
+    "ids": [
+     "50373208",
+     "50949328",
+     "51011812"
+    ]
+   },
+   "features": {
+    "s": 80,
+    "n": 18,
+    "ids": [
+     "49898063",
+     "claude-reddit-022",
+     "50386428"
+    ]
+   },
+   "hard": {
+    "s": 70,
+    "n": 18,
+    "ids": [
+     "49905838",
+     "50286683",
+     "50450466"
+    ]
+   },
+   "review": {
+    "s": 66,
+    "n": 14,
+    "ids": [
+     "51030967",
+     "49902024",
+     "claude-reddit-026"
+    ]
+   },
+   "research": {
+    "s": 84,
+    "n": 17,
+    "ids": [
+     "50408295",
+     "50569551",
+     "50855683"
+    ]
+   },
+   "small": {
+    "s": 49,
+    "n": 8,
+    "ids": [
+     "50415255",
+     "50728684",
+     "50656247"
+    ]
+   },
+   "frontend": {
+    "s": 84,
+    "n": 13,
+    "ids": [
+     "49885633",
+     "50857718",
+     "claude-reddit-028"
+    ]
+   },
+   "reliability": {
+    "s": 45,
+    "n": 13,
+    "ids": [
+     "50386428",
+     "50160158",
+     "50725703"
+    ]
+   },
+   "value": {
+    "s": 50,
+    "n": 13,
+    "ids": [
+     "50286683",
+     "50582672",
+     "49883065"
+    ]
+   }
+  },
+  "claude-sonnet-5.6": {
+   "overall": {
+    "s": 78,
+    "n": 4,
+    "ids": [
+     "claude-reddit-035",
+     "claude-reddit-036",
+     "51008455"
+    ]
+   },
+   "features": {
+    "s": 75,
+    "n": 4,
+    "ids": [
+     "claude-reddit-037",
+     "claude-reddit-038",
+     "claude-reddit-039"
+    ]
+   },
+   "hard": {
+    "s": 50,
+    "n": 3,
+    "ids": [
+     "claude-reddit-040",
+     "claude-reddit-041",
+     "claude-reddit-043"
+    ]
+   },
+   "review": {
+    "s": null,
+    "n": 0,
+    "ids": []
+   },
+   "research": {
+    "s": 35,
+    "n": 2,
+    "ids": [
+     "51022628",
+     "51011649"
+    ]
+   },
+   "small": {
+    "s": null,
+    "n": 0,
+    "ids": []
+   },
+   "frontend": {
+    "s": 86,
+    "n": 3,
+    "ids": [
+     "50996429",
+     "claude-reddit-044",
+     "claude-reddit-037"
+    ]
+   },
+   "reliability": {
+    "s": 45,
+    "n": 4,
+    "ids": [
+     "claude-reddit-037",
+     "claude-reddit-039",
+     "50999197"
+    ]
+   },
+   "value": {
+    "s": 57,
+    "n": 6,
+    "ids": [
+     "claude-reddit-036",
+     "claude-reddit-041",
+     "claude-reddit-043"
+    ]
+   }
+  },
+  "claude-sonnet-5.5": {
+   "overall": {
+    "s": 66,
+    "n": 7,
+    "ids": [
+     "50431039",
+     "50564523",
+     "claude-reddit-045"
+    ]
+   },
+   "features": {
+    "s": 80,
+    "n": 11,
+    "ids": [
+     "50995798",
+     "50408295",
+     "50788300"
+    ]
+   },
+   "hard": {
+    "s": 50,
+    "n": 5,
+    "ids": [
+     "50996695",
+     "50412140",
+     "50651679"
+    ]
+   },
+   "review": {
+    "s": 52,
+    "n": 2,
+    "ids": [
+     "50996695",
+     "mistral-reddit-022"
+    ]
+   },
+   "research": {
+    "s": 64,
+    "n": 3,
+    "ids": [
+     "50777578",
+     "50855080",
+     "50769047"
+    ]
+   },
+   "small": {
+    "s": 64,
+    "n": 4,
+    "ids": [
+     "50412140",
+     "50590188",
+     "50996527"
+    ]
+   },
+   "frontend": {
+    "s": 70,
+    "n": 4,
+    "ids": [
+     "claude-reddit-049",
+     "claude-reddit-050",
+     "gemini-reddit-021"
+    ]
+   },
+   "reliability": {
+    "s": 52,
+    "n": 5,
+    "ids": [
+     "50590188",
+     "50769047",
+     "50788300"
+    ]
+   },
+   "value": {
+    "s": 58,
+    "n": 6,
+    "ids": [
+     "50930202",
+     "claude-reddit-049",
+     "50983080"
+    ]
+   }
+  },
+  "claude-haiku-5.5": {
+   "overall": {
+    "s": 67,
+    "n": 10,
+    "ids": [
+     "50411267",
+     "50858692",
+     "51025751"
+    ]
+   },
+   "features": {
+    "s": 79,
+    "n": 5,
+    "ids": [
+     "50407499",
+     "50859494",
+     "claude-reddit-052"
+    ]
+   },
+   "hard": {
+    "s": 52,
+    "n": 4,
+    "ids": [
+     "50491553",
+     "50226345",
+     "claude-reddit-056"
+    ]
+   },
+   "review": {
+    "s": 75,
+    "n": 1,
+    "ids": [
+     "50411429"
+    ]
+   },
+   "research": {
+    "s": null,
+    "n": 0,
+    "ids": []
+   },
+   "small": {
+    "s": 88,
+    "n": 8,
+    "ids": [
+     "50963610",
+     "50786966",
+     "claude-reddit-054"
+    ]
+   },
+   "frontend": {
+    "s": 30,
+    "n": 1,
+    "ids": [
+     "49996898"
+    ]
+   },
+   "reliability": {
+    "s": 58,
+    "n": 2,
+    "ids": [
+     "claude-reddit-052",
+     "claude-reddit-056"
+    ]
+   },
+   "value": {
+    "s": 87,
+    "n": 11,
+    "ids": [
+     "50963610",
+     "50399491",
+     "claude-reddit-051"
+    ]
+   }
+  },
+  "claude-fable-5.2": {
+   "overall": {
+    "s": 73,
+    "n": 10,
+    "ids": [
+     "50949328",
+     "50558501",
+     "50931780"
+    ]
+   },
+   "features": {
+    "s": 62,
+    "n": 4,
+    "ids": [
+     "50865734",
+     "claude-reddit-058",
+     "claude-reddit-065"
+    ]
+   },
+   "hard": {
+    "s": 72,
+    "n": 18,
+    "ids": [
+     "50529431",
+     "51032109",
+     "50700208"
+    ]
+   },
+   "review": {
+    "s": 74,
+    "n": 7,
+    "ids": [
+     "50655175",
+     "51012284",
+     "claude-reddit-057"
+    ]
+   },
+   "research": {
+    "s": 81,
+    "n": 9,
+    "ids": [
+     "50477200",
+     "claude-reddit-067",
+     "claude-reddit-069"
+    ]
+   },
+   "small": {
+    "s": null,
+    "n": 0,
+    "ids": []
+   },
+   "frontend": {
+    "s": 80,
+    "n": 4,
+    "ids": [
+     "50882700",
+     "50901134",
+     "claude-reddit-068"
+    ]
+   },
+   "reliability": {
+    "s": 35,
+    "n": 3,
+    "ids": [
+     "claude-reddit-058",
+     "50999197",
+     "50817337"
+    ]
+   },
+   "value": {
+    "s": 15,
+    "n": 8,
+    "ids": [
+     "50997201",
+     "50954179",
+     "claude-reddit-059"
+    ]
+   }
+  },
+  "mistral-large-4": {
+   "overall": {
+    "s": 55,
+    "n": 12,
+    "ids": [
+     "mistral-reddit-002",
+     "mistral-reddit-020",
+     "49985666"
+    ]
+   },
+   "features": {
+    "s": 55,
+    "n": 10,
+    "ids": [
+     "50776371",
+     "50300846",
+     "mistral-reddit-016"
+    ]
+   },
+   "hard": {
+    "s": 42,
+    "n": 7,
+    "ids": [
+     "50586789",
+     "mistral-reddit-003",
+     "mistral-reddit-014"
+    ]
+   },
+   "review": {
+    "s": 85,
+    "n": 4,
+    "ids": [
+     "49983948",
+     "mistral-reddit-015",
+     "mistral-reddit-018"
+    ]
+   },
+   "research": {
+    "s": 72,
+    "n": 6,
+    "ids": [
+     "51012024",
+     "50598299",
+     "mistral-reddit-001"
+    ]
+   },
+   "small": {
+    "s": 58,
+    "n": 2,
+    "ids": [
+     "50292910",
+     "mistral-reddit-019"
+    ]
+   },
+   "frontend": {
+    "s": 32,
+    "n": 2,
+    "ids": [
+     "mistral-reddit-012",
+     "mistral-reddit-013"
+    ]
+   },
+   "reliability": {
+    "s": 48,
+    "n": 7,
+    "ids": [
+     "mistral-reddit-001",
+     "mistral-reddit-002",
+     "50292910"
+    ]
+   },
+   "value": {
+    "s": 30,
+    "n": 10,
+    "ids": [
+     "50290299",
+     "mistral-reddit-004",
+     "mistral-reddit-010"
+    ]
+   }
+  },
+  "mistral-flash-5": {
+   "overall": {
+    "s": 78,
+    "n": 10,
+    "ids": [
+     "51015938",
+     "51004519",
+     "mistral-reddit-035"
+    ]
+   },
+   "features": {
+    "s": 82,
+    "n": 14,
+    "ids": [
+     "51006133",
+     "51016217",
+     "mistral-reddit-022"
+    ]
+   },
+   "hard": {
+    "s": 48,
+    "n": 6,
+    "ids": [
+     "51019778",
+     "mistral-reddit-034",
+     "mistral-reddit-037"
+    ]
+   },
+   "review": {
+    "s": 78,
+    "n": 5,
+    "ids": [
+     "51025969",
+     "mistral-reddit-033",
+     "51031795"
+    ]
+   },
+   "research": {
+    "s": 72,
+    "n": 3,
+    "ids": [
+     "50942137",
+     "mistral-reddit-033",
+     "mistral-reddit-036"
+    ]
+   },
+   "small": {
+    "s": 72,
+    "n": 2,
+    "ids": [
+     "51005510",
+     "51009082"
+    ]
+   },
+   "frontend": {
+    "s": null,
+    "n": 0,
+    "ids": []
+   },
+   "reliability": {
+    "s": 57,
+    "n": 5,
+    "ids": [
+     "51006133",
+     "mistral-reddit-030",
+     "mistral-reddit-031"
+    ]
+   },
+   "value": {
+    "s": 86,
+    "n": 10,
+    "ids": [
+     "mistral-reddit-032",
+     "mistral-reddit-037",
+     "50942983"
+    ]
+   }
+  },
+  "glm-5.3": {
+   "overall": {
+    "s": 64,
+    "n": 15,
+    "ids": [
+     "50499301",
+     "mistral-reddit-041",
+     "50244185"
+    ]
+   },
+   "features": {
+    "s": 74,
+    "n": 11,
+    "ids": [
+     "49932202",
+     "51006784",
+     "mistral-reddit-042"
+    ]
+   },
+   "hard": {
+    "s": 55,
+    "n": 11,
+    "ids": [
+     "50499301",
+     "51024906",
+     "49794958"
+    ]
+   },
+   "review": {
+    "s": 63,
+    "n": 7,
+    "ids": [
+     "49703469",
+     "50141019",
+     "49703409"
+    ]
+   },
+   "research": {
+    "s": 52,
+    "n": 7,
+    "ids": [
+     "49766401",
+     "mistral-reddit-045",
+     "mistral-reddit-052"
+    ]
+   },
+   "small": {
+    "s": 72,
+    "n": 2,
+    "ids": [
+     "50367557",
+     "51003955"
+    ]
+   },
+   "frontend": {
+    "s": 60,
+    "n": 5,
+    "ids": [
+     "50270632",
+     "mistral-reddit-043",
+     "mistral-reddit-055"
+    ]
+   },
+   "reliability": {
+    "s": 48,
+    "n": 6,
+    "ids": [
+     "mistral-reddit-046",
+     "mistral-reddit-050",
+     "mistral-reddit-053"
+    ]
+   },
+   "value": {
+    "s": 48,
+    "n": 12,
+    "ids": [
+     "mistral-reddit-044",
+     "mistral-reddit-052",
+     "50011685"
+    ]
+   }
+  },
+  "deepseek-v4.1-flash": {
+   "overall": {
+    "s": 78,
+    "n": 20,
+    "ids": [
+     "50965068",
+     "50997117",
+     "50406817"
+    ]
+   },
+   "features": {
+    "s": 78,
+    "n": 18,
+    "ids": [
+     "49796526",
+     "50974772",
+     "50892245"
+    ]
+   },
+   "hard": {
+    "s": 48,
+    "n": 14,
+    "ids": [
+     "50130362",
+     "50996695",
+     "50321725"
+    ]
+   },
+   "review": {
+    "s": 45,
+    "n": 7,
+    "ids": [
+     "50995279",
+     "50321725",
+     "50891953"
+    ]
+   },
+   "research": {
+    "s": 50,
+    "n": 4,
+    "ids": [
+     "50141019",
+     "50012754",
+     "mistral-reddit-075"
+    ]
+   },
+   "small": {
+    "s": 73,
+    "n": 6,
+    "ids": [
+     "50376873",
+     "51003659",
+     "mistral-reddit-064"
+    ]
+   },
+   "frontend": {
+    "s": 71,
+    "n": 4,
+    "ids": [
+     "49941310",
+     "mistral-reddit-070",
+     "50891953"
+    ]
+   },
+   "reliability": {
+    "s": 40,
+    "n": 10,
+    "ids": [
+     "50025195",
+     "mistral-reddit-061",
+     "mistral-reddit-066"
+    ]
+   },
+   "value": {
+    "s": 94,
+    "n": 17,
+    "ids": [
+     "50971397",
+     "50974772",
+     "50969768"
+    ]
+   }
+  }
+ },
+ "verdict": {
+  "gemini-4-neon": "Liked as all-round daily driver, planner and writer; complaints about missed details, false success reports and frontend taste.",
+  "gemini-4-carbon": "Liked for hard debugging, planning and severe-bug review; complaints about slowness, quota drain and false completion claims.",
+  "gemini-4-hydrogen": "Liked as a fast, cheap implementer for small tasks; struggles with layered refactors and planning.",
+  "gpt-6.2-sol": "Some use it as an affordable workhorse; many complain it stops early, ignores instructions or writes sloppy code.",
+  "gpt-6.2-astra": "Liked for review and scientific ideas; widely called lazy, over-complicated and untruthful about finished work.",
+  "gpt-6.3-astra": "Top pick for UI, 3D and code review; complaints about ignored instructions, unsupervised decisions and usage drain.",
+  "gpt-6.1-terra": "Liked for fast computer use, automation and testing; many reject it for coding because it stops early.",
+  "gpt-6-luna": "Loved as a very cheap worker for clear tasks; sloppy, needs exact instructions, weak on harder work.",
+  "claude-opus-5.6": "Praised for capability, UI and review; complaints about refusals, over-literal behaviour, over-engineering and unreadable comments.",
+  "claude-opus-5.5": "Trusted for features, planning and frontend; complaints about verbosity, ignored instructions, late degradation and usage limits.",
+  "claude-sonnet-5.6": "Early users like its coding and UI work; complaints about higher token use, refusals and some odd errors.",
+  "claude-sonnet-5.5": "Solid implementer when given a plan; weaker on long autonomous work, and pricey beside cheap rivals.",
+  "claude-haiku-5.5": "Liked as a cheap, fast worker for narrow tasks; loses track in long threads and complex UI.",
+  "claude-fable-5.2": "Liked for hard problems, planning and orchestration; very expensive, slow, and some call it recently degraded.",
+  "mistral-large-4": "Liked for code review and conversation; slow, costly by API, weak at UI and agentic loops.",
+  "mistral-flash-5": "Liked as fast, generous everyday coder and bug finder; limited on tricky work and sometimes overcautious.",
+  "glm-5.3": "Liked as an affordable daily coder; complaints about loops, slowness, long-context drift and tight plan limits.",
+  "deepseek-v4.1-flash": "Loved for very low cost and capable routine coding; misses edge cases, overthinks and needs direction."
+ },
+ "surprises": [
+  "The newest Claude, Opus 5.6, does not clearly beat Opus 5.5 in user reports; several users went back to older models.",
+  "GPT-6.2 Astra is disliked as a coder but praised as a reviewer.",
+  "Mistral Large 4 gets its best user reports for code review, not for writing code.",
+  "The very cheap GPT-6 Luna, run at high effort, is reported to find bugs that Fable 5.2 missed.",
+  "Fable 5.2, the most expensive Claude tier here, has the worst value reports, and several users prefer Neon or Astra 6.3."
+ ],
+ "limits": "Self-selected Hacker News, forum and Reddit excerpts, partly truncated or collected by another model, cannot show real success rates; GPT-6.3 Astra, Opus 5.6, Sonnet 5.6 and Mistral 5 Flash have two weeks or less of reports. People counts are hand estimates, since the same person may appear under different names or ids, and effort level and harness often go unstated."
+}
