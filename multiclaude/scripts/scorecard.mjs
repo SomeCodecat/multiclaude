@@ -15,7 +15,8 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { vibeLabels } from './lib/vibe.mjs';
-import { writeRating, causeOf, CAUSES, notModel } from './lib/ratings.mjs';
+import { writeRating } from './lib/ratings.mjs';
+import { causeOf, CAUSES, notModel } from './lib/words.mjs';
 import { cacheDir } from './lib/dirs.mjs';
 import { appendCapped, readJson, readJsonl as lines } from './lib/files.mjs';
 import { median, pad, parsePeriod, tokens as k, usd } from './lib/format.mjs';

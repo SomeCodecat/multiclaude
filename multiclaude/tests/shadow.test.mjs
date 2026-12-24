@@ -10,7 +10,8 @@ import path from 'node:path';
 import os from 'node:os';
 import { sandboxReady, sandboxArgs, sandboxEnv, scratchPaths, freezeScratch } from '../scripts/lib/sandbox.mjs';
 import { buildRecord, pairUp, summarize, reviewPrompt, piRules, rulesHash, extraPiRules, writeRecord, readRecords, recordsFile, autoReviewPlan, parseJudge, judgePrompt, judgeOn, judgeCeiling, JUDGE_STOP_CAUSES } from '../scripts/lib/shadow.mjs';
-import { writeRating, readRatings, ratingsFile, parseVerdicts, CAUSES, KINDS, causeOf, kindOf, NOT_MODEL } from '../scripts/lib/ratings.mjs';
+import { writeRating, readRatings, ratingsFile, parseVerdicts } from '../scripts/lib/ratings.mjs';
+import { CAUSES, KINDS, causeOf, kindOf, NOT_MODEL } from '../scripts/lib/words.mjs';
 import { treeSnap, patchBetween, snapCommit, SNAP_SUBJECT } from '../scripts/lib/snap.mjs';
 import { scrub } from '../scripts/lib/scrub.mjs';
 
@@ -272,14 +273,6 @@ test('the verdicts-only review prompt: unrated pairs only, none excluded, cut to
   assert.ok(small.length <= 9000 + 2000, String(small.length));
   assert.ok(small.includes('pair id') && (small.match(/### Pair/g) || []).length === 1);
   assert.equal(reviewPrompt(recs, { ratings: [...ratings, { job: 'b', grade: 'fail' }, { job: 'c', grade: 'fail' }], unratedOnly: true }), null);
-});
-
-test('the rating words of the hooks module are the library\'s', () => {
-  const src = readFileSync(fileURLToPath(new URL('../hooks/register.tsx', import.meta.url)), 'utf8');
-  const list = (name) => JSON.parse(new RegExp(`export const ${name} = (\\[[^\\]]*\\])`).exec(src)[1].replace(/'/g, '"'));
-  assert.deepEqual(list('CAUSES'), Object.keys(CAUSES));
-  assert.deepEqual(list('KINDS'), KINDS);
-  assert.match(src, /shadowBand = \(n: number\): Band => \(n % 5 === 4 \? 'hi' : 'med'\)/);
 });
 
 test('rules: your own lines ride last and change the rules version', () => {

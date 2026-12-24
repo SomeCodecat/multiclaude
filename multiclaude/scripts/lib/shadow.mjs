@@ -20,7 +20,8 @@ import path from 'node:path';
 import { configDir } from './dirs.mjs';
 import { appendCapped, dirLock, readJsonl } from './files.mjs';
 import { median } from './format.mjs';
-import { CAUSES, KINDS, causeOf, kindOf, notModel, shadowDir } from './ratings.mjs';
+import { shadowDir } from './ratings.mjs';
+import { CAUSES, KINDS, causeOf, kindOf, notModel } from './words.mjs';
 import { clean, scrub } from './scrub.mjs';
 
 export const recordsFile = (env = process.env) => path.join(shadowDir(env), 'records.jsonl');

@@ -34,7 +34,8 @@ import { piModels, resolvePiBands } from './lib/models.mjs';
 import { slotLimit, setSlotLimit, readSlots, MAX_LIMIT } from './lib/pislots.mjs';
 import { loadPrices, costOf } from './lib/prices.mjs';
 import { readRecords, recordsFile, writeRecord, summarize, pairUp, reviewPrompt, traceLines, piRules, piRulesFile, extraPiRules, rulesHash, autoReviewPlan, autoReviewFile, judgeOn, judgeFlag, judgeCeiling, judgePrompt, parseJudge } from './lib/shadow.mjs';
-import { readRatings, writeRating, ratingsFile, parseVerdicts, GRADES, CAUSES, KINDS, causeOf, kindOf, shadowDir } from './lib/ratings.mjs';
+import { readRatings, writeRating, ratingsFile, parseVerdicts, shadowDir } from './lib/ratings.mjs';
+import { GRADES, CAUSES, KINDS, causeOf, kindOf } from './lib/words.mjs';
 import { snapCommit } from './lib/snap.mjs';
 
 const argv = process.argv.slice(2);
