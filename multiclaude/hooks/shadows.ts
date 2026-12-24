@@ -39,7 +39,7 @@ export const structuredOut = new Map<string, string>()
 // earlier turns: pi ran such pokes for 500–1100 s each (2026-11-14), and their reference replaced the
 // first turn's in the pair. Only the first spawn of an id is shadowed.
 export const shadowedOnce = new Set<string>()
-export const PI_OFF = 'pi and shadow runs are an add-on, and it is off. Switch it on with: node "<plugin folder>/scripts/addons.mjs" pi on — then restart Claude Code.'
+export const PI_OFF = 'pi and shadow runs are an add-on, and it is off. Switch it on in /multiclaude setup, then restart Claude Code.'
 export const shadowsOn = () => run.piOn === true && !!run.cfg.shadow
 // Which add-ons are on. The first start of 3.0 switches pi on by itself where it was used before, and says so once.
 export async function readAddons($: EngineInterface) {

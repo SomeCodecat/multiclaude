@@ -183,3 +183,132 @@ test('where no pane can be shown, /multiclaude <tab> prints the tab as text, dis
   const settings = await $.command.run({ command: 'multiclaude', args: 'settings' } as never)
   expect(settings.text).toMatch(/Subagent steering\s+advise/)
 })
+
+// ── what the review of the window found (each of these failed first) ──
+const ACC = (enabled: boolean) => JSON.stringify({ config: { auto: { enabled } }, accounts: [1, 2].map(n => ({ slot: String(n), email: `a${n}@x`, active: n === 1, disabled: false, usage: { fiveHour: { pct: 1, resetsAt: null }, sevenDay: { pct: 2, resetsAt: null } } })) })
+const FACTS = { ageSec: 5, claude: { pool: 2, fiveHour: 1, sevenDay: 2, active: '1', auto: false }, codex: { windows: [{ label: '5h', pct: 37 }] } }
+const soon = async (ok: () => boolean | Promise<boolean>) => { for (let i = 0; i < 100; i++) { if (await ok()) return true; await sleep(5) } return false }
+
+test('auto-switch: the second press turns it off again, whatever the older wallet snapshot says', async ($, on) => {
+  let enabled = false
+  const { ran } = engine(on, a => {
+    const m = /config set auto\.enabled (\w+)/.exec(a); if (m) enabled = m[1] === 'true'
+    return a.startsWith('accounts.mjs list') ? ACC(enabled) : a.startsWith('usage-snapshot.mjs --json') ? JSON.stringify(FACTS) : ''
+  })
+  await $.session.start(start)
+  await $.command.run({ command: 'multiclaude', args: 'wallets' } as never)
+  const ui = await $.ui.mount(at(140) as never)
+  await has(ui, /a1/)
+  await ui.press({ key: 'auto' } as never)
+  expect(await soon(async () => enabled && /auto-switch on/.test(await line(ui, 'state')))).toBe(true)
+  await ui.press({ key: 'auto' } as never)
+  expect(await soon(() => ran.some(a => a.endsWith('auto.enabled false')))).toBe(true)
+  await ui.unmount()
+})
+
+test('a Codex window of five hours is not shown again as the week', async ($, on) => {
+  engine(on, a => (a.startsWith('accounts.mjs list') ? ACC(false) : a.startsWith('usage-snapshot.mjs --json') ? JSON.stringify(FACTS) : ''))
+  await $.session.start(start)
+  await $.command.run({ command: 'multiclaude', args: 'wallets' } as never)
+  const ui = await $.ui.mount(at(140) as never)
+  await has(ui, /37/)
+  expect((await all(ui)).match(/37 ?%/g)?.length).toBe(1)
+  await ui.unmount()
+})
+
+test('a failed wallet read keeps the last figures and says so', async ($, on) => {
+  let broken = false
+  engine(on, a => (broken && /^(accounts|usage-snapshot)/.test(a) ? { exitCode: 1, stderr: 'no disk' } : a.startsWith('accounts.mjs list') ? ACC(false) : a.startsWith('usage-snapshot.mjs --json') ? JSON.stringify(FACTS) : ''))
+  await $.session.start(start)
+  await $.command.run({ command: 'multiclaude', args: 'wallets' } as never)
+  const ui = await $.ui.mount(at(140) as never)
+  await has(ui, /37/)
+  broken = true
+  await ui.press({ key: 'refresh' } as never)
+  expect(await has(ui, /could not be read/)).toBe(true)
+  expect(await all(ui)).toMatch(/37/)
+  await ui.unmount()
+})
+
+test('a changed period does not swallow the first full count', async ($, on) => {
+  const TOTALS = { input: 1, cacheRead: 0, out: 1, total: 2, usd: 1, unpriced: 0, calls: 1 }
+  const { ran } = engine(on, a => (a.startsWith('tracker.mjs') ? JSON.stringify({ totals: TOTALS, wallets: [], accounts: [], models: [] }) : ''))
+  await $.session.start(start)
+  await $.command.run({ command: 'multiclaude', args: 'usage' } as never)
+  const ui = await $.ui.mount(at(140) as never)
+  await ui.press({ key: 'period' } as never); await ui.press({ key: 'refresh' } as never)
+  expect(await soon(() => ran.some(a => /^tracker\.mjs 30d --json$/.test(a)))).toBe(true)
+  await ui.unmount()
+})
+
+const FAILED = JSON.stringify([{ ts: '2026-12-01T10:00:00Z', delegate: 'codex', model: 'm', class: 'TIMEOUT', why: 'w', fix: 'f' }])
+test('asking why runs failed: the shown period, the warning first, and never after leaving the tab', async ($, on) => {
+  const { ran } = engine(on, a => (a.startsWith('failures.mjs') && a.includes('--json') ? FAILED : a.startsWith('failures.mjs') ? 'NO_FAILURES x' : a.startsWith('scorecard.mjs') ? '{"rows":[]}' : ''), { stored: { usageView: { period: '30d', split: false } } })
+  const asked = () => ran.filter(a => a.includes('--review-prompt'))
+  await $.session.start(start)
+  await $.command.run({ command: 'multiclaude', args: 'results' } as never)
+  const ui = await $.ui.mount(at(140) as never)
+  await has(ui, /TIMEOUT/)
+  await ui.press({ key: 'review' } as never)
+  await $.command.run({ command: 'multiclaude', args: 'help' } as never)
+  await $.command.run({ command: 'multiclaude', args: 'results' } as never)
+  await ui.press({ key: 'review' } as never); await sleep(30)
+  expect(asked()).toEqual([])
+  await ui.press({ key: 'review' } as never)
+  expect(await soon(() => asked().length > 0)).toBe(true)
+  expect(asked()[0]).toBe('failures.mjs --review-prompt 30d')
+  await ui.unmount()
+})
+
+test('results show passed, reworked and failed, and how comparisons on the same task ended', async ($, on) => {
+  engine(on, a => (a.startsWith('scorecard.mjs') ? JSON.stringify({ rows: [{ delegate: 'codex', model: 'm-1', runs: 9, ok: 8, infra: 0, stuck: 0, failed: 1, pass: 4, rework: 2, fail: 1, graded: 7 }], bakeoffs: [{}], headToHead: [{ delegate: 'codex', model: 'm-1', won: 2, tied: 1, lost: 0 }], ungraded: [] }) : a.startsWith('failures.mjs') ? '[]' : ''))
+  await $.session.start(start)
+  await $.command.run({ command: 'multiclaude', args: 'results' } as never)
+  const ui = await $.ui.mount(at(140) as never)
+  expect(await has(ui, /4 passed, 2 reworked, 1 failed/)).toBe(true)
+  expect(await all(ui)).toMatch(/won 2, tied 1, lost 0/)
+  await ui.unmount()
+})
+
+test('accounts: run and the endless auto loop go to a terminal however the flags are ordered', async ($, on) => {
+  const { ran } = engine(on)
+  await $.session.start(start)
+  for (const args of ['accounts --json run 1 -- -p hello', 'accounts auto -- --once']) {
+    const r = await $.command.run({ command: 'multiclaude', args } as never) as { text?: string }
+    expect(r.text).toMatch(/in a terminal/)
+  }
+  expect(ran.filter(a => /^accounts\.mjs (--json run|auto -- )/.test(a))).toEqual([])
+})
+
+test('bare orchestrate never starts a model turn, also when its rules cannot be read', async ($, on) => {
+  engine(on)
+  on('fs.read', () => { throw new Error('gone') })
+  await $.session.start(start)
+  const r = await $.command.run({ command: 'multiclaude:orchestrate' } as never) as { text?: string; isTextDisplayOnly?: boolean }
+  expect(r.isTextDisplayOnly).toBe(true)
+})
+
+test('with no pane, usage and results are printed for the period the person chose', async ($, on) => {
+  const { ran } = engine(on, () => 'x', { placed: false, stored: { usageView: { period: 'today', split: false } } })
+  await $.session.start(start)
+  for (const args of ['usage', 'results']) await $.command.run({ command: 'multiclaude', args } as never)
+  await $.command.run({ command: 'multiclaude:setup', args: 'companions' } as never)
+  expect(ran).toContain('show.mjs usage today')
+  expect(ran).toContain('show.mjs results today')
+  expect(ran).toContain('setup.mjs addons')
+})
+
+test('a setup row keeps its name and state on one line at 60 columns; the reason stands below what needs you', async ($, on) => {
+  const why = 'a long reason that does not fit beside the name of the row at all, not even on a wide screen with room to spare for it'
+  engine(on, a => (a.startsWith('setup.mjs status') ? JSON.stringify({ rows: [
+    { id: 'statusline', group: 'claude', name: 'Status line', state: 'needs-you', why, fix: { kind: 'run', label: 'write it', text: 'x' } },
+    { id: 'pi', group: 'addons', name: 'pi and shadow runs', state: 'off', why, fix: { kind: 'paste', label: 'install', text: 'npm install -g some-package' } }], fine: [], notes: [], ready: true }) : ''))
+  await $.session.start(start)
+  await $.command.run({ command: 'multiclaude', args: 'setup' } as never)
+  const ui = await $.ui.mount(at(60) as never)
+  await has(ui, /needs you/)
+  for (const id of ['statusline', 'pi']) expect((await line(ui, `row-act-${id}`)).length).toBeLessThanOrEqual(60)
+  expect(await line(ui, 'row-act-statusline')).toMatch(/needs you +press to write it/)
+  expect(await all(ui)).toContain(why)
+  await ui.unmount()
+})

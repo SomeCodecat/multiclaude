@@ -36,6 +36,7 @@ import { CANCEL_DESCRIPTION, EXTEND_DESCRIPTION, STATUS_DESCRIPTION, dispatchDes
 import { CAUSES, KINDS } from '../scripts/lib/words.mjs'
 import { COMMANDS, COMMAND_FAILED, setupCommand, windowCommand } from './commands'
 import { drawWindow } from './ui/window'
+import { runLater } from './later'
 import { refreshShown } from './window'
 
 export const register: Register = on => {
@@ -140,7 +141,8 @@ export const register: Register = on => {
       if (run.mascotsOn) void publishMascots($, tick % 2 === 0).catch(() => undefined)
       if (run.inboxOn) void publishInbox($).catch(() => undefined)
       readAsked($)
-      if (run.tabDue || Date.now() >= Math.min(run.walletsNextAt, run.usageNextAt)) void refreshShown($).catch(() => undefined)
+      runLater($)
+      if (run.tabDue || --run.setupIn <= 0 || Date.now() >= Math.min(run.walletsNextAt, run.usageNextAt)) void refreshShown($).catch(() => undefined)
       void readJobs($).then(list => {
         if (list.some(isLive)) $.ui.invalidate('ui.render')
       }).catch(() => undefined)
@@ -179,7 +181,7 @@ export const register: Register = on => {
       text: `${card ? card + '\n\n' : ''}Orchestration is on for this chat (no model turn spent): your next message is routed to the delegates.`,
       context: [`${intro}\n\n${probe}\n\n${skill}`],
     }
-  }).catch(($, e, next) => next(e))
+  }).catch(($, e, next) => ((e.args ?? '').trim() ? next(e) : COMMAND_FAILED))
 
   // ── Claude subagents: a row per spawn, its tool calls as live steps, ended by its last turn ──
   on('agent.spawn', async ($, e, next) => {

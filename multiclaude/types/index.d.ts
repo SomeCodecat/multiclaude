@@ -53,7 +53,7 @@ export type Settings = {
   claude?: boolean
   /** Show the wallet rows in the status line; absent = on. Off writes ~/.cache/multiclaude/statusline.off, which the status-line script honours. */
   statusline?: boolean
-  /** Start a pi shadow run beside every dispatch (Codex / AGY) and every Claude subagent, and record both results (scripts/lib/shadow.mjs); absent = off. */
+  /** Start a pi shadow run beside every dispatch (Codex / AGY) and every Claude subagent, and record both results (addons/pi/shadow.mjs); absent = off. */
   shadow?: boolean
   /** Concurrent shadows per chat, clamped to 1–8; absent = 1. */
   shadowParallel?: number
@@ -77,6 +77,8 @@ export type Wallets = {
   readAt: number
   /** Age of the cached figures, seconds (null = no cache yet). */
   ageSec: number | null
+  /** The last read failed: these are the figures from before. */
+  error?: string
   claude: { pool: number; fiveHour: Window; sevenDay: Window; active: string | null; auto: boolean } | null
   accounts: { slot: string; label: string; active: boolean; disabled: boolean; fiveHour: Window; sevenDay: Window }[]
   codex: { label: string; pct: number | null; reset?: number | null }[]
@@ -112,21 +114,28 @@ export type Usage = {
 /** How the usage section shows: the period, and in/out combined (total) or split (input · cached · output). Kept in `$.store` ('usageView'). */
 export type UsageView = { period: UsagePeriod; split: boolean }
 
-/** The Setup tab's companions menu: `setup.mjs companions --json` — each optional companion (plugins and ccstatusline) with its state; `busy` names the one an install / remove is running for. */
-export type Companions = {
+/** The Setup tab: `setup.mjs status --json` (scripts/lib/setup-rows.mjs). A row that is not ready has exactly one fix. */
+export type SetupRow = {
+  id: string; group: 'providers' | 'claude' | 'addons' | 'herdr'; name: string; state: 'ready' | 'needs-you' | 'off'; why: string
+  /** `run`: a press does it. `paste`: only the person can, `text` is the line for a terminal. */
+  fix: { kind: 'run' | 'paste'; label: string; text: string } | null
+}
+export type Setup = {
   readAt: number
-  /** A `claude` CLI is on PATH (plugins install / uninstall through it; otherwise settings.json is edited add-only). */
-  cli: boolean
-  /** `section` groups the menu: 'plugins & status line', 'herdr' (absent = the first group). */
-  list: { name: string; id?: string; section?: string; what: string; installed: boolean; enabled: boolean; state: string }[]
+  rows: SetupRow[]
+  /** The checks that passed, and hints that need no action. */
+  fine: string[]; notes: string[]
+  /** At least one provider can take work. */
+  ready: boolean
+  /** The row a press is at work on ('all' = every row). */
   busy?: string
-  /** The last action's output (one line), shown under the list. */
+  /** The last action's output (one line). */
   note?: string
   error?: string
 }
 
 declare module 'claude-code' {
   interface PluginState {
-    multiclaude: { jobs: Shaped<Job[]>; settings: Shaped<Settings>; view: Shaped<View>; cleared: Shaped<number>; wallets: Shaped<Wallets | null>; usage: Shaped<Usage | null>; usageView: Shaped<UsageView>; companions: Shaped<Companions | null> }
+    multiclaude: { jobs: Shaped<Job[]>; settings: Shaped<Settings>; view: Shaped<View>; cleared: Shaped<number>; wallets: Shaped<Wallets | null>; usage: Shaped<Usage | null>; usageView: Shaped<UsageView>; setup: Shaped<Setup | null> }
   }
 }

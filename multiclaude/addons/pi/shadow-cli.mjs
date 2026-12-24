@@ -28,7 +28,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { which, nfmt } from '../../scripts/lib/mc.mjs';
-import { dirLock, publish, readJson, readText } from '../../scripts/lib/files.mjs';
+import { dirLock, flushed, publish, readJson, readText } from '../../scripts/lib/files.mjs';
 import { clip as one, parsePeriod, stampShort as when, usd as dollars } from '../../scripts/lib/format.mjs';
 import { piModels, resolvePiBands } from './models.mjs';
 import { slotLimit, setSlotLimit, readSlots, MAX_LIMIT } from './pislots.mjs';
@@ -344,7 +344,7 @@ const records = readRecords(), ratings = readRatings();
 if (cmd === 'review-prompt') {
   const p = reviewPrompt(records, { n, rules: shadowRules, sinceMs, ratings });
   say(p || `NO_PAIRS ${span}: a review needs a pi run with something to hold it against — the result of the agent it shadowed, or a rating`);
-  process.exit(0);
+  { await flushed(); process.exit(0); }
 }
 
 const pct = (x) => (x == null ? '—' : `${Math.round(x * 100)}%`);
@@ -369,17 +369,17 @@ if (cmd === 'pair') {
   if (tl.length) { say(''); say('STEPS'); say(tl.join('\n')); }
   if (p.ratings.length) { say(''); say('RATINGS'); for (const g of p.ratings) say(`  ${when(g.ts)}  ${g.grade}${g.cause ? ` (${g.cause})` : ''}${g.kind && g.kind !== 'trial' && g.kind !== 'shadow' ? ` · ${g.kind}` : ''} by ${g.by}${g.note ? ` — ${one(g.note, 400)}` : ''}${g.gates ? `\n      checked: ${one(g.gates, 400)}` : ''}`); }
   else { say(''); say(`Not rated. /multiclaude shadow rate ${p.pair} <pass|rework|fail> --note "…" records your judgement.`); }
-  process.exit(0);
+  { await flushed(); process.exit(0); }
 }
 
 const sum = summarize(records, { sinceMs, ratings });
-if (json) { say(JSON.stringify({ since, file: recordsFile(), ratings: ratingsFile(), total: sum.total, shadows: sum.shadows, trials: sum.trials, paired: sum.paired, rated: sum.rated, unrated: sum.unrated, causes: sum.causes, kinds: sum.kinds, notModel: sum.notModel, rows: sum.rows, pairs: sum.pairs.slice(0, limit).map((p) => ({ pair: p.pair, ts: p.ts, label: p.shadow.label, trial: p.trial, shadow: slim(p.shadow), reference: p.reference ? slim(p.reference) : null, rating: p.rating ? { grade: p.rating.grade, cause: p.rating.cause || null, kind: p.rating.kind || null, by: p.rating.by, note: p.rating.note, ts: p.rating.ts } : null })) })); process.exit(0); }
+if (json) { say(JSON.stringify({ since, file: recordsFile(), ratings: ratingsFile(), total: sum.total, shadows: sum.shadows, trials: sum.trials, paired: sum.paired, rated: sum.rated, unrated: sum.unrated, causes: sum.causes, kinds: sum.kinds, notModel: sum.notModel, rows: sum.rows, pairs: sum.pairs.slice(0, limit).map((p) => ({ pair: p.pair, ts: p.ts, label: p.shadow.label, trial: p.trial, shadow: slim(p.shadow), reference: p.reference ? slim(p.reference) : null, rating: p.rating ? { grade: p.rating.grade, cause: p.rating.cause || null, kind: p.rating.kind || null, by: p.rating.by, note: p.rating.note, ts: p.rating.ts } : null })) })); { await flushed(); process.exit(0); } }
 function slim(r) { return { job: r.job, delegate: r.delegate, model: r.model, effort: r.effort, rules: r.rules, status: r.status, dur: r.dur, tokens: r.tokens, cached: r.cached, steps: r.steps, cost: r.cost, costKind: r.costKind, edit: r.edit, files: r.files }; }
 
 say(`[multiclaude shadow] ${sum.shadows} shadow run${sum.shadows === 1 ? '' : 's'} ${span}, ${sum.paired} with the real agent's result · ${sum.trials} pi run${sum.trials === 1 ? '' : 's'} of ${sum.trials === 1 ? 'its' : 'their'} own · ${sum.rated} rated   records: ${recordsFile()}`);
 if (!sum.total) {
   say('  nothing recorded. Shadows are off by default: /multiclaude shadow on (or /multiclaude settings → 8) starts one pi run beside every agent.');
-  process.exit(0);
+  { await flushed(); process.exit(0); }
 }
 say('');
 say('Per pi model × rules version (medians; "vs ref" = the shadow against the agent it ran beside, successful shadows only):');

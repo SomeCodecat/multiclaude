@@ -36,32 +36,27 @@ skills and hooks load:
 /plugin install multiclaude@multiclaude
 ```
 
-**2. Check the environment.** Installing changes nothing in your settings, and
-this command only reads. It prints a checklist with an exact `fix:` line for
-anything missing:
+**2. Set it up.** Installing changes nothing in your settings. Open the Setup
+tab: it shows what is ready and what is missing, with one key per row.
 
 ```
-/multiclaude:setup
+/multiclaude setup
 ```
 
-**3. Wire it up.** `apply` adds the plugin's settings and the status line to
-`~/.claude/settings.json`, and only ever *adds* (details under
-[Setup](#setup)):
+**f** adds the status line and the plugin entry (it only ever *adds*, details
+under [Setup](#setup)).
 
-```
-/multiclaude:setup apply
-```
-
-**4. Install the delegate CLIs.** Their logins are interactive, so this part
-is manual (skip what you already have):
+**3. Sign in to at least one provider.** Installs and logins are yours to do in
+a terminal; the row shows the line and its number copies it. One is enough,
+all three share the work better:
 
 ```bash
 curl -fsSL https://chatgpt.com/codex/install.sh | sh && codex login
-curl -fsSL https://antigravity.google/cli/install.sh | bash && agy   # first run authenticates
-uv tool install mistral-vibe && vibe --setup                       # optional
+curl -fsSL https://antigravity.google/cli/install.sh | bash && agy   # first run signs in
+uv tool install mistral-vibe && vibe --setup
 ```
 
-Run `/multiclaude:setup` once more; everything should be green. From then on,
+From then on,
 start a task with `/multiclaude:orchestrate <task>` or let Claude pick the
 skill up on its own.
 
@@ -93,65 +88,49 @@ listed.
 | **`agy` CLI** (≥ 1.4) | the Antigravity delegate | manual (the `agy` plugin is optional; multiclaude talks to the CLI directly) |
 | **`vibe` CLI** | optional Mistral Vibe delegate, one monthly wallet for every tier and family | manual, `uv tool install mistral-vibe` then `vibe --setup` |
 | **`pi` CLI** | optional trial delegate: a self-hosted or gateway model you want to test on coding tasks | manual; multiclaude uses the provider and models pi is already configured with |
-| **`superpowers`** plugin | optional companion: workflow skills (brainstorming, plans, TDD) | `/multiclaude:setup companions` (or `apply --companions`) |
-| **`claude-mem`** plugin | optional companion: cross-session memory | `/multiclaude:setup companions` (or `apply --companions`) |
-| **`ccstatusline`** | optional companion: a configurable session line on top of our wallet rows | `/multiclaude:setup companions` (or `apply --ccstatusline`) |
+| **`superpowers`** plugin | optional add-on: workflow skills (brainstorming, plans, TDD) | `/multiclaude setup` |
+| **`claude-mem`** plugin | optional add-on: cross-session memory | `/multiclaude setup` |
+| **`ccstatusline`** | optional add-on: a configurable session line on top of our wallet rows | `/multiclaude setup` |
 | **`ccusage`** | Claude block cost in the quota readout | on demand via `bunx`/`npx` |
 
 ## Setup
 
-`/multiclaude:setup` has two modes. `check` (the default) verifies and changes
-nothing. `apply` adds what is missing to `~/.claude/settings.json` and then
-verifies.
+`/multiclaude setup` opens the Setup tab. It has one row per thing you can act on:
 
-`apply` **only adds**. A value you already set is kept and listed as
-`= kept yours`. Your marketplaces and your status line are never mixed with
-ours, `permissions` and `model` are never touched, and every write is preceded
-by a timestamped backup (`settings.json.multiclaude-<time>.bak`).
+- **Providers**: Codex, AGY, Vibe. One ready provider is enough; the others are
+  "off", not a fault.
+- **Claude Code**: the status line and the plugin entry in `settings.json`.
+- **Add-ons**: pi and shadow runs, superpowers, claude-mem, the codex and agy
+  plugins, ccstatusline. Nothing needs them.
+- **herdr**, where it is in play.
 
-```
-/multiclaude:setup apply --dry-run        # preview what would be added / kept
-/multiclaude:setup apply                  # the multiclaude wiring + status line
-/multiclaude:setup apply --no-statusline  # … without the status line
-/multiclaude:setup apply --ccstatusline   # … with ccstatusline on top (see below)
-/multiclaude:setup apply --companions     # + the optional companions superpowers and claude-mem
-/multiclaude:setup apply --preferences    # + optional env / theme / effort defaults you lack
-/multiclaude:setup apply --full           # --companions + --preferences
-/multiclaude:setup apply --set env.X=1    # the only way to overwrite a value
-```
+A **number** fixes or adds what the row names, or copies the line for a
+sign-in, which only you can do in a terminal. A row that is on is removed by
+pressing its number twice. **f** does every fix that needs no sign-in, **v**
+lists the checks that are fine. The tab looks again every few seconds, so a
+sign-in shows by itself.
 
-The companions (superpowers, claude-mem, and ccstatusline for the status
-line) are optional: nothing in multiclaude depends on them, and `setup` only
-notes whether they are in use. After `--companions`, restart
-Claude Code and they install on launch.
-
-### Companions menu
-
-`/multiclaude:setup companions` opens a pane that lists every optional
-companion with its state, one line each:
-
-- **superpowers** (workflow skills), **claude-mem** (memory), the **codex**
-  and **agy** plugins (multiclaude talks to the CLIs directly; the plugins are
-  extras), and **ccstatusline** (its configurable session line on top of our
-  wallet rows).
-- The row's **number** installs the companion when it is absent and removes it
-  when it is present. **r** refreshes, **h** opens the help.
-
-Plugins install and uninstall through the `claude plugin` CLI, so the
-marketplace is added when needed and the change loads at the next Claude Code
-start. Without a `claude` on PATH, install adds the plugin to
-`settings.json` (Claude Code installs it at its next start) and remove
-disables it there. ccstatusline installs as `apply --ccstatusline` does and
-removes by putting our own status line back; its config file under
-`~/.config/ccstatusline/` is left for you. Every write to `settings.json`
-is preceded by a timestamped backup. The same works from the command line
-where no pane can be placed:
+The same without a window:
 
 ```
-/multiclaude:setup companions                  # the list, as text
-node "<plugin>/scripts/setup.mjs" companions add claude-mem
-node "<plugin>/scripts/setup.mjs" companions remove ccstatusline
+/multiclaude:setup check                     # everything as text, changes nothing
+/multiclaude:setup fix all                   # what f does
+/multiclaude:setup addons add claude-mem     # or remove
+/multiclaude:setup apply --dry-run           # what apply would add / keep
+/multiclaude:setup apply                     # the plugin entry + status line
 ```
+
+`apply` takes `--no-statusline`, `--ccstatusline`, `--companions` (the four
+plugins), `--preferences` (env, theme and effort defaults you lack), `--full`
+(both) and `--set env.X=1`, the only way to overwrite a value.
+
+Setup **only adds** to `~/.claude/settings.json`. A value you already set is
+kept and listed as `= kept yours`; your marketplaces and your status line are
+never mixed with ours, `permissions` and `model` are never touched, and every
+write is preceded by a backup (`settings.json.multiclaude-<time>.bak`).
+Plugins go through the `claude plugin` CLI and load at the next start of
+Claude Code. Removing ccstatusline puts our own status line back and leaves
+its config file to you.
 
 ### Status line
 
@@ -664,7 +643,7 @@ stand, the rows, and the keys that work here on the last line.
 | **Usage** | Tokens and ≈ API spend per wallet, account and model. | **p** period · **i** split into input, cached, output |
 | **Results** | Per model how many checked runs were usable and how many got stuck, and the failed runs by cause with what to change. | **p** period · **g** let one AGY job read the failures (asks twice) |
 | **Settings** | When the window opens by itself, what Jobs lists, the wallet rows of the status line, subagent steering. | a number changes the row |
-| **Setup** | What is missing and the optional companions. | a number adds or removes one · **r** check again |
+| **Setup** | What is ready, what is missing and the add-ons. | a number fixes, adds or removes · **f** fix all · **v** all checks |
 | **Help** | Commands, keys, the tools Claude calls, where files live. | |
 
 The window opens by itself when orchestration starts and when a job is
@@ -877,7 +856,7 @@ or register it by its https URL: `/plugin marketplace add https://github.com/Som
 
 **herdr.** Inside herdr multiclaude steps aside (no pane opens by
 itself, no wallet rows) and can publish live agent activity for a herdr-app mod
-(`herdr-mascots` in `/multiclaude:setup companions`; contract: `docs/herdr-mascots.md`).
+(`herdr-mascots` in `/multiclaude setup`; contract: `docs/herdr-mascots.md`).
 Every chat inside herdr also keeps an inbox card for herdr's Inbox window — its last prompt,
 what the last turn answered, and what it waits on from you (a question, a permission, a plan) —
 as `mc-inbox-<terminal>` (on by default, `MULTICLAUDE_INBOX=0` turns it off; contract: `docs/herdr-inbox.md`).
@@ -891,4 +870,4 @@ to your user `WSLENV`; restart herdr.
 from or used to rely on, with features worth copying. For example
 [ccstatusline](https://github.com/sirmalloc/ccstatusline) is no longer a
 requirement, since multiclaude has its own status line and panes; it stays an
-optional extra (`setup apply --ccstatusline`).
+optional extra (`/multiclaude setup`).

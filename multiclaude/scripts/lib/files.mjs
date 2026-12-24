@@ -87,3 +87,6 @@ export function dirLock(dir, { staleMs = 60_000, waitMs = 0 } = {}) {
     Atomics.wait(word, 0, 0, 25);
   }
 }
+
+/** Resolves when everything written to stdout is out: a pipe takes 64 KB at a time and process.exit() drops the rest. */
+export const flushed = () => new Promise((done) => process.stdout.write('', () => done()));

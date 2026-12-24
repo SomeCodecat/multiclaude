@@ -14,7 +14,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cacheDir } from './lib/dirs.mjs';
-import { readJsonl } from './lib/files.mjs';
+import { flushed, readJsonl } from './lib/files.mjs';
 import { clip as one, parsePeriod, stampShort as when, PERIOD_HELP } from './lib/format.mjs';
 
 const LOG = path.join(cacheDir(), 'failures.jsonl');
@@ -44,12 +44,12 @@ const ADVICE = {
   LOOP: ['The pi loop guard stopped the run: the same tool call three times, the same reply twice, four tool errors in a row, or more steps / tokens than allowed.',
     'A self-hosted model loops on tasks that are too wide. Narrow it to one file or one concern, name the exact files and the test command, paste the failing output; if it loops again, grade it fail and re-route to Codex / AGY.'],
   NO_RESULT: ['The CLI ended without a result (no model call, or an empty envelope): login, gateway or model access, not the prompt.',
-    'Run node scripts/probe.mjs --smoke; for a self-hosted model, check that its own CLI answers and that the model id is still listed.'],
+    'Run /multiclaude:setup check; for a self-hosted model, check that its own CLI answers and that the model id is still listed.'],
   EMPTY: ['The delegate finished without a final answer.',
     'End the prompt with an explicit deliverable ("finish with a report listing …"); keep the anti-fabrication clause.'],
   FAILED: ['The CLI failed: see the error text.',
-    'For Vibe, re-probe a rejected id and check the Available list. Other failures may involve auth, CLI version or flags. Run node scripts/probe.mjs --smoke; change the prompt only if the error names it.'],
-  ERROR: ['The delegate returned an error status.', 'See the error text; run node scripts/probe.mjs --smoke if it repeats.'],
+    'For Vibe, re-probe a rejected id and check the Available list. Other failures may involve auth, CLI version or flags. Run /multiclaude:setup check; change the prompt only if the error names it.'],
+  ERROR: ['The delegate returned an error status.', 'See the error text; run /multiclaude:setup check if it repeats.'],
 };
 const adviceFor = (status) => ADVICE[String(status || '').split(/[/\s]/)[0].toUpperCase()] || ADVICE.FAILED;
 
@@ -76,7 +76,7 @@ const rows = readJsonl(LOG, (r) => (pi || r.delegate !== 'pi') && !(Date.parse(r
 
 // Older runners logged a provider overload as plain FAILED; class it by its text.
 const statusKey = (r) => { const k = String(r.status || 'FAILED').split(/[/\s]/)[0].toUpperCase(); return k === 'FAILED' && /at capacity|overloaded/i.test(r.error || '') ? 'CAPACITY' : k; };
-if (json) { process.stdout.write(JSON.stringify(rows.map((r) => { const c = statusKey(r), [why, fix] = adviceFor(c); return { ...r, class: c, why, fix }; })) + '\n'); process.exit(0); }
+if (json) { process.stdout.write(JSON.stringify(rows.map((r) => { const c = statusKey(r), [why, fix] = adviceFor(c); return { ...r, prompt: String(r.prompt || '').slice(0, 200), answerTail: undefined, class: c, why, fix }; })) + '\n'); await flushed(); process.exit(0); }
 const count = (f) => { const m = new Map(); for (const r of rows) { const k = f(r); m.set(k, (m.get(k) || 0) + 1); } return [...m].sort((a, b) => b[1] - a[1]); };
 const span = since === 'all' ? 'in the whole log' : since === 'today' ? 'today' : `in the last ${since}`;
 
@@ -108,6 +108,7 @@ if (review) {
     '',
     '## Failed runs', '', incidents, '', '## Current orchestrate §2 (routing + prompt rules)', '', rules.trim() || '(not available)', '',
   ].join('\n'));
+  await flushed();
   process.exit(0);
 }
 

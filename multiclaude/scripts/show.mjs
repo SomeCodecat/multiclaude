@@ -21,6 +21,7 @@ const SCRIPTS = {
   ...(piOn() ? { shadows: [['shadow.mjs']] } : {}),
 };
 const [tab, ...rest] = process.argv.slice(2);
+if (tab === 'results' && !rest.length) rest.push('30d');
 if (tab === 'help') { process.stdout.write(helpText({ pi: piOn() }) + '\n'); process.exit(0); }
 if (tab === 'jobs') { process.stdout.write(jobs() + '\n'); process.exit(0); }
 if (tab === 'settings') { process.stdout.write('The settings live in the window: /multiclaude settings.\n'); process.exit(0); }
@@ -40,7 +41,7 @@ process.exitCode = code;
 function jobs() {
   const dir = path.join(cacheDir(), 'jobs'), session = process.env.MC_SESSION_ID || process.env.CLAUDE_CODE_SESSION_ID || '';
   let files = [];
-  try { files = readdirSync(dir).filter((f) => /^[^.]+\.json$/.test(f)); } catch { /* none yet */ }
+  try { files = readdirSync(dir).filter((f) => /\.json$/.test(f)); } catch { /* none yet */ }
   const list = files.map((f) => readJson(path.join(dir, f))).filter((j) => j && j.id && (!session || j.session === session) && (piOn() || j.delegate !== 'pi'))
     .sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0)).slice(0, 20);
   if (!list.length) return 'No jobs yet.';

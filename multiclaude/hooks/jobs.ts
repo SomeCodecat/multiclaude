@@ -192,7 +192,8 @@ export async function scanRunnerJobs($: EngineInterface) {
     if (!fresh.length) return
     const list = await readJobs($)
     const own = new Set(list.filter(j => j.source !== 'runner').map(j => j.id))
-    const clearedAt = await readCleared($)
+    run.clearedAt = Math.max(run.clearedAt, await readCleared($))
+    const gone = (m: RunnerMeta) => m.status !== 'running' && m.status !== 'queued' && (m.endedAt ?? m.updatedAt ?? m.startedAt ?? 0) <= run.clearedAt
     const metas: RunnerMeta[] = []
     for (const e of fresh) {
       const id = e.name.slice(0, -5)
@@ -200,7 +201,6 @@ export async function scanRunnerJobs($: EngineInterface) {
       try {
         const m = JSON.parse(await $.fs.read(`${run.jobsDir}/${e.name}`)) as RunnerMeta
         if (m && m.session && run.mySession && m.session !== run.mySession) continue   // another chat's job
-        if (m && m.status !== 'running' && m.status !== 'queued' && (m.endedAt ?? m.updatedAt ?? m.startedAt ?? 0) <= clearedAt) continue   // cleared from the pane
         metas.push(m)
       } catch { /* partial write */ }
     }
@@ -208,7 +208,7 @@ export async function scanRunnerJobs($: EngineInterface) {
     await updateJobs($, cur => {
       const byId = new Map(cur.map(j => [j.id, j] as const))
       for (const m of metas) {
-        if (!m || !m.id) continue
+        if (!m || !m.id || gone(m)) continue   // cleared, maybe while this scan was reading
         const prev = byId.get(m.id)
         const row: Job = {
           id: m.id, delegate: delegateOf(m.delegate), model: m.model ?? (m.delegate === 'vibe' ? '(default tier)' : '(default band)'), effort: m.effort ?? undefined,
@@ -230,7 +230,8 @@ export async function scanRunnerJobs($: EngineInterface) {
 
 // Drop finished rows and keep the jobs-dir scan from folding them back in.
 export async function clearFinished($: EngineInterface) {
-  await updateCleared($, () => Date.now())
+  run.clearedAt = Date.now()
+  await updateCleared($, () => run.clearedAt)
   await updateJobs($, l => l.filter(isLive))
 }
 
@@ -301,6 +302,7 @@ export async function maybeAutoClose($: EngineInterface) {
   const last = Math.max(...list.map(j => j.endedAt ?? 0))
   if (last < run.paneOpenedAt || Date.now() - last < run.cfg.autoClose * 1000) return
   if (!(await $.ui.panes()).some(p => p.id === PANE)) { run.paneOpenedAt = Date.now(); return }
+  if (run.paneFocused || run.tab !== 'jobs') return   // the person came back while this was looking
   run.paneOpenedAt = Date.now()
   await $.ui.close({ id: PANE })
 }

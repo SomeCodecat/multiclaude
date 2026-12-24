@@ -3,7 +3,7 @@ import type { Job } from '../../types'
 import { isAgentRow, rowTag } from '../agents'
 import { answerOf, canCancel, cancelJob, clearFinished, extendJob, resultLine, transcriptOf } from '../jobs'
 import { costOf } from '../loaders'
-import { DEFAULT_SETTINGS, TAIL_LINES, dirShort, elapsed, fmtDur, isLive, proofShort, readJobs, readSettings, readView, stripStamp } from '../state'
+import { DEFAULT_SETTINGS, TAIL_LINES, dirShort, elapsed, fmtDur, isLive, proofShort, readJobs, readSettings, readView, run, stripStamp } from '../state'
 import type { PaneRender } from '../state'
 import { showTab } from '../window'
 import { TONES, cut, note, row } from './kit'
@@ -59,7 +59,8 @@ export async function jobsTab($: EngineInterface, e: PaneRender, ui: Ui) {
   const { Box, Text } = ui
   const s = { ...DEFAULT_SETTINGS, ...(await readSettings($)) }
   const v = await readView($)
-  const list = await readJobs($)
+  // with the pi add-on off its older runs are not shown either
+  const list = (await readJobs($)).filter(j => run.piOn === true || j.delegate !== 'pi')
   const job = v.id ? list.find(j => j.id === v.id) : undefined
   if (job) return detail($, ui, job)
 

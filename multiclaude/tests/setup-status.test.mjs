@@ -1,0 +1,182 @@
+// node --test tests/setup-status.test.mjs — setup.mjs status / fix / addons from an empty home with fake
+// CLIs: what a person has to do, one thing per row, and that doing it is offered in words that exist.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, symlinkSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import os from 'node:os';
+
+const SETUP = fileURLToPath(new URL('../scripts/setup.mjs', import.meta.url));
+const skip = process.platform === 'win32';
+const node = '#!' + process.execPath + '\n';
+const CLIS = {
+  codex: `const fs = require('node:fs'), a = process.argv.slice(2).join(' '), c = process.env.HOME + '/.codex/models_cache.json';
+if (a === '--version') console.log('codex-cli 0.177.4');
+else if (a === 'login status') process.exit(process.env.FAKE_CODEX === 'out' ? 1 : 0);
+else if (a === 'debug models') { if (process.env.FAKE_CODEX === 'oldlist') process.exit(1); fs.mkdirSync(process.env.HOME + '/.codex', { recursive: true }); fs.writeFileSync(c, JSON.stringify({ client_version: '0.177.4', models: [] })); }`,
+  agy: `const a = process.argv.slice(2).join(' ');
+if (a === '--version') console.log('1.4.12');
+else if (process.env.FAKE_AGY === 'out') { console.error('Authentication required. Please sign in.'); process.exit(1); }
+else if (a === 'models') console.log('gemini-4-neon-high\\tNeon');
+else console.log('{"remaining_fraction": 0.5}');`,
+  claude: `require('node:fs').appendFileSync(process.env.HOME + '/claude-calls', process.argv.slice(2).join(' ') + '\\n');`,
+  npx: 'console.log("1.0.0")',
+};
+function home(t, clis = [], fake = {}) {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'mc-set-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
+  const bin = path.join(dir, 'bin'); mkdirSync(bin); mkdirSync(path.join(dir, '.claude'));
+  symlinkSync(process.execPath, path.join(bin, 'node'));
+  for (const c of clis) writeFileSync(path.join(bin, c), node + CLIS[c], { mode: 0o755 });
+  const env = { HOME: dir, USERPROFILE: dir, PATH: bin, XDG_CACHE_HOME: dir + '/cache', XDG_CONFIG_HOME: dir + '/config', XDG_DATA_HOME: dir + '/data', VIBE_HOME: dir + '/.vibe', MULTICLAUDE_WALLET_REFRESH: 'off', MULTICLAUDE_PRICES: 'off', ...fake };
+  const go = (...a) => spawnSync(process.execPath, [SETUP, ...a], { env, encoding: 'utf8', timeout: 60_000 });
+  const settings = (v) => writeFileSync(path.join(dir, '.claude', 'settings.json'), JSON.stringify(v));
+  const read = () => JSON.parse(readFileSync(path.join(dir, '.claude', 'settings.json'), 'utf8'));
+  const status = () => { const r = go('status', '--json'); assert.equal(r.status, 0, r.stderr); return JSON.parse(r.stdout); };
+  return { dir, env, go, settings, read, status, row: (id) => status().rows.find((r) => r.id === id) };
+}
+
+test('an empty home: nothing is ready, every row that is not ready has one fix, a missing CLI is off and no failure', { skip }, (t) => {
+  const s = home(t).status();
+  assert.equal(s.ready, false);
+  for (const id of ['codex', 'agy', 'vibe']) assert.equal(s.rows.find((r) => r.id === id).state, 'off');
+  for (const r of s.rows) {
+    assert.ok(['providers', 'claude', 'addons', 'herdr'].includes(r.group), r.id);
+    if (r.state === 'ready') assert.equal(r.fix, null, r.id);
+    else assert.ok(r.fix && ['run', 'paste'].includes(r.fix.kind) && r.fix.text && r.why, JSON.stringify(r));
+  }
+  assert.equal(new Set(s.rows.map((r) => r.id)).size, s.rows.length);
+});
+
+test('one ready provider is enough', { skip }, (t) => {
+  const s = home(t, ['codex']).status();
+  assert.equal(s.ready, true);
+  assert.equal(s.rows.find((r) => r.id === 'codex').state, 'ready');
+});
+
+test('a signed-out AGY is one row with the sign-in line, not two with different advice', { skip }, (t) => {
+  const h = home(t, ['codex', 'agy'], { FAKE_AGY: 'out' });
+  const rows = h.status().rows.filter((r) => /agy/i.test(r.id + r.name) && r.group === 'providers');
+  assert.equal(rows.length, 1);
+  assert.deepEqual([rows[0].state, rows[0].fix.kind, rows[0].fix.text], ['needs-you', 'paste', 'agy']);
+  assert.doesNotMatch(h.go('check').stdout, /agy update/);
+});
+
+test('a signed-out Codex: the sign-in line', { skip }, (t) => {
+  const r = home(t, ['codex'], { FAKE_CODEX: 'out' }).row('codex');
+  assert.deepEqual([r.state, r.fix.kind, r.fix.text], ['needs-you', 'paste', 'codex login']);
+});
+
+test('a Codex model list that could not be renewed is a row; a renewed one is not', { skip }, (t) => {
+  const old = home(t, ['codex'], { FAKE_CODEX: 'oldlist' });
+  mkdirSync(old.dir + '/.codex'); writeFileSync(old.dir + '/.codex/models_cache.json', '{"client_version":"0.164.0","models":[]}');
+  assert.match(old.row('codex-list').why, /0\.164\.0.*0\.177\.4/);
+  assert.equal(home(t, ['codex']).row('codex-list'), undefined);
+});
+
+test('an add-on that settings name but switch off is off; under another marketplace it is on', { skip }, (t) => {
+  const h = home(t, ['codex']);
+  h.settings({ enabledPlugins: { 'superpowers@superpowers-marketplace': false, 'claude-mem@some-fork': true } });
+  assert.equal(h.row('superpowers').state, 'off');
+  assert.equal(h.row('claude-mem').state, 'ready');
+  assert.doesNotMatch(h.go('check').stdout, /✓ superpowers/);
+});
+
+test('fix statusline adds the status line, keeps everything else, and the row turns ready', { skip }, (t) => {
+  const h = home(t, ['codex', 'npx']);
+  h.settings({ theme: 'light' });
+  assert.equal(h.row('statusline').state, 'needs-you');
+  const r = h.go('fix', 'statusline');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(h.read().theme, 'light');
+  assert.match(h.read().statusLine.command, /statusline\.mjs/);
+  assert.equal(h.row('statusline').state, 'ready');
+});
+
+test('fix all does what a press can do and leaves sign-ins to the person', { skip }, (t) => {
+  const h = home(t, ['codex', 'agy', 'npx'], { FAKE_AGY: 'out' });
+  assert.equal(h.go('fix', 'all').status, 0);
+  const left = h.status().rows.filter((r) => r.state === 'needs-you');
+  assert.deepEqual(left.map((r) => r.id), ['agy']);
+  const said = h.go('fix', 'agy');
+  assert.equal(said.status, 1);
+  assert.match(said.stdout + said.stderr, /yourself.*agy/);
+});
+
+test('addons add / remove, companions as the old word for it, and the old names', { skip }, (t) => {
+  const h = home(t, ['codex', 'claude']);
+  h.settings({ enabledPlugins: { 'claude-mem@some-fork': true } });
+  for (const a of [['addons', 'add', 'superpowers'], ['companions', 'add', 'codex'], ['addons', 'remove', 'claude-mem']]) {
+    const r = h.go(...a); assert.equal(r.status, 0, r.stdout + r.stderr);
+  }
+  const calls = readFileSync(h.dir + '/claude-calls', 'utf8');
+  assert.match(calls, /plugin install superpowers@superpowers-marketplace/);
+  assert.match(calls, /plugin install codex@openai-codex/);
+  assert.match(calls, /plugin uninstall claude-mem@some-fork/);
+  assert.notEqual(h.go('addons', 'add', 'nope').status, 0);
+});
+
+test('pi is offered, says what it lacks, and is not switched on without a model', { skip }, (t) => {
+  const h = home(t, ['codex']);
+  assert.equal(h.row('pi').state, 'off');
+  const no = h.go('addons', 'add', 'pi');
+  assert.equal(no.status, 1);
+  assert.match(no.stdout, /pi.*not found/i);
+  assert.equal(existsSync(h.dir + '/config/multiclaude/pi.on'), false);
+  writeFileSync(h.dir + '/bin/pi', node + "console.log('provider  model  context  max-out  thinking  images\\nlocal  coder  32k  8k  yes  no');", { mode: 0o755 });
+  assert.equal(h.go('addons', 'add', 'pi').status, 0);
+  assert.equal(h.row('pi').state, 'ready');
+  assert.equal(h.go('addons', 'remove', 'pi').status, 0);
+  assert.equal(h.row('pi').state, 'off');
+});
+
+test('every command the check prints exists', { skip }, (t) => {
+  for (const [clis, fake] of [[[], {}], [['codex', 'agy'], { FAKE_AGY: 'out', FAKE_CODEX: 'out' }]]) {
+    const h = home(t, clis, fake), text = h.go('check').stdout;
+    assert.doesNotMatch(text, /(?<![:\w/])setup (apply|companions|fix|addons)/, 'no bare `setup …`');
+    for (const m of text.matchAll(/\/multiclaude:setup ([^\n(]+)/g)) {
+      const r = h.go(...m[1].replace('<name>', 'superpowers').trim().split(/\s+/), ...(/^apply/.test(m[1]) && !/dry-run/.test(m[1]) ? ['--dry-run'] : []));
+      assert.notEqual(r.status, 2, m[0] + '\n' + r.stderr);
+    }
+  }
+});
+
+test('a launcher written by another copy of the plugin is fine (each update moves the folder)', { skip }, (t) => {
+  const h = home(t, ['codex', 'npx']);
+  h.go('fix', 'statusline');
+  const f = h.dir + '/data/multiclaude/statusline.mjs';
+  writeFileSync(f, readFileSync(f, 'utf8').replace(/^const FALLBACK = .*$/m, `const FALLBACK = "${path.dirname(path.dirname(SETUP))}/";`));
+  assert.equal(h.row('statusline').state, 'ready');
+});
+
+test('a provider that is ready is not asked again on every look, one that is not is; --fresh asks all', { skip }, (t) => {
+  const h = home(t, ['codex', 'agy']);
+  const agy = h.dir + '/bin/agy';
+  writeFileSync(agy, node + `require('node:fs').appendFileSync(process.env.HOME + '/agy-calls', 'x');` + CLIS.agy, { mode: 0o755 });
+  const asked = () => readFileSync(h.dir + '/agy-calls', 'utf8').length;
+  h.status(); const first = asked();
+  h.status(); assert.equal(asked(), first);
+  h.go('status', '--json', '--fresh'); assert.ok(asked() > first);
+  h.env.FAKE_CODEX = 'out'; h.go('status', '--json', '--fresh');
+  assert.equal(h.row('codex').state, 'needs-you');
+  delete h.env.FAKE_CODEX;
+  assert.equal(h.row('codex').state, 'ready');
+});
+
+test('apply: a multiclaude plugin from another marketplace gets no second entry', { skip }, (t) => {
+  const h = home(t, ['codex', 'npx']);
+  h.settings({ enabledPlugins: { 'multiclaude@local': true }, extraKnownMarketplaces: { local: { source: { source: 'directory', path: '/x/multiclaude' } } } });
+  h.go('apply');
+  assert.deepEqual(Object.keys(h.read().enabledPlugins), ['multiclaude@local']);
+});
+
+test('the probe renews an outdated Codex model list, and calls a switched-off plugin off', { skip }, (t) => {
+  const h = home(t, ['codex']);
+  h.settings({ enabledPlugins: { 'superpowers@superpowers-marketplace': false, 'claude-mem@some-fork': true } });
+  mkdirSync(h.dir + '/.codex'); writeFileSync(h.dir + '/.codex/models_cache.json', '{"client_version":"0.164.0","models":[]}');
+  const out = spawnSync(process.execPath, [path.join(path.dirname(SETUP), 'probe.mjs')], { env: h.env, encoding: 'utf8', timeout: 60_000 }).stdout;
+  assert.match(out, /superpowers=off · claude-mem=enabled/);
+  assert.equal(JSON.parse(readFileSync(h.dir + '/.codex/models_cache.json', 'utf8')).client_version, '0.177.4');
+});

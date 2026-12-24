@@ -1,8 +1,7 @@
 import type { EngineInterface } from 'claude-code'
-import { reviewPairs } from '../commands'
-import { forget, pairText, rateRun, rulesText, shadowsOf } from '../loaders'
+import { forget, pairText, rulesText, shadowsOf } from '../loaders'
 import { shadowParallel } from '../shadows'
-import { fmtDur, readSettings, readView, run, saveSettings } from '../state'
+import { fmtDur, later, readSettings, readView, run, saveSettings } from '../state'
 import type { PaneRender } from '../state'
 import { showTab } from '../window'
 import { confirmed } from './confirm'
@@ -27,7 +26,7 @@ export async function shadowsTab($: EngineInterface, e: PaneRender, ui: Ui) {
       body: (
         <Box flexDirection="column">
           {section(ui, 'Rate this pi run')}
-          {GRADES.map(([g, what], i) => row(ui, { key: `rate-${g}`, at: i, name: g, width: 9, hint: what, onPress: () => { void rateRun($, v.id!, g) } }))}
+          {GRADES.map(([g, what], i) => row(ui, { key: `rate-${g}`, at: i, name: g, width: 9, hint: what, onPress: () => { later({ do: 'rate', id: v.id!, grade: g }) } }))}
           {gap(ui)}
           {r.data ? <Text wrap="wrap">{r.data}</Text> : note(ui, r.error ? 'error' : 'loading', r.error ?? 'Reading the pair')}
         </Box>
@@ -41,7 +40,7 @@ export async function shadowsTab($: EngineInterface, e: PaneRender, ui: Ui) {
     { do: 'parallel', label: `${n} at once`, onPress: () => { void saveSettings($, { shadowParallel: steps[(steps.indexOf(n) + 1) % steps.length]! }) } },
     { do: 'auto', label: `automatic review ${s.shadowAutoReview === false ? 'on' : 'off'}`, onPress: () => { void saveSettings($, { shadowAutoReview: s.shadowAutoReview === false }) } },
     { do: 'rules', onPress: () => { void showTab($, { tab: 'shadows', id: 'rules' }) } },
-    ...(d?.pairs.length ? [{ do: 'review' as const, ...confirmed($, 'review-pairs', 'ask AGY to review the pairs', 'press g again: one AGY job gets the newest pairs (its quota)', () => { void reviewPairs($, []).then(t => $.ui.toast(t.split('\n')[0]!)) }) }] : []),
+    ...(d?.pairs.length ? [{ do: 'review' as const, ...confirmed($, 'review-pairs', 'ask AGY to review the pairs', 'press g again: one AGY job gets the newest pairs (its quota)', () => later({ do: 'review-pairs' })) }] : []),
     { do: 'refresh', onPress: () => { forget($, 'shadow.mjs') } },
   ]
   const NAME = Math.max(20, Math.min(40, e.props.bodyColumns - 36))

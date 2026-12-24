@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// multiclaude:quota — external-wallet + orchestrator usage at a glance.
+// multiclaude quota — external-wallet + orchestrator usage at a glance.
 //   CODEX  : rate_limits from recent ~/.codex/sessions/**/*.jsonl  (real, local)
 //   CLAUDE : official 5h/weekly % (same endpoint as /usage) + ccusage block detail
 //   AGY    : `agy -p /usage` — real per-pool 5h + weekly % (gemini / claude / argon)

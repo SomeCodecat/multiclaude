@@ -19,7 +19,7 @@ import { writeRating } from './lib/ratings.mjs';
 import { causeOf, CAUSES, notModel } from './lib/words.mjs';
 import { cacheDir } from './lib/dirs.mjs';
 import { piOn } from './lib/addons.mjs';
-import { appendCapped, readJson, readJsonl as lines } from './lib/files.mjs';
+import { appendCapped, flushed, readJson, readJsonl as lines } from './lib/files.mjs';
 import { median, pad, parsePeriod, tokens as k, usd } from './lib/format.mjs';
 
 const CACHE = cacheDir();
@@ -208,7 +208,7 @@ if (isMain) {
   // pi's runs only with its add-on on, or when asked for by name.
   const shown = (file) => (piOn() || delegate ? lines(file) : lines(file).filter((x) => x.delegate !== 'pi'));
   const r = build(shown(RUNS), shown(GRADES), { sinceMs: parsePeriod(since).sinceMs, delegate });
-  if (json) { process.stdout.write(JSON.stringify({ since, rules: RULES, ...r }) + '\n'); process.exit(0); }
+  if (json) { process.stdout.write(JSON.stringify({ since, rules: RULES, ...r }) + '\n'); await flushed(); process.exit(0); }
 
   const pct = (n, d) => (d ? `${Math.round((n / d) * 100)}%` : '–');
   const sec = (n) => (n == null ? '–' : n >= 90 ? `${Math.round(n / 60)}m` : `${Math.round(n)}s`);

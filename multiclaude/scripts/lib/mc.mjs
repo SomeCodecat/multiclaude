@@ -41,7 +41,7 @@ export function wslenvMissing(value = process.env.WSLENV || '') {
 
 // The herdr-mascots companion (docs/herdr-mascots.md) is on while this flag file exists:
 // <config>/multiclaude/herdr-mascots.on — XDG_CONFIG_HOME or ~/.config, %APPDATA% on Windows.
-// scripts/herdr-activity.mjs enable|disable writes / removes it (setup companions add|remove).
+// scripts/herdr-activity.mjs enable|disable writes / removes it (setup addons add|remove).
 export const herdrMascotsFlag = (env = process.env) => path.join(configDir(env), 'herdr-mascots.on');
 
 // Cross-platform `command -v`: search PATH, then the folders CLIs install to that a minimal
@@ -110,13 +110,13 @@ export function run(cmd, args = [], { timeout = 30000, input } = {}) {
 const shellLine = (bin, args) => [bin, ...args].map((s) => (/[\s"]/.test(s) ? '"' + String(s).replace(/"/g, '\\"') + '"' : String(s))).join(' ');
 
 // run() without blocking the process, so several readers can work side by side.
-export function runAsync(cmd, args = [], { timeout = 30000 } = {}) {
+export function runAsync(cmd, args = [], { timeout = 30000, env } = {}) {
   const resolved = path.isAbsolute(cmd) ? cmd : (which(cmd) || cmd);
   const [bin, argv] = spawnable(resolved, args);
   return new Promise((done) => {
     let stdout = '', stderr = '', child, timer;
     const end = (code, error) => { clearTimeout(timer); done({ code, ok: !error && code === 0, stdout, stderr, error }); };
-    const opts = { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true };
+    const opts = { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, ...(env ? { env } : {}) };
     const shim = isWin && /\.(cmd|bat)$/i.test(bin);   // one spawnable() does not know needs the shell, as in run()
     try { child = shim ? spawn(shellLine(bin, argv), { ...opts, shell: true }) : spawn(bin, argv, opts); } catch (e) { end(null, e); return; }
     timer = setTimeout(() => {

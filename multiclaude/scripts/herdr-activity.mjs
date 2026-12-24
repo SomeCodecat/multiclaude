@@ -6,8 +6,8 @@
 //
 //   herdr-activity.mjs --enabled        `on` when the companion is on AND this runs inside herdr
 //                                       with an HC_TERMINAL_ID, else `off` (the module asks)
-//   herdr-activity.mjs status [--json]  the companion's state (setup.mjs companions reads it)
-//   herdr-activity.mjs enable|disable   write / remove the on-flag (setup companions add|remove)
+//   herdr-activity.mjs status [--json]  the companion's state (setup.mjs reads the flag)
+//   herdr-activity.mjs enable|disable   write / remove the on-flag (setup addons add|remove)
 //   herdr-activity.mjs set              stdin = the document JSON (`null` deletes it); written
 //                                       as mc-activity-<HC_TERMINAL_ID>, version-checked
 //   herdr-activity.mjs --inbox-enabled  `on` inside herdr with an HC_TERMINAL_ID unless

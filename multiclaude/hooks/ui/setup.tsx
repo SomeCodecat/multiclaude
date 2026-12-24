@@ -1,34 +1,61 @@
 import type { EngineInterface } from 'claude-code'
-import { companionAction, readCompanions, refreshCompanions } from '../loaders'
+import type { SetupRow } from '../../types'
+import { askSetup, readSetup } from '../loaders'
+import { later, run } from '../state'
 import type { PaneRender } from '../state'
-import { gap, indent, note, row, section } from './kit'
-import type { Ui } from './kit'
+import { confirmed } from './confirm'
+import { cut, gap, indent, note, row, section } from './kit'
+import type { Key, Tone, Ui } from './kit'
 
-export async function setupTab($: EngineInterface, _e: PaneRender, ui: Ui) {
+const GROUPS: [SetupRow['group'], string, string][] = [
+  ['providers', 'Providers', 'one is enough, all are used'], ['claude', 'Claude Code', ''], ['addons', 'Add-ons', 'optional, nothing here is needed'], ['herdr', 'herdr', ''],
+]
+const STATE: Record<SetupRow['state'], [string, Tone]> = { ready: ['ready', 'good'], 'needs-you': ['needs you', 'warn'], off: ['off', 'neutral'] }
+
+export async function setupTab($: EngineInterface, e: PaneRender, ui: Ui) {
   const { Box, Text } = ui
-  const c = await readCompanions($)
-  const keys = [{ do: 'refresh' as const, onPress: () => { void refreshCompanions($) } }]
-  if (!c) return { state: 'reading…', keys, body: note(ui, 'loading', 'Reading what is installed') }
+  const s = await readSetup($)
+  const look: Key = { do: 'refresh', label: 'check again', onPress: () => later({ do: 'look' }) }
+  if (!s?.readAt) return { state: 'checking…', keys: [look], body: s?.error ? note(ui, 'error', s.error, 'r checks again.') : note(ui, 'loading', 'Checking what is installed and signed in') }
+  const todo = s.rows.filter(r => r.state === 'needs-you'), canRun = todo.filter(r => r.fix?.kind === 'run')
+  const keys: Key[] = [
+    ...(canRun.length && !s.busy ? [{ do: 'fix' as const, onPress: () => { void askSetup($, 'all', ['fix', 'all']) } }] : []),
+    { do: 'checks', label: run.setupChecks ? 'hide checks' : 'all checks', onPress: () => { run.setupChecks = !run.setupChecks; $.ui.invalidate('ui.render') } }, look,
+  ]
+  let at = 0
+  const line = (r: SetupRow) => {
+    const [word, tone] = STATE[r.state], fix = r.fix
+    let hint = r.why, onPress: (() => void) | undefined
+    if (s.busy === r.id || (s.busy === 'all' && canRun.includes(r))) hint = 'working on it…'
+    else if (fix?.kind === 'run') { hint = r.state === 'off' ? `press to ${fix.label} · ${r.why}` : `press to ${fix.label}`; if (!s.busy) onPress = () => { void askSetup($, r.id, ['fix', r.id]) } }
+    else if (fix) { hint = `press to copy the ${fix.label} line${r.state === 'off' && r.group !== 'providers' ? ` · ${r.why}` : ''}`; onPress = () => { void $.ui.copy({ text: fix.text }).then(c => $.ui.toast(c.isCopied ? `copied: ${fix.text}` : `run this in a terminal: ${fix.text}`)).catch(() => undefined) } }
+    else if (!s.busy && (r.group === 'addons' || r.id === 'herdr-mascots')) {
+      const c = confirmed($, `remove-${r.id}`, r.why, 'press again to remove it', () => { void askSetup($, r.id, ['addons', 'remove', r.id]) })
+      hint = c.label; onPress = c.onPress
+    }
+    return (
+      <Box flexDirection="column">
+        {row(ui, { key: `act-${r.id}`, at: onPress ? at++ : undefined, name: r.name, width: 20, value: word.padEnd(9), tone, hint: cut(hint, Math.max(8, e.props.bodyColumns - 35)), onPress })}
+        {r.state === 'needs-you' ? indent(ui, r.why) : null}
+        {fix?.kind === 'paste' && r.group !== 'addons' ? indent(ui, `in a terminal:  ${fix.text}`) : null}
+      </Box>
+    )
+  }
   return {
-    state: `add-ons · optional, nothing here is needed${c.busy ? ` · working on ${c.busy}…` : ''}`, keys,
+    state: `${s.ready ? (todo.length ? `works · ${todo.length} to do` : 'everything is ready') : 'no provider is ready yet: one of the three is enough'}${s.busy ? ' · working…' : ''}`,
+    tone: (s.ready ? (todo.length ? 'warn' : 'good') : 'bad') as Tone, keys,
     body: (
       <Box flexDirection="column">
-        {c.error && note(ui, 'error', c.error, 'r reads again.')}
-        {c.list.map((x, i) => (
-          <Box flexDirection="column">
-            {x.section && x.section !== c.list[i - 1]?.section ? <Box flexDirection="column">{i > 0 ? gap(ui) : null}{section(ui, x.section)}</Box> : null}
-            {row(ui, {
-              key: `act-${x.name}`, at: i, name: x.name, width: 16, value: c.busy === x.name ? (x.installed ? 'removing…' : 'installing…') : x.state, tone: x.enabled ? (/missing|not found/.test(x.state) ? 'warn' : 'good') : 'neutral',
-              hint: c.busy ? '' : x.installed ? 'press to remove' : 'press to install',
-              onPress: c.busy ? undefined : () => { void companionAction($, x.installed ? 'remove' : 'add', x.name).catch(() => undefined) },
-            })}
-            {indent(ui, x.what)}
-          </Box>
+        {s.error && note(ui, 'error', s.error, 'r checks again.')}
+        {GROUPS.filter(([g]) => s.rows.some(r => r.group === g)).map(([g, title, about], i) => (
+          <Box flexDirection="column">{i > 0 ? gap(ui) : null}{section(ui, title, about)}{s.rows.filter(r => r.group === g).map(line)}</Box>
         ))}
-        {c.note && gap(ui)}
-        {c.note && <Text wrap="wrap">{c.note}</Text>}
+        {s.note && gap(ui)}
+        {s.note && <Text wrap="wrap">{s.note}</Text>}
         {gap(ui)}
-        <Text dimColor wrap="wrap">{c.cli ? 'A plugin loads at the next start of Claude Code.' : 'The claude command is not on PATH: adding writes the plugin to settings.json and Claude Code installs it at its next start.'}</Text>
+        <Text dimColor wrap="wrap">{`Everything else is fine, ${s.fine.length} checks. This page looks again by itself; a plugin loads at the next start of Claude Code.`}</Text>
+        {run.setupChecks ? <Box flexDirection="column">{s.fine.map(f => indent(ui, `✓ ${f}`))}</Box> : null}
+        {s.notes.map(n => indent(ui, `· ${n}`, { by: 0 }))}
       </Box>
     ),
   }

@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 import type { PiSpend, Wallets } from '../../types'
-import { readWallets, refreshWallets, shortUntil } from '../loaders'
-import { run } from '../state'
+import { readWallets, shortUntil } from '../loaders'
+import { later, run } from '../state'
 import type { PaneRender } from '../state'
 import { tokens, usd } from '../../scripts/lib/format.mjs'
 import { TONES, cell, gap, meter, note, section } from './kit'
@@ -14,16 +14,9 @@ const clock = (ms: number) => new Date(ms).toISOString().slice(5, 16).replace('T
 export async function walletsTab($: EngineInterface, e: PaneRender, ui: Ui) {
   const { Box, Text, Button } = ui
   const w: Wallets | null = await readWallets($)
-  const keys: Key[] = [{ do: 'refresh', onPress: () => { void refreshWallets($, { refresh: true }) } }]
+  const keys: Key[] = [{ do: 'refresh', onPress: () => later({ do: 'wallets' }) }]
   if (!w) return { state: 'reading the wallets…', keys, body: note(ui, 'loading', 'Reading the wallets') }
-  const accounts = (...a: string[]) => $.process.run(['node', `${$.plugin.root}/scripts/accounts.mjs`, ...a], { timeoutMs: 60_000 })
-  const act = (said: string, ...a: string[]) => () => {
-    void accounts(...a).then(r => {
-      $.ui.toast(r.exitCode === 0 ? said : `Claude accounts: ${(r.stderr || r.stdout).trim().split('\n').pop()}`)
-      run.autoNextAt = Date.now() + 20_000
-      return refreshWallets($)
-    }).catch(() => undefined)
-  }
+  const act = (said: string, ...args: string[]) => () => later({ do: 'account', said, args })
   // name · 5 h bar · week bar, each with its reset; the bars share what the pane has left
   const NAME = 16, BAR = Math.max(4, Math.min(24, Math.floor((e.props.bodyColumns - NAME - 28) / 2)))
   const part = (p: Part) => p
@@ -41,6 +34,7 @@ export async function walletsTab($: EngineInterface, e: PaneRender, ui: Ui) {
     keys,
     body: (
       <Box flexDirection="column">
+        {w.error && note(ui, 'error', `Last read: ${w.error}.`, 'These are the figures from before. r reads them again.')}
         <Text dimColor>{' '.repeat(NAME) + '5 hours'.padEnd(BAR + 14) + 'week'}</Text>
         {section(ui, 'Claude', many ? `pool of ${w.claude?.pool ?? w.accounts.length} · a number switches the login` : '')}
         {w.claude ? line(many ? ' all (mean)' : ' account', { pct: w.claude.fiveHour.pct, at: w.claude.fiveHour.resetsAt }, { pct: w.claude.sevenDay.pct }) : note(ui, 'empty', ' no figures yet')}
@@ -53,7 +47,7 @@ export async function walletsTab($: EngineInterface, e: PaneRender, ui: Ui) {
         })}
         {gap(ui)}
         {section(ui, 'Codex')}
-        {w.codex.length ? line(' plan', win(/5h|hour/i), win(/wk|week/i) ?? { pct: w.codex[0]!.pct, at: w.codex[0]!.reset }) : w.codexOut ? null : note(ui, 'empty', ' no figures: Codex is not installed or has not run yet')}
+        {w.codex.length ? line(' plan', win(/5h|hour/i), win(/wk|week/i) ?? win(/^(?!.*(5h|hour))/i)) : w.codexOut ? null : note(ui, 'empty', ' no figures: Codex is not installed or has not run yet')}
         {w.codexOut ? <Text color={TONES.bad} wrap="wrap">{` out of quota${w.codexOut.until ? ` until ${clock(w.codexOut.until)}` : ''}: no job is sent to it`}</Text> : null}
         {gap(ui)}
         {section(ui, 'AGY')}

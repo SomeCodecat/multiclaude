@@ -91,3 +91,14 @@ test('every report takes every period', () => {
       assert.equal(spawnSync(process.execPath, [path.join(root, `${s}.mjs`), '7x'], { env, encoding: 'utf8' }).status, 2, s);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('a large failure log arrives whole over a pipe', (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'mc-fail-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(path.join(dir, 'multiclaude'), { recursive: true });
+  const row = JSON.stringify({ ts: new Date().toISOString(), delegate: 'codex', model: 'm', status: 'TIMEOUT', label: 'x'.repeat(400), prompt: 'p'.repeat(2000), answerTail: 'a'.repeat(800) });
+  writeFileSync(path.join(dir, 'multiclaude', 'failures.jsonl'), Array(400).fill(row).join('\n') + '\n');
+  const env = { ...process.env, XDG_CACHE_HOME: dir, LOCALAPPDATA: dir };
+  const r = spawnSync('sh', ['-c', `"${process.execPath}" "${fileURLToPath(new URL('../scripts/failures.mjs', import.meta.url))}" all --json | { sleep 0.3; cat; }`], { env, encoding: 'utf8', maxBuffer: 1 << 26 });
+  assert.equal(JSON.parse(r.stdout).length, 400);
+});

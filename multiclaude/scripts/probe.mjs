@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// multiclaude:probe — does all of orchestrate §0 (session setup) MECHANICALLY and
+// multiclaude probe — does all of orchestrate §0 (session setup) MECHANICALLY and
 // emits one block the orchestrator reads, instead of the model running a handful
 // of availability/tier/health commands and interpreting them itself.
 //
@@ -22,12 +22,13 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { HOME, which, run, stamp } from './lib/mc.mjs';
-import { codexCatalog, resolveCodexBands, agyModels, agyDownText, resolveAgyTiers } from './lib/models.mjs';
+import { which, run, stamp } from './lib/mc.mjs';
+import { codexCatalog, repairCodexCatalog, resolveCodexBands, agyModels, agyDownText, resolveAgyTiers } from './lib/models.mjs';
 import { piOn } from './lib/addons.mjs';
 import { summarize } from './scorecard.mjs';
 import { vibeAccount, resolveVibeTiers, vibeDownText } from './lib/vibe.mjs';
 import { cacheDir } from './lib/dirs.mjs';
+import { pluginState } from './lib/setup-rows.mjs';
 import { readJson } from './lib/files.mjs';
 import { untilUtc as untilTxt } from './lib/format.mjs';
 import { codexState, codexWallet, settleFacts, vibeUsage, vibeSummary } from './lib/wallets.mjs';
@@ -118,19 +119,16 @@ seen.vibe = [vibeState, ...(vibeOk ? roles : []), vibeOk && more && `+${more} mo
 const piOk = piOn() && !!which('pi');
 if (piOk) p('  pi:    present — TRIAL delegate (self-hosted model; coding tasks only, every run judged and graded: orchestrate §10)');
 
-let sp = 'off';
-let cm = 'off';
-try {
-  const s = readFileSync(path.join(HOME, '.claude', 'settings.json'), 'utf8');
-  if (s.includes('superpowers@')) sp = 'enabled';
-  if (s.includes('claude-mem@')) cm = 'enabled';
-} catch { /* ignore */ }
+const isOn = (id) => (pluginState(id).enabled ? 'enabled' : 'off');
+const sp = isOn('superpowers@superpowers-marketplace'), cm = isOn('claude-mem@thedotmack');
 p(`  companions (optional): superpowers=${sp} · claude-mem=${cm}`);
 
 // ── 0.3 Codex bands (by ROLE off the live catalog — never hardcoded) ──
 let cb = { ok: false };
 if (codexOk) {
+  const list = await repairCodexCatalog();   // a list another Codex version wrote hides newer models
   cb = resolveCodexBands(codexCatalog());
+  if (list === 'failed') p('  codex models: the list is from another Codex version and could not be renewed (`codex debug models`) — newer models may be missing');
   if (!cb.ok) {
     p(`  codex bands: ${cb.msg} — dispatch with no --model (CLI default) this session`);
   } else {
@@ -223,10 +221,10 @@ if (piOk) {
   }
 }
 
-seen.codex = !codexOk ? 'not installed — /multiclaude:setup shows the install command'
+seen.codex = !codexOk ? 'not installed — /multiclaude setup shows how'
   : codexOut ? `out of quota${untilTxt(codexOut.until)} — use Vibe or AGY where suitable`
     : cb.ok ? `ready · everyday ${cb.std ? cb.std.model : '?'}${cb.hard && (!cb.std || cb.hard.model !== cb.std.model) ? ` · hard tasks ${cb.hard.model}` : ''}` : 'installed, but its model list could not be read';
-seen.agy = !agyOk ? 'not installed — /multiclaude:setup shows the install command'
+seen.agy = !agyOk ? 'not installed — /multiclaude setup shows how'
   : !tiers.ok ? agyDownText()
     : `ready · Gemini ${bare(tiers.gemmed || tiers.gemhi) || '—'}${(tiers.gemalt || []).length ? ` (also ${tiers.gemalt.map((a) => bare(a.id).replace(/^gemini-[\d.]+-/, '')).join(', ')})` : ''} · Claude ${[tiers.opus, tiers.sonnet].filter(Boolean).map(bare).join(', ') || '—'}`;
 if (piOk) seen.pi = pb.ok ? `trial · ${pb.med}` : 'installed, but it lists no model';

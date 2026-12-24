@@ -23,7 +23,7 @@
 // Pure Node, cross-platform.
 import path from 'node:path';
 import os from 'node:os';
-import { HOME, run, which } from './mc.mjs';
+import { HOME, run, runAsync, which } from './mc.mjs';
 import { cacheDir } from './dirs.mjs';
 import { mtimeMs, publish, readJson } from './files.mjs';
 
@@ -44,6 +44,23 @@ export function codexCatalog() {
     efforts: (m.supported_reasoning_levels || []).map((x) => (typeof x === 'string' ? x : x && x.effort)).filter(Boolean),
   }));
   return { ok: true, models, clientVersion: raw.client_version || null, fetchedAt: raw.fetched_at || null };
+}
+
+// The model list on disk is written by whichever Codex ran last. One from an older version hides newer
+// models, so when its version is not the installed one's, `codex debug models` has the CLI write it anew:
+// once per pair of versions (`again`: also after a failure). 'fine' | 'repaired' | 'failed'.
+export async function repairCodexCatalog({ timeout = 15_000, again = false } = {}) {
+  const semver = (t) => /\d+\.\d+\.\d+/.exec(t || '')?.[0] ?? null;
+  const have = semver((await runAsync('codex', ['--version'], { timeout })).stdout);
+  const listed = () => semver(codexCatalog().clientVersion);
+  const was = listed();
+  if (!have || was === have) return 'fine';
+  const marker = path.join(cacheDir(), 'codex-catalog.json'), pair = `${was || 'none'}>${have}`;
+  if (!again && readJson(marker)?.failed === pair) return 'failed';
+  await runAsync('codex', ['debug', 'models'], { timeout });
+  const ok = listed() === have;
+  publish(marker, JSON.stringify(ok ? { repaired: pair } : { failed: pair }));
+  return ok ? 'repaired' : 'failed';
 }
 
 function codexGen(slug) { const m = /^gpt-(\d+(?:\.\d+)?)/.exec(slug); return m ? parseFloat(m[1]) : 0; }
@@ -140,14 +157,18 @@ export function agyModels({ cache = true, ttlSec = 3600 } = {}) {
 function askAgy() {
   const r = run('agy', ['models'], { timeout: 30000 });
   if (!r.ok || !r.stdout.trim()) {
-    const line = (r.stderr || r.stdout || '').split('\n').map((l) => l.trim()).find(Boolean) || (r.code == null ? 'no answer from the CLI' : `exit ${r.code}`);
-    agyFail = { text: line.slice(0, 200), auth: AGY_SIGNED_OUT.test(line) };
+    agyFail = agyRefusal(r);
     return [];
   }
   return r.stdout.split('\n')
     .map((ln) => ln.split('\t'))
     .filter((parts) => parts.length >= 2 && parts[0].trim() && parts[1].trim())
     .map(([id, name]) => ({ id: id.trim(), name: name.trim() }));
+}
+// Why `agy models` listed nothing: the CLI's own first line, and whether it is about signing in.
+export function agyRefusal(r) {
+  const line = (r.stderr || r.stdout || '').split('\n').map((l) => l.trim()).find(Boolean) || (r.code == null ? 'no answer from the CLI' : `exit ${r.code}`);
+  return { text: line.slice(0, 200), auth: AGY_SIGNED_OUT.test(line) };
 }
 
 // gemini-4-argon-medium → {vendor gemini, kind argon, version [4], effort medium}

@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 import { enqueueDispatch } from './jobs'
-import { ONBOARDED, forget, runScript, splitArgs } from './loaders'
+import { ONBOARDED, forget, readUsageView, runScript, splitArgs } from './loaders'
 import { PI_OFF, checkPi, reviewJobs, shadowParallel, shadowWaiting } from './shadows'
 import { run, saveSettings, syncSettings } from './state'
 import { helpText } from '../scripts/lib/help.mjs'
@@ -31,23 +31,31 @@ export async function windowCommand($: EngineInterface, args: string): Promise<S
   const t = tab ?? run.tab
   if (t === 'help') return say(helpText({ pi: run.piOn === true }))
   if (t === 'settings') return say(settingsText(run.cfg))
-  return say((await runScript($, 'show.mjs', [t], `reading ${t}…`, 180_000)).text)
+  run.tabDue = null   // nothing is up that would show the figures
+  const span = t === 'usage' || t === 'results' ? [(await readUsageView($)).period] : []
+  return say((await runScript($, 'show.mjs', [t, ...span], `reading ${t}…`, 180_000)).text)
 }
 
 /** /multiclaude:setup opens the Setup tab; with arguments the script answers in the chat. */
 export async function setupCommand($: EngineInterface, args: string): Promise<Said> {
   const a = splitArgs(args)
   await $.store.set(ONBOARDED, Date.now()).catch(() => undefined)
-  if (!a.length || (a.length === 1 && /^(companions|addons)$/.test(a[0]!))) return windowCommand($, 'setup')
+  if (!a.length) return windowCommand($, 'setup')
+  if (a.length === 1 && /^(companions|addons)$/.test(a[0]!)) {
+    const opened = await openWindow($, 'setup', { asked: true }).catch(() => ({ isPlaced: false as const }))
+    if (opened.isPlaced) return {}
+    return say((await runScript($, 'setup.mjs', ['addons'], 'reading the add-ons…', 60_000)).text)
+  }
   return say((await runScript($, 'setup.mjs', a, 'checking the multiclaude environment…', 300_000)).text)
 }
 
 async function accountsCommand($: EngineInterface, a: string[]): Promise<Said> {
   // `run` needs the terminal and plain `auto` loops forever; neither belongs in a command's output.
-  if (a[0] === 'run' || (a[0] === 'auto' && !a.includes('--once')))
+  const own = a.includes('--') ? a.slice(0, a.indexOf('--')) : a, what = own.find(x => x !== '--json')   // as accounts.mjs reads them
+  if (what === 'run' || (what === 'auto' && !own.includes('--once')))
     return say(`Run this in a terminal instead:\n  node "${$.plugin.root}/scripts/accounts.mjs" ${a.join(' ')}\n(auto-switch already runs inside Claude Code every 60 s: /multiclaude accounts auto --once --dry-run shows its next decision)`)
   const r = await runScript($, 'accounts.mjs', a, 'reading Claude accounts…', 90_000)
-  if (a[0] === 'switch' || a[0] === 'add') run.autoNextAt = Date.now() + 20_000
+  if (what === 'switch' || what === 'add') run.autoNextAt = Date.now() + 20_000
   return say(r.text)
 }
 

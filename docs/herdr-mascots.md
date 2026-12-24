@@ -1,7 +1,7 @@
 # herdr mascots — the contract between multiclaude and the herdr-app mod
 
 An optional multiclaude companion (`herdr-mascots`, under the **herdr** section of
-`/multiclaude:setup companions`). Two halves:
+`/multiclaude setup`). Two halves:
 
 | Half | Runs on | Does |
 |---|---|---|
@@ -91,7 +91,7 @@ A herdr pane that starts `wsl.exe … claude` passes on only the variables `WSLE
 session — through `hc.exe` (WSL interop), since the socket is a Windows named pipe
 (`\\.\pipe\herdr-core-…`) that a Linux `hc` cannot reach. The document lands in the Windows
 herdr-core under the pane's own terminal id. `/multiclaude:setup` (Windows, inside herdr) flags a
-missing entry and `setup apply` adds them to the user `WSLENV`; restart herdr afterwards.
+missing entry and `/multiclaude:setup apply` adds them to the user `WSLENV`; restart herdr afterwards.
 
 ## Which chat a job belongs to
 

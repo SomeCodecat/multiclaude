@@ -36,9 +36,9 @@ export async function saveSettings($: EngineInterface, patch: Partial<Settings>)
     await update($, settings, () => run.cfg).catch(() => undefined)
     await $.store.set(SETTINGS_KEY, run.cfg).catch(() => undefined)
   } finally { run.settingsSaving-- }
-  if ('statusline' in patch) await syncWalletRows($)
-  if ('steer' in patch) await syncSteer($)
-  if (patch.shadow) { run.piOn ??= true; run.piReady = null; void checkPi($) }
+  if ('statusline' in patch) later({ do: 'wallet-rows' })
+  if ('steer' in patch) later({ do: 'steer' })
+  if (patch.shadow) { run.piOn ??= true; run.piReady = null; later({ do: 'check-pi' }) }
 }
 // Each session holds its own copy of the settings and the store is the one thing they share, so the
 // copy is read again every few seconds (the runner tick). Without it a setting changed in one chat —
@@ -74,7 +74,7 @@ export type Pending = {
   prompt: string
   delegate: Delegate
   label: string
-  /** A shadow run (scripts/lib/shadow.mjs): for the record only — no wake, no toast, no status line. */
+  /** A shadow run (addons/pi/shadow.mjs): for the record only — no wake, no toast, no status line. */
   shadow?: boolean
 }
 /** The external delegates the runner knows. pi is the TRIAL one: checkpoints wake the chat and every run is graded. */
@@ -182,6 +182,10 @@ export function readCleared($: EngineInterface): Promise<number> {
 export function updateCleared($: EngineInterface, fn: (v: number) => number) {
   return update($, cleared, fn)
 }
+/** Something a key press asks for. The tick does it (later.ts). */
+export type Later = { do: 'wallets' | 'review-pairs' | 'check-pi' | 'wallet-rows' | 'steer' | 'look' } | { do: 'account'; said: string; args: string[] }
+  | { do: 'usage'; period: UsagePeriod; scan?: boolean } | { do: 'review-failures'; period: UsagePeriod } | { do: 'rate'; id: string; grade: string } | { do: 'setup'; id: string; args: string[] }
+export const later = (x: Later) => { run.later.push(x) }
 // What the module instance keeps while it runs. One object, because a module cannot assign to another
 // module's variables.
 export const run = {
@@ -190,8 +194,14 @@ export const run = {
   cfg: DEFAULT_SETTINGS as Settings,
   paneFocused: false,
   tab: 'jobs' as Tab,   // the tab last up in this session: a bare /multiclaude opens it again
+  later: [] as Later[],
+  clearedAt: 0,
   tabDue: null as Tab | null,   // the tab just opened: the tick reads its figures at once
   paneOpenedAt: 0,
+  // Setup tab: ticks until it is read again (Infinity = the tab is not up), what a press asked for, and `v`.
+  setupIn: Infinity,
+  setupBusy: false,
+  setupChecks: false,
   // Inside herdr (asked once at session.start: usage-snapshot.mjs --herdr) its own panels already
   // show the jobs and wallets, so the window opens only when the person asks for it.
   inHerdr: false,
@@ -245,7 +255,8 @@ export const run = {
   inboxPlanFile: '',   // where the main chat's plan is kept (from its plan_mode rows); ExitPlanMode's input has no plan text
   usageBusy: false,
   usageNextAt: 0,
-  usagePending: null as UsagePeriod | null,
+  usagePending: null as { period: UsagePeriod; scan: boolean } | null,
+  walletsAgain: null as { refresh?: boolean } | null,
   // ── Claude accounts auto-switch (scripts/accounts.mjs) ──
   // Every 60 s: `accounts.mjs auto --once --json` balances the accounts' weekly
   // usage (the login goes to the account furthest behind an even weekly pace) and

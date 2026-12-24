@@ -1,7 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 import { failuresOf, forget, nextPeriod, readUsageView, scoreOf, setUsageView } from '../loaders'
-import { reviewFailures } from '../commands'
-import { fmtDur } from '../state'
+import { fmtDur, later } from '../state'
 import type { PaneRender } from '../state'
 import { tokens, usd } from '../../scripts/lib/format.mjs'
 import { TONES, cell, cut, gap, indent, meter, note, section, toneOf } from './kit'
@@ -14,7 +13,7 @@ export async function resultsTab($: EngineInterface, e: PaneRender, ui: Ui) {
   const { Box, Text } = ui
   const { period } = await readUsageView($)
   const score = scoreOf(period), failed = failuresOf(period)
-  const review = confirmed($, 'review-failures', 'ask AGY why runs failed', 'press g again: one AGY job reads the failure log (its quota)', () => { void reviewFailures($, []).then(t => $.ui.toast(t.split('\n')[0]!)) })
+  const review = confirmed($, 'review-failures', 'ask AGY why runs failed', 'press g again: one AGY job reads the failure log (its quota)', () => later({ do: 'review-failures', period }))
   const keys: Key[] = [
     { do: 'period', label: `period ${period}`, onPress: () => { void setUsageView($, { period: nextPeriod(period) }) } },
     { do: 'refresh', onPress: () => { forget($, 'scorecard.mjs'); forget($, 'failures.mjs') } },
@@ -37,6 +36,7 @@ export async function resultsTab($: EngineInterface, e: PaneRender, ui: Ui) {
         {score.data && !rows.length && note(ui, 'empty', 'No finished runs in this period.', 'p shows a longer one.')}
         {rows.length > 0 && <Text dimColor>{`${cell('', NAME)}${cell('passed', BAR + 7)}${cell('checked', 9)}${cell('runs', 6)}stuck`}</Text>}
         {rows.map(r => {
+          const duel = score.data!.headToHead.find(x => x.delegate === r.delegate && x.model === r.model)
           const counted = r.runs - r.infra, stuck = pct(r.stuck, counted)
           return (
             <Box flexDirection="column">
@@ -44,7 +44,7 @@ export async function resultsTab($: EngineInterface, e: PaneRender, ui: Ui) {
                 <Text>{cell(` ${r.tier || r.model}`, NAME)}</Text>{meter(ui, pct(r.pass, r.graded), BAR, 'good')}
                 <Text>{`  ${cell(String(r.graded), 9)}${cell(String(r.runs), 6)}`}</Text><Text color={TONES[stuck ? toneOf(stuck * 3, 'used') : 'neutral']}>{stuck == null ? '–' : `${stuck}%`}</Text>
               </Box>
-              {C >= 100 || r.verdict ? <Text dimColor wrap="truncate-end">{`   ${[r.delegate, r.verdict ? `${r.verdict}${r.watched ? ' (information only)' : ''}${r.why ? ` — ${r.why}` : ''}` : '', r.medDur != null ? `usually ${fmtDur(Math.round(r.medDur))}` : '', r.medTokens != null ? `${tokens(r.medTokens)} tokens` : '', (r.cost ?? 0) > 0 ? `${r.costApprox ? '≈ ' : ''}${usd(r.cost!)} in all` : ''].filter(Boolean).join(' · ')}`}</Text> : null}
+              {C >= 100 || r.verdict ? <Text dimColor wrap="truncate-end">{`   ${[r.delegate, r.graded ? `${r.pass} passed, ${r.rework} reworked, ${r.fail} failed` : '', duel ? `same task as others: won ${duel.won}, tied ${duel.tied}, lost ${duel.lost}` : '', r.verdict ? `${r.verdict}${r.watched ? ' (information only)' : ''}${r.why ? ` — ${r.why}` : ''}` : '', r.medDur != null ? `usually ${fmtDur(Math.round(r.medDur))}` : '', r.medTokens != null ? `${tokens(r.medTokens)} tokens` : '', (r.cost ?? 0) > 0 ? `${r.costApprox ? '≈ ' : ''}${usd(r.cost!)} in all` : ''].filter(Boolean).join(' · ')}`}</Text> : null}
             </Box>
           )
         })}

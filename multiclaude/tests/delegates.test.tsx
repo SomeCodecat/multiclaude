@@ -598,33 +598,69 @@ test('a subagent that calls dispatch folds into the job it started', async ($, o
   await ui.unmount()
 })
 
-test('/multiclaude:setup opens the Setup tab; a key installs or removes one through setup.mjs', async ($, on) => {
-  const opened: string[] = []
-  const ran: string[][] = []
-  ENGINE(on, opened, {}, true)
+const SETUP_ROW = (id: string, group: string, state: string, fix: object | null = null) => ({ id, group, name: id, state, why: `about ${id}`, fix })
+const SETUP = (rows: object[]) => JSON.stringify({ rows, fine: ['node v24', 'all plugin files are there'], notes: ['a hint'], ready: true })
+
+test('the Setup tab: a key per row fixes or removes, f fixes all, v lists the healthy checks', async ($, on) => {
+  const opened: string[] = [], ran: string[] = [], copied: string[] = []
+  ENGINE(on, opened, {}, true, [], true)
+  const clock = mock.clock(on)
+  on('ui.copy', (_, e) => { copied.push(e.text); return { value: { isCopied: true } } })
   on('process.run', (_, e) => {
-    ran.push([...e.argv])
-    const out = e.argv.includes('--json')
-      ? JSON.stringify({ cli: true, companions: [
-        { name: 'superpowers', id: 'superpowers@superpowers-marketplace', what: 'workflow skills', installed: true, enabled: true, state: 'enabled' },
-        { name: 'claude-mem', id: 'claude-mem@thedotmack', what: 'memory', installed: false, enabled: false, state: 'absent' },
-        { name: 'ccstatusline', what: 'session line on top', installed: false, enabled: false, state: 'absent' },
-      ] })
-      : '  - uninstalled superpowers@superpowers-marketplace\n  · the running session keeps it until Claude Code restarts\n'
+    const a = e.argv.slice(1).join(' ').replace(/^.*scripts\//, ''); ran.push(a)
+    const out = a.startsWith('setup.mjs status') ? SETUP([
+      SETUP_ROW('codex', 'providers', 'needs-you', { kind: 'paste', label: 'sign in', text: 'codex login' }),
+      SETUP_ROW('statusline', 'claude', 'needs-you', { kind: 'run', label: 'add it', text: '/multiclaude:setup fix statusline' }),
+      SETUP_ROW('superpowers', 'addons', 'ready'), SETUP_ROW('claude-mem', 'addons', 'off', { kind: 'run', label: 'add', text: 'x' }),
+      SETUP_ROW('herdr-mascots', 'herdr', 'off', { kind: 'run', label: 'switch on', text: 'x' })]) : 'done\n'
     return { value: { exitCode: 0, stdout: out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const r = await $.command.run({ command: 'multiclaude:setup', args: 'companions' })
   expect(opened).toContain('multiclaude')
   expect(r.text).toBeUndefined()
+  await clock.advance(1_000)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await ui.find({ type: 'Button', key: 'act-superpowers' })).toBeDefined()
-  expect(await ui.find({ type: 'Button', key: 'act-claude-mem' })).toBeDefined()
-  await ui.press({ key: 'act-superpowers' })
-  expect(ran.some(a => a.join(' ').endsWith('setup.mjs companions remove superpowers'))).toBe(true)
-  expect(await ui.find({ type: 'Text', text: /restarts/ })).toBeDefined()
-  await ui.press({ key: 'act-claude-mem' })
-  expect(ran.some(a => a.join(' ').endsWith('setup.mjs companions add claude-mem'))).toBe(true)
+  for (const head of [/^Providers$/, /^Claude Code$/, /^Add-ons$/, /^herdr$/]) expect(await ui.find({ type: 'Text', text: head })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /codex login/ })).toBeDefined()
+  await ui.press({ key: 'act-codex' })
+  expect(copied).toEqual(['codex login'])
+  const press = async (key: string, want: string) => { await ui.press({ key }); await clock.advance(1_000); expect(ran).toContain(want); await clock.advance(1_000) }
+  await press('act-statusline', 'setup.mjs fix statusline')
+  await press('act-claude-mem', 'setup.mjs fix claude-mem')
+  await press('fix', 'setup.mjs fix all')
+  // removing asks once more
+  await ui.press({ key: 'act-superpowers' }); await clock.advance(1_000)
+  expect(ran).not.toContain('setup.mjs addons remove superpowers')
+  await press('act-superpowers', 'setup.mjs addons remove superpowers')
+  expect(await ui.find({ type: 'Text', text: /all plugin files are there/ })).toBeUndefined()
+  await ui.press({ key: 'checks' })
+  expect(await ui.find({ type: 'Text', text: /all plugin files are there/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('the Setup tab sees a sign-in by itself and stops looking when another tab is up', async ($, on) => {
+  let signedIn = false, looks = 0
+  ENGINE(on, [], {}, true, [], true)
+  const clock = mock.clock(on)
+  on('ui.panes', () => ({ value: [{ id: 'multiclaude' }] as never }))
+  on('process.run', (_, e) => {
+    const status = e.argv.join(' ').includes('setup.mjs status'); if (status) looks++
+    return { value: { exitCode: 0, stdout: status ? SETUP([signedIn ? SETUP_ROW('codex', 'providers', 'ready') : SETUP_ROW('codex', 'providers', 'needs-you', { kind: 'paste', label: 'sign in', text: 'codex login' })]) : '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.command.run({ command: 'multiclaude', args: 'setup' })
+  await clock.advance(1_000)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /codex login/ })).toBeDefined()
+  signedIn = true
+  await clock.advance(7_000)
+  expect(await ui.find({ type: 'Text', text: /codex login/ })).toBeUndefined()
+  await $.command.run({ command: 'multiclaude', args: 'help' })
+  await clock.advance(2_000)
+  const before = looks
+  await clock.advance(20_000)
+  expect(looks).toBe(before)
   await ui.unmount()
 })
 
@@ -731,26 +767,6 @@ test('herdr-mascots: off by default — nothing is written to herdr-core', async
   await $.tool.call({ tool: 'Read', file_path: '/x' } as never)
   await clock.advance(3_000)
   expect(sets).toBe(0)
-})
-
-test('the Setup tab groups the companions: a herdr heading above herdr-mascots', async ($, on) => {
-  ENGINE(on, [], {}, true)
-  on('process.run', (_, e) => {
-    const out = e.argv.includes('--json')
-      ? JSON.stringify({ cli: true, companions: [
-        { name: 'ccstatusline', section: 'plugins & status line', what: 'session line on top', installed: false, enabled: false, state: 'absent' },
-        { name: 'herdr-mascots', section: 'herdr', what: 'a live mascot per agent in herdr', installed: false, enabled: false, state: 'absent' },
-      ] })
-      : ''
-    return { value: { exitCode: 0, stdout: out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
-  })
-  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  await $.command.run({ command: 'multiclaude:setup', args: 'companions' })
-  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /^herdr$/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /^plugins & status line$/ })).toBeDefined()
-  expect(await ui.find({ type: 'Button', key: 'act-herdr-mascots' })).toBeDefined()
-  await ui.unmount()
 })
 
 test('the 80 % timeout wake fires again after each extension; a timeout says how it ended', async ($, on) => {
@@ -881,7 +897,7 @@ test('the Results tab shows each model from scorecard.mjs --json; p changes the 
   expect(await ui.find({ type: 'Text', text: /local-coder-medium/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /^ {2}67%$/ })).toBeDefined()    // 4 of 6 checked runs passed
   expect(await ui.find({ type: 'Text', text: /^17%$/ })).toBeDefined()        // stuck
-  expect(await ui.find({ type: 'Text', text: /pi · MARGINAL — pass 67%, stuck 17% · usually 1m35s · 38\.1k tokens · ≈ \$1\.35 in all/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /pi · \d+ passed, \d+ reworked, \d+ failed · MARGINAL — pass 67%, stuck 17% · usually 1m35s · 38\.1k tokens · ≈ \$1\.35 in all/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /UNDECIDED \(information only\)/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /1 comparison of models on the same task/ })).toBeDefined()
   await ui.press({ key: 'period' })

@@ -1,22 +1,23 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
-import type { Job, Wallets, PiSpend, Usage, UsageRow, UsagePeriod, UsageView, Companions } from '../types'
+import type { Job, Wallets, PiSpend, Usage, UsageRow, UsagePeriod, UsageView, Setup } from '../types'
 import { isAgentRow } from './agents'
 import { checkMascots } from './herdr'
-import { run } from './state'
+import { readAddons } from './shadows'
+import { later, run } from './state'
 import { usd } from '../scripts/lib/format.mjs'
 
 // ── Script-backed data of the window. A tab asks while it draws and never waits: it gets what is there
 // (old figures stay up while new ones are read, and when a read fails), one read per script and arguments
 // at a time, and the window is drawn again when the answer is in.
-export type Loaded<T> = { data: T | null; error?: string; busy: boolean; at: number }
+export type Loaded<T> = { data: T | null; error?: string; busy: boolean; at: number; stale?: boolean }
 const loaded = new Map<string, Loaded<unknown>>()
 const asked = new Map<string, { script: string; args: string[]; parse: (out: string) => unknown }>()
 export function want<T>(script: string, args: string[], parse: (out: string) => T, maxAgeMs = 30_000): Loaded<T> {
   const key = [script, ...args].join(' ')
   const now = (loaded.get(key) ?? { data: null, busy: false, at: 0 }) as Loaded<T>
   if (now.busy || (now.at && Date.now() - now.at < maxAgeMs)) return now
-  const reading: Loaded<T> = { ...now, busy: true }
+  const reading: Loaded<T> = { ...now, busy: true, stale: false }
   loaded.set(key, reading)
   asked.set(key, { script, args, parse })
   return reading
@@ -32,18 +33,19 @@ export function readAsked($: EngineInterface) {
         return { data: a.parse(r.stdout), busy: false, at: Date.now() }
       })
       .catch((err: unknown): Loaded<unknown> => ({ data: old?.data ?? null, error: err instanceof Error ? err.message : String(err), busy: false, at: Date.now() }))
-      .then(next => { loaded.set(key, next); $.ui.invalidate('ui.render') })
+      // forgotten while it was being read (a grade came in): these figures are shown, and read once more
+      .then(next => { loaded.set(key, loaded.get(key)?.stale ? { ...next, at: 0 } : next); $.ui.invalidate('ui.render') })
   }
 }
 /** The next draw reads this script again. */
 export function forget($: EngineInterface, script: string) {
-  for (const [k, v] of loaded) if (k.startsWith(script)) loaded.set(k, { ...v, at: 0 })
+  for (const [k, v] of loaded) if (k.startsWith(script)) loaded.set(k, { ...v, at: 0, stale: v.busy })
   $.ui.invalidate('ui.render')
 }
 export type ScoreRow = { delegate: string; model: string; tier?: string; family?: string; trial?: boolean; watched?: boolean; runs: number; ok: number; infra: number; stuck: number; failed: number; pass: number; rework: number; fail: number; cost?: number; costApprox?: boolean; graded: number; medDur?: number | null; medTokens?: number | null; verdict?: string; why?: string }
-export type Score = { rows: ScoreRow[]; bakeoffs: unknown[]; ungraded: unknown[] }
+export type Score = { rows: ScoreRow[]; bakeoffs: unknown[]; headToHead: { delegate: string; model: string; won: number; tied: number; lost: number }[]; ungraded: unknown[] }
 export function scoreOf(period: string): Loaded<Score> {
-  return want('scorecard.mjs', [period, '--json'], out => { const j = JSON.parse(out) as Partial<Score>; return { rows: j.rows ?? [], bakeoffs: j.bakeoffs ?? [], ungraded: j.ungraded ?? [] } })
+  return want('scorecard.mjs', [period, '--json'], out => { const j = JSON.parse(out) as Partial<Score>; return { rows: j.rows ?? [], bakeoffs: j.bakeoffs ?? [], headToHead: j.headToHead ?? [], ungraded: j.ungraded ?? [] } })
 }
 export type Failure = { ts: string; delegate: string; model: string; label?: string; prompt?: string; class: string; why: string; fix: string }
 export function failuresOf(period: string): Loaded<Failure[]> {
@@ -73,13 +75,13 @@ export const costOf = (j: Job): { usd: number; approx: boolean } | null => {
 }
 // $.store key (across sessions): set once the person has run /multiclaude:setup.
 export const ONBOARDED = 'onboarded'
-export const ONBOARD_TEXT = 'multiclaude is installed and has changed nothing in your setup. Run /multiclaude:setup for a read-only check; "setup apply --dry-run" lists what it would ADD (it never overwrites a value you set).'
+export const ONBOARD_TEXT = 'multiclaude is installed and has changed nothing in your setup. /multiclaude setup shows what is ready and what is missing.'
 
 // ── Wallets tab: cached figures only (usage-snapshot --json never hits the network;
 // a stale cache refreshes in the background), read again every 30 s while the tab is up.
 export const wallets = atom({ plugin: 'multiclaude', key: 'wallets' } as const, null as Wallets | null, { shape: 'wallets-1' })
 export async function refreshWallets($: EngineInterface, opts: { refresh?: boolean } = {}) {
-  if (run.walletsBusy) return
+  if (run.walletsBusy) { run.walletsAgain = { refresh: opts.refresh || run.walletsAgain?.refresh }; return }
   run.walletsBusy = true
   run.walletsNextAt = Date.now() + 30_000
   try {
@@ -101,15 +103,18 @@ export async function refreshWallets($: EngineInterface, opts: { refresh?: boole
     const spend = (b?: Partial<PiSpend>): PiSpend => ({ usd: +(b?.usd ?? 0) || 0, runs: +(b?.runs ?? 0) || 0, tokens: +(b?.tokens ?? 0) || 0, approx: !!b?.approx })
     type Acc = { slot: string; email: string; alias?: string; active: boolean; disabled: boolean; dead?: boolean
       usage?: { fiveHour?: { pct: number; resetsAt: number | null }; sevenDay?: { pct: number; resetsAt: number | null } } | null }
-    let f: Facts = {}
-    try { f = JSON.parse(u?.stdout ?? '{}') } catch { /* cold */ }
-    let accounts: Acc[] = []
-    try { accounts = (JSON.parse(acc?.stdout ?? '{}').accounts ?? []) as Acc[] } catch { /* none */ }
+    let f: Facts = {}, accounts: Acc[] = [], auto: boolean | undefined
+    try { f = JSON.parse(u?.stdout || '{}') } catch { /* cold */ }
+    try { const a = JSON.parse(acc?.stdout || '{}') as { accounts?: Acc[]; config?: { auto?: { enabled?: boolean } } }; accounts = a.accounts ?? []; auto = a.config?.auto?.enabled } catch { /* none */ }
+    const bad = [!u || u.exitCode !== 0 ? 'the wallets' : '', !acc || acc.exitCode !== 0 ? 'the Claude accounts' : ''].filter(Boolean).join(' and ')
+    const before = await read($, wallets).catch(() => null)
+    if (bad && before) { await update($, wallets, () => ({ ...before, error: `${bad} could not be read` })); return }
     const k = f.claude
     const w: Wallets = {
       readAt: Date.now(),
+      ...(bad ? { error: `${bad} could not be read` } : {}),
       ageSec: f.ageSec ?? null,
-      claude: k ? { pool: k.pool, fiveHour: { pct: k.fiveHour, resetsAt: k.fiveHourReset ?? null }, sevenDay: { pct: k.sevenDay }, active: k.active, auto: !!k.auto } : null,
+      claude: k ? { pool: k.pool, fiveHour: { pct: k.fiveHour, resetsAt: k.fiveHourReset ?? null }, sevenDay: { pct: k.sevenDay }, active: k.active, auto: auto ?? !!k.auto } : null,
       accounts: accounts.map(a => ({
         slot: String(a.slot), label: a.alias || a.email, active: !!a.active, disabled: !!a.disabled || !!a.dead,
         fiveHour: { pct: a.usage?.fiveHour?.pct ?? null, resetsAt: a.usage?.fiveHour?.resetsAt ?? null },
@@ -122,40 +127,46 @@ export async function refreshWallets($: EngineInterface, opts: { refresh?: boole
       pi: f.pi && (f.pi.installed || (f.pi.d7?.runs ?? 0) > 0) ? { installed: !!f.pi.installed, today: spend(f.pi.today), d7: spend(f.pi.d7) } : null,
     }
     await update($, wallets, () => w).catch(() => undefined)
-  } finally { run.walletsBusy = false }
-}
-// ── Setup tab: setup.mjs `companions --json` lists the optional extras with their state; a number key
-// installs or removes one through `companions add|remove <name>`. Plugin changes load at the next start.
-export const companions = atom({ plugin: 'multiclaude', key: 'companions' } as const, null as Companions | null, { shape: 'companions-1' })
-export async function refreshCompanions($: EngineInterface, patch: Partial<Companions> = {}) {
-  let next: Companions
-  try {
-    const r = await $.process.run(['node', `${$.plugin.root}/scripts/setup.mjs`, 'companions', '--json'], { timeoutMs: 30_000 })
-    if (r.exitCode !== 0) throw new Error((r.stderr || r.stdout).trim().split('\n').pop() || `exit ${r.exitCode}`)
-    const j = JSON.parse(r.stdout) as { cli: boolean; companions: Companions['list'] }
-    next = { readAt: Date.now(), cli: !!j.cli, list: j.companions ?? [], ...patch }
-  } catch (err) {
-    const prev = await read($, companions).catch(() => null)
-    next = { ...(prev ?? { readAt: Date.now(), cli: false, list: [] }), busy: undefined, ...patch, error: err instanceof Error ? err.message : String(err) }
+  } finally {
+    run.walletsBusy = false
+    if (run.walletsAgain) { const o = run.walletsAgain; run.walletsAgain = null; void refreshWallets($, o) }
   }
-  await update($, companions, () => next).catch(() => undefined)
 }
-export async function companionAction($: EngineInterface, action: 'add' | 'remove', name: string) {
-  const cur = await read($, companions).catch(() => null)
-  if (cur?.busy) return
-  await update($, companions, c => ({ ...(c ?? { readAt: Date.now(), cli: false, list: [] }), busy: name, note: undefined, error: undefined })).catch(() => undefined)
-  $.ui.status(`${action === 'add' ? 'installing' : 'removing'} ${name}…`)
+// ── Setup tab: `setup.mjs status --json`, read again every 5 s while the tab is up, so a sign-in done in a
+// terminal shows by itself. A press asks for `fix <id>` or `addons remove <name>`; the tick runs it.
+export const setup = atom({ plugin: 'multiclaude', key: 'setup' } as const, null as Setup | null, { shape: 'setup-1' })
+const EMPTY_SETUP: Setup = { readAt: 0, rows: [], fine: [], notes: [], ready: false }
+export async function refreshSetup($: EngineInterface, o: { fresh?: boolean } = {}) {
+  if (run.setupBusy) return
+  run.setupBusy = true
+  try {
+    const r = await $.process.run(['node', `${$.plugin.root}/scripts/setup.mjs`, 'status', '--json', ...(o.fresh ? ['--fresh'] : [])], { timeoutMs: 60_000 })
+    if (r.exitCode !== 0) throw new Error((r.stderr || r.stdout).trim().split('\n').pop() || `exit ${r.exitCode}`)
+    const j = JSON.parse(r.stdout) as Omit<Setup, 'readAt'>
+    await update($, setup, s => ({ ...j, readAt: Date.now(), busy: s?.busy, note: s?.note }))
+    void $.store.set(ONBOARDED, Date.now()).catch(() => undefined)
+  } catch (err) {
+    await update($, setup, s => ({ ...(s ?? EMPTY_SETUP), error: err instanceof Error ? err.message : String(err) })).catch(() => undefined)
+  } finally { run.setupBusy = false; if (run.tab === 'setup') run.setupIn = 5 }
+}
+/** `args`: what setup.mjs is asked to do; `id`: the row it is for ('all' = every row). */
+export async function askSetup($: EngineInterface, id: string, args: string[]) {
+  if ((await read($, setup).catch(() => null))?.busy) return
+  await update($, setup, s => ({ ...(s ?? EMPTY_SETUP), busy: id, note: undefined, error: undefined })).catch(() => undefined)
+  later({ do: 'setup', id, args })
+}
+export async function runSetupAsked($: EngineInterface, id: string, args: string[]) {
   let note: string
   try {
-    const r = await $.process.run(['node', `${$.plugin.root}/scripts/setup.mjs`, 'companions', action, name], { timeoutMs: 300_000 })
+    const r = await $.process.run(['node', `${$.plugin.root}/scripts/setup.mjs`, ...args], { timeoutMs: 300_000 })
     const lines = (r.stdout + (r.exitCode === 0 ? '' : '\n' + r.stderr)).trim().split('\n').map(l => l.trim()).filter(Boolean)
     note = lines.slice(-2).join(' · ') || (r.exitCode === 0 ? 'done' : `exit ${r.exitCode}`)
-    $.ui.toast(r.exitCode === 0 ? `${name}: ${action === 'add' ? 'installed' : 'removed'}` : `${name}: ${action} failed — ${lines.pop() ?? `exit ${r.exitCode}`}`)
-  } catch (err) {
-    note = `${action} ${name}: ${err instanceof Error ? err.message : String(err)}`
-  } finally { $.ui.status(undefined) }
-  if (name === 'herdr-mascots') await checkMascots($)   // on / off in this session right away
-  await refreshCompanions($, { busy: undefined, note })
+    if (r.exitCode !== 0) $.ui.toast(`setup: ${lines.pop() ?? `exit ${r.exitCode}`}`)
+  } catch (err) { note = err instanceof Error ? err.message : String(err) }
+  await update($, setup, s => ({ ...(s ?? EMPTY_SETUP), busy: undefined, note })).catch(() => undefined)
+  if (id === 'herdr-mascots') await checkMascots($)   // on / off in this session right away
+  if (id === 'pi') await readAddons($)
+  await refreshSetup($)
 }
 // ── Usage tab: tracker.mjs scans what
 // the CLIs recorded (incremental) and reports tokens + ≈ API list-price spend per
@@ -170,10 +181,10 @@ export async function setUsageView($: EngineInterface, patch: Partial<UsageView>
   const next = { ...(await read($, usageView)), ...patch }
   await update($, usageView, () => next).catch(() => undefined)
   await $.store.set(USAGE_VIEW_KEY, next).catch(() => undefined)
-  if (patch.period) void refreshUsage($, patch.period, { scan: false })
+  if (patch.period) later({ do: 'usage', period: patch.period, scan: false })
 }
 export async function refreshUsage($: EngineInterface, period: UsagePeriod, opts: { scan?: boolean } = {}) {
-  if (run.usageBusy) { run.usagePending = period; return }
+  if (run.usageBusy) { run.usagePending = { period, scan: opts.scan !== false || !!run.usagePending?.scan }; return }
   run.usageBusy = true
   run.usageNextAt = Date.now() + 300_000
   try {
@@ -205,7 +216,7 @@ export async function refreshUsage($: EngineInterface, period: UsagePeriod, opts
   } finally {
     run.usageBusy = false
     $.ui.invalidate('ui.render')
-    if (run.usagePending) { const p = run.usagePending; run.usagePending = null; if (p !== (await read($, usage).catch(() => null))?.period) void refreshUsage($, p, { scan: false }) }
+    if (run.usagePending) { const p = run.usagePending; run.usagePending = null; if (p.scan || p.period !== (await read($, usage).catch(() => null))?.period) void refreshUsage($, p.period, { scan: p.scan }) }
   }
 }
 export const dollars = (r: UsageRow) => (r.usd > 0 || !r.unpriced ? usd(r.usd) : '–') + (r.usd > 0 && r.unpriced ? '+' : '')
@@ -276,11 +287,8 @@ export function readWallets($: EngineInterface): Promise<Wallets | null> {
 export function updateWallets($: EngineInterface, fn: (v: Wallets | null) => Wallets | null) {
   return update($, wallets, fn)
 }
-export function readCompanions($: EngineInterface): Promise<Companions | null> {
-  return read($, companions) as Promise<Companions | null>
-}
-export function updateCompanions($: EngineInterface, fn: (v: Companions | null) => Companions | null) {
-  return update($, companions, fn)
+export function readSetup($: EngineInterface): Promise<Setup | null> {
+  return read($, setup) as Promise<Setup | null>
 }
 export function readUsage($: EngineInterface): Promise<Usage | null> {
   return read($, usage) as Promise<Usage | null>
