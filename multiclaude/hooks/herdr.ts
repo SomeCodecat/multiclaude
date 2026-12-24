@@ -10,18 +10,19 @@ import type { Delegate, DocState, HerdrDoc } from './state'
 // the wallets, who does what and the add-ons (mc-status). They draw nothing here, so they are on by default; Settings
 // switches the first two off. One writer for all: only on a change, at most every `gap` ms, retried after a failure.
 const RETRY_S = 30, STATUS_S = 60
-export function writeDoc($: EngineInterface, name: HerdrDoc, value: unknown, key: string): Promise<unknown> {
+function writeDoc($: EngineInterface, name: HerdrDoc, value: unknown, key: string): Promise<unknown> {
   const d = run.docs[name]
   d.busy = true
+  const turn = ++d.writes   // busy until the last one asked for is through
   d.wroteAt = Date.now()
   if (name === 'status') d.rest = STATUS_S
-  const later = () => { if (value !== null) d.dirty = true; d.rest = RETRY_S }
+  const later = () => { if (value !== null && d.on) d.dirty = true; d.rest = RETRY_S }
   const p = d.chain.then(async () => {
     try {
       const r = await $.process.run(['node', `${$.plugin.root}/scripts/herdr-activity.mjs`, 'set', ...(name === 'activity' ? [] : ['--doc', name])], { ...(name === 'status' ? {} : { stdin: JSON.stringify(value) }), timeoutMs: 30_000 })
-      if (r.exitCode === 0) d.sent = key
+      if (r.exitCode === 0) { d.sent = key; if (name !== 'status') d.rest = 0 }
       else later()
-    } catch { later() } finally { d.busy = false }
+    } catch { later() } finally { if (d.writes === turn) d.busy = false }
   })
   d.chain = p.catch(() => undefined)
   return p
@@ -29,17 +30,20 @@ export function writeDoc($: EngineInterface, name: HerdrDoc, value: unknown, key
 const mayWrite = (d: DocState) => d.on && !d.busy && d.rest <= 0
 // Session start: which documents this chat may keep. The environment does not change while it runs.
 export async function startHerdr($: EngineInterface, cwd: string) {
+  run.herdrEnded = false
   try {
     const r = await $.process.run(['node', `${$.plugin.root}/scripts/herdr-activity.mjs`, '--documents'], { timeoutMs: 15_000 })
     run.herdrDocs = r.exitCode === 0 ? r.stdout.trim().split(/\s+/).filter((x): x is HerdrDoc => x in run.docs) : []
   } catch { run.herdrDocs = [] }
+  if (run.herdrEnded) { run.herdrDocs = []; return }   // over before the answer came: nobody would clear them
   inbox.cwd = cwd
   await syncHerdr($)
 }
 // Settings can change at any time, in this chat or another one: the tick calls this.
-export async function syncHerdr($: EngineInterface) {
+async function syncHerdr($: EngineInterface) {
   const want = { activity: run.cfg.herdrActivity !== false, inbox: run.cfg.herdrInbox !== false, status: true }
   for (const name of run.herdrDocs) {
+    if (run.herdrEnded) return
     const d = run.docs[name]
     if (d.on === want[name]) continue
     d.on = want[name]
@@ -62,15 +66,17 @@ export async function publishHerdr($: EngineInterface, poll: boolean) {
 // on under a new session id with no session.start: both start over.
 export async function endHerdr($: EngineInterface, goesOn: boolean) {
   if (goesOn) {
+    run.ctxPct = undefined; run.inboxPlanFile = ''; run.inboxNextMeta = false
     if (run.docs.activity.on) { actorsClear('activity'); setActor('main', { state: 'greeting', detail: '' }, $) }
     if (run.docs.inbox.on) setInbox($, { session: await $.session.id().catch(() => ''), prompt: '', promptFrom: 'unknown', outcome: '', final: '', ask: null },
       { n: 0, state: 'ended', startedAt: null, endedAt: null, reason: null })
     return
   }
-  const open = (['activity', 'inbox'] as const).filter(n => run.docs[n].on)
+  run.herdrEnded = true
+  const names = ['activity', 'inbox'] as const, open = names.filter(n => run.docs[n].on)
   run.herdrDocs = []
   for (const d of Object.values(run.docs)) { d.on = false; d.sent = '' }
-  await Promise.all(open.map(n => writeDoc($, n, null, 'null').catch(() => undefined)))
+  await Promise.all(names.map(n => (open.includes(n) ? writeDoc($, n, null, 'null').catch(() => undefined) : run.docs[n].chain)))   // one just switched off may still be on its way out
 }
 
 // ── activity: every actor of this chat — the chat, each Claude subagent, each job — with what it is doing.
@@ -85,17 +91,17 @@ export type MascotActor = {
   cwd?: string
 }
 export const actors = new Map<string, MascotActor>()
-export const jobSince = new Map<string, { state: string; since: number }>()
+const jobSince = new Map<string, { state: string; since: number }>()
 // The tick samples once a second, so a quick tool (a Read) would never be seen: a tool's state
 // stays up at least this long before the actor goes back to thinking (a newer state replaces it).
 export const MASCOT_HOLD_MS = 1500
 export const thinkLater = new Map<string, { at: number; since: number }>()
-export const TEST_CMD = /\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?test\b|\b(?:pytest|vitest|jest|mocha|go\s+test|cargo\s+test|dotnet\s+test|plugin\s+test|rspec|phpunit|tox|ctest)\b/i
-export const COMMIT_CMD = /\bgit\s+(?:commit|push|tag)\b|\bgh\s+(?:pr\s+create|release\s+create)\b/i
-export const SERVE_CMD = /\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:dev|start|serve)\b|\b(?:vite|next\s+(?:dev|start)|expo\s+start|http-server)\b/i
-export const READ_CMD = /^\s*(?:cat|head|tail|less|bat|nl|wc|type|Get-Content|sed\s+-n)\b/i
-export const SEARCH_CMD = /^\s*(?:rg|grep|ag|find|fd|git\s+grep|ls|tree)\b/i
-export const commandState = (cmd: string) =>
+const TEST_CMD = /\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?test\b|\b(?:pytest|vitest|jest|mocha|go\s+test|cargo\s+test|dotnet\s+test|plugin\s+test|rspec|phpunit|tox|ctest)\b/i
+const COMMIT_CMD = /\bgit\s+(?:commit|push|tag)\b|\bgh\s+(?:pr\s+create|release\s+create)\b/i
+const SERVE_CMD = /\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:dev|start|serve)\b|\b(?:vite|next\s+(?:dev|start)|expo\s+start|http-server)\b/i
+const READ_CMD = /^\s*(?:cat|head|tail|less|bat|nl|wc|type|Get-Content|sed\s+-n)\b/i
+const SEARCH_CMD = /^\s*(?:rg|grep|ag|find|fd|git\s+grep|ls|tree)\b/i
+const commandState = (cmd: string) =>
   TEST_CMD.test(cmd) ? 'testing' : COMMIT_CMD.test(cmd) ? 'committing' : SERVE_CMD.test(cmd) ? 'server-running'
     : READ_CMD.test(cmd) ? 'reading' : SEARCH_CMD.test(cmd) ? 'searching-code' : 'running-commands'
 /** A Claude Code tool call (main chat or subagent) → mascot state. */
@@ -112,7 +118,7 @@ export const toolState = (tool: string, e: Record<string, unknown>): string => {
   return 'using-tool'
 }
 /** A runner progress line (dispatch.mjs: `$ cmd`, `± files`, `⌕ web`, `⚙ tool arg`, `▸`/`💬` narration, `✗ error`) → mascot state. */
-export const stepState = (step: string): string => {
+const stepState = (step: string): string => {
   const s = step.trim()
   if (s.startsWith('$ ')) return commandState(s.slice(2))
   if (s.startsWith('± ')) return 'writing'
@@ -145,7 +151,7 @@ export function setActor(id: string | undefined, patch: Partial<MascotActor>, $:
   d.dirty = true
   if (!d.busy && now - d.wroteAt >= d.gap) void publishActivity($, false).catch(() => undefined)
 }
-export const jobActor = (j: Job, now: number): MascotActor | null => {
+const jobActor = (j: Job, now: number): MascotActor | null => {
   if (j.source === 'agent' || j.delegate === 'claude') return null
   // A queued Vibe request may still be an alias or the default placeholder.
   if (j.delegate === 'vibe' && (!j.tier || !j.family)) return null
@@ -206,9 +212,9 @@ export const inbox: InboxBody = {
   session: '', cwd: '', model: '', turn: { n: 0, state: 'ended', startedAt: null, endedAt: null, reason: null },
   prompt: '', promptFrom: 'unknown', outcome: '', final: '', ask: null,
 }
-export const PEER_NOTE = /^\s*<(?:hc|cross-session-message|teammate-message)\b[^>]*\bfrom=/i
+const PEER_NOTE = /^\s*<(?:hc|cross-session-message|teammate-message)\b[^>]*\bfrom=/i
 /** At most n characters, cut at a paragraph end, else a sentence end, else a space, when one is in the last half. */
-export const cutText = (s: string, n: number): string => {
+const cutText = (s: string, n: number): string => {
   const t = s.trim()
   if (t.length <= n) return t
   const head = t.slice(0, n)
@@ -221,13 +227,13 @@ export const cutText = (s: string, n: number): string => {
   return (sp >= n / 2 ? head.slice(0, sp) : head).trimEnd() + ' …'
 }
 /** What a permission ask is about: the command, path, url or pattern, one line, ≤ 300 characters. */
-export const askDetail = (input: unknown): string => {
+const askDetail = (input: unknown): string => {
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
   const v = i.command ?? i.file_path ?? i.notebook_path ?? i.path ?? i.url ?? i.pattern ?? i.query ?? i.description
   const s = typeof v === 'string' ? v : (() => { try { return JSON.stringify(input) ?? '' } catch { return '' } })()
   return s.replace(/\s+/g, ' ').trim().slice(0, 300)
 }
-export function setInbox($: EngineInterface, patch: Partial<InboxBody>, turn?: Partial<InboxTurn>) {
+function setInbox($: EngineInterface, patch: Partial<InboxBody>, turn?: Partial<InboxTurn>) {
   const d = run.docs.inbox
   if (!d.on) return
   Object.assign(inbox, patch)
@@ -235,10 +241,10 @@ export function setInbox($: EngineInterface, patch: Partial<InboxBody>, turn?: P
   d.dirty = true
   if (!d.busy && Date.now() - d.wroteAt >= d.gap) void publishInbox($).catch(() => undefined)
 }
-export function openAsk($: EngineInterface, ask: InboxAsk) {
+function openAsk($: EngineInterface, ask: InboxAsk) {
   return setInbox($, { ask }, { state: 'waiting' })
 }
-export function closeAsk($: EngineInterface, kind?: InboxAsk['kind']) {
+function closeAsk($: EngineInterface, kind?: InboxAsk['kind']) {
   if (inbox.ask && (!kind || inbox.ask.kind === kind)) setInbox($, { ask: null }, inbox.turn.state === 'waiting' ? { state: 'working' } : undefined)
 }
 async function publishInbox($: EngineInterface) {

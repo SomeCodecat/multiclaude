@@ -26,7 +26,7 @@ export const right = (t: string, n: number) => cut(t, n).padStart(n)
 const title = (t: string) => t[0]!.toUpperCase() + t.slice(1)
 
 // The tab names that fit around the active one.
-export function tabWindow(tabs: Tab[], active: Tab, columns: number): { shown: Tab[]; before: boolean; after: boolean } {
+function tabWindow(tabs: Tab[], active: Tab, columns: number): { shown: Tab[]; before: boolean; after: boolean } {
   let from = 0, to = tabs.length
   const width = () => tabs.slice(from, to).reduce((n, t) => n + t.length + 1, 1) + (from > 0 ? 2 : 0) + (to < tabs.length ? 2 : 0)
   const at = tabs.indexOf(active)

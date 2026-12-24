@@ -68,7 +68,7 @@ async function shared(name, { maxAgeMs, timeout }, read) {
 const codexHome = () => path.resolve(process.env.CODEX_HOME || path.join(HOME, '.codex'));
 // Another CODEX_HOME is another login: its answer is its own.
 const codexCache = () => (codexHome() === path.join(HOME, '.codex') ? 'codex-usage.json' : `codex-usage-${createHash('sha256').update(codexHome()).digest('hex').slice(0, 8)}.json`);
-export function codexLive({ timeout = 5000 } = {}) {
+function codexLive({ timeout = 5000 } = {}) {
   const found = which('codex');
   if (!found) return Promise.resolve({ error: 'codex not found' });
   return new Promise((done) => {
@@ -347,7 +347,6 @@ function agyGroupKey(g) {
   return nm.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 }
 const AGY_USAGE = ['-p', '/usage', '--output-format', 'json'];
-export const agyUsage = ({ timeout = 30000 } = {}) => agyFrom(run('agy', AGY_USAGE, { timeout }));
 // /usage did not answer: a pool that was spent must not turn free because of it. The last figures
 // stand for a while, with what the 429 logs know on top.
 /** AGY's wallet without blocking; a live answer at most `maxAgeMs` old will do. `stale` = why the

@@ -815,6 +815,82 @@ test('herdr: the two settings switch activity and inbox off and on in a running 
   await ui.unmount()
 })
 
+// The writer with the processes in the test's hand: `held` = writes that have not come back yet.
+const HERDR_HELD = (on: Parameters<Parameters<typeof test>[1]>[1], o: { documents?: Promise<void> } = {}) => {
+  const w = { docs: [] as [string, unknown][], held: null as null | (() => void)[] }
+  on('session.id', () => ({ value: 's1' }))
+  on('session.end', (_, e) => ({ sessionId: e.sessionId }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('process.run', async (_, e) => {
+    const a = [...e.argv]
+    if (a.includes('--documents')) await o.documents
+    if (a.some(x => x.endsWith('herdr-activity.mjs')) && a.includes('set') && !a.includes('status')) {
+      if (w.held) await new Promise<void>(r => { w.held!.push(r) })
+      w.docs.push([a.includes('inbox') ? 'inbox' : 'activity', JSON.parse(String(e.init?.stdin))])
+    }
+    return { value: { exitCode: 0, stdout: a.includes('--herdr') ? 'herdr' : a.includes('--documents') ? 'activity inbox status' : '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  return w
+}
+const settle = () => new Promise(r => setTimeout(r, 20))
+
+test('herdr: a session that ends before it knows its documents leaves none behind', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000 })
+  ENGINE(on, [], {}, true, [], true)
+  let known = () => {}
+  const w = HERDR_HELD(on, { documents: new Promise<void>(r => { known = r }) })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.session.end({ reason: 'prompt_input_exit', sessionId: 's1' } as never)
+  known()
+  await settle(); await clock.advance(3_000); await settle()
+  expect(w.docs).toEqual([])
+})
+
+test('herdr: off and on again while a write is still running ends with the document there', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000 })
+  ENGINE(on, [], {}, true, [], true)
+  const w = HERDR_HELD(on), last = (n: string) => w.docs.filter(d => d[0] === n).at(-1)?.[1]
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.advance(2_000); await settle()
+  await $.command.run({ command: 'multiclaude', args: 'settings' })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  w.held = []
+  const release = async () => { w.held!.shift()?.(); await settle() }
+  await $.turn.start({ text: 'hi', turnId: 'a' } as never); await clock.advance(1_000); await settle()   // a write that hangs
+  await ui.press({ key: 'set-2' }); await clock.advance(1_000); await settle()   // off: the null waits behind it
+  await release()   // the first write is done, the null runs
+  await ui.press({ key: 'set-2' }); await clock.advance(2_000); await settle()   // on again
+  const rest = w.held; w.held = null
+  for (const r of rest) r()
+  await settle(); await clock.advance(3_000); await settle()
+  expect(last('inbox')).not.toBeNull()
+  await ui.unmount()
+})
+
+test('herdr: after a /clear neither the old context use nor the old plan file is told again', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000 })
+  ENGINE(on, [], {}, true, [], true)
+  const w = HERDR_HELD(on)
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  on('prompt.attachment', (_, e) => ({ text: e.text }))
+  on('fs.read', (_, e) => { if (e.path !== '/old-plan.md') throw new Error('ENOENT'); return { value: '# old plan' } })
+  let open = () => {}
+  on('tool.call', async (_, e) => { if (e.tool === 'ExitPlanMode') await new Promise<void>(r => { open = r }); return { result: 'ok' } })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.prompt.attachment({ type: 'plan_mode', text: 'x', origin: { kind: 'engine' }, detail: { reminder: 'full', planFilePath: '/old-plan.md', hasPlan: true } } as never)
+  await $.session.measure({ context: { percent: 85 }, rateLimits: [], changed: ['context'] } as never)
+  await clock.advance(2_000); await settle()
+  expect(w.docs.some(d => (d[1] as { context?: { usedPct: number } }).context?.usedPct === 85)).toBe(true)
+  await $.session.end({ reason: 'clear', sessionId: 's1' } as never)
+  w.docs.length = 0
+  await clock.advance(2_000); await settle()
+  const planning = $.tool.call({ tool: 'ExitPlanMode' } as never)
+  await clock.advance(2_000); await settle()
+  expect(JSON.stringify(w.docs)).not.toMatch(/usedPct|old plan/)
+  expect(w.docs.length).toBeGreaterThan(0)
+  open(); await planning
+})
+
 test('herdr down: a failed write is tried again after half a minute, not every second', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000 })
   ENGINE(on, [], {}, true, [], true)

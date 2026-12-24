@@ -14,7 +14,8 @@ const skip = process.platform === 'win32';
 const HC = `#!${process.execPath}
 const fs = require('node:fs'), file = process.env.HOME + '/docs.json', log = process.env.HOME + '/hc.log';
 if (process.argv[2] !== 'connect') process.exit(1);
-if (fs.existsSync(process.env.HOME + '/hc-down')) { console.error('no core here'); process.exit(1); }
+if (fs.existsSync(process.env.HOME + '/hc-down')) { fs.closeSync(0); console.error('no core here'); setTimeout(() => process.exit(1), 300); return; }
+if (fs.existsSync(process.env.HOME + '/hc-hang')) { fs.writeFileSync(process.env.HOME + '/hc-pid', String(process.pid)); setInterval(() => {}, 1000); return; }
 const load = () => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return {}; } };
 require('node:readline').createInterface({ input: process.stdin }).on('line', (l) => {
   const { id, method, params: p } = JSON.parse(l), docs = load(), d = docs[p.name] || { value: null, version: 0 };
@@ -104,6 +105,20 @@ test('outside herdr nothing is written, not even by hand', { skip }, (t) => {
   assert.deepEqual(w.writes(), []);
 });
 
+test('hc hangs: the check still answers with the reason, and leaves no hc behind', { skip }, (t) => {
+  const w = world(t);
+  writeFileSync(w.dir + '/hc-hang', '');
+  const r = w.go('herdr-activity.mjs', ['status', '--json']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(JSON.parse(r.stdout).error, /did not answer/);
+  assert.throws(() => process.kill(+readFileSync(w.dir + '/hc-pid', 'utf8'), 0));
+});
+
+test('Setup: herdr without a terminal id publishes nothing, and the row says so', { skip }, (t) => {
+  const [r] = JSON.parse(world(t).go('setup.mjs', ['status', '--json'], { HC_TERMINAL_ID: '' }).stdout).rows.filter((x) => x.group === 'herdr');
+  assert.equal(r.state, 'needs-you'); assert.match(r.why, /HC_TERMINAL_ID/);
+});
+
 test('Setup: one herdr row, ready when hc answers, else with what to do; none without herdr', { skip }, (t) => {
   const row = (w, extra) => { const r = w.go('setup.mjs', ['status', '--json'], extra); return JSON.parse(r.stdout).rows.filter((x) => x.group === 'herdr'); };
   const w = world(t), [ok] = row(w);
@@ -111,7 +126,7 @@ test('Setup: one herdr row, ready when hc answers, else with what to do; none wi
   assert.match(ok.why, /activity, inbox, quotas/);
   writeFileSync(w.dir + '/hc-down', '');
   const [down] = row(w);
-  assert.equal(down.state, 'needs-you'); assert.ok(down.fix?.text); assert.match(down.why, /does not answer/);
+  assert.equal(down.state, 'needs-you'); assert.ok(down.fix?.text); assert.match(down.why, /does not answer: .*no core here/);
   const [none] = row(world(t, { hc: false }));
   assert.equal(none.state, 'needs-you'); assert.ok(none.fix?.text); assert.match(none.why, /hc/);
   const out = { HC_TERMINAL_SOCKET: '', HC_TERMINAL_ID: '' };

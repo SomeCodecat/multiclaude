@@ -27,7 +27,7 @@ const HOUR = 3_600_000;
 
 // The models of today, without older generations. The lists are the cached ones, however old (the wallet refresh
 // renews AGY's): this runs before every job, and a slow CLI must not hold up the others.
-export function currentModels(have) {
+function currentModels(have) {
   const out = [];
   if (have.codex) for (const m of codexCurrent(codexCatalog())) out.push({ provider: 'codex', pool: 'codex', id: m.slug, efforts: m.efforts, stem: m.slug.replace(/-\d+(\.\d+)*/, '') });
   if (have.agy) for (const f of agyCurrent(agyModels({ ttlSec: Infinity, timeout: 3_000 }))) out.push({ provider: 'agy', ...f });

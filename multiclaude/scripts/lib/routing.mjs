@@ -87,7 +87,7 @@ export function saving(wallet, now = Date.now()) {
 }
 const fullest = (wallet) => (wallet || []).filter((w) => w.used >= FULL).sort((a, b) => (b.reset ?? Infinity) - (a.reset ?? Infinity))[0];
 
-export function effortFor(kind, efforts = []) {
+function effortFor(kind, efforts = []) {
   const have = REGULAR.filter((e) => efforts.includes(e));
   if (!have.length) return null;
   const upTo = REGULAR.indexOf(kind === 'small' ? 'medium' : kind === 'hard' ? 'xhigh' : 'high');

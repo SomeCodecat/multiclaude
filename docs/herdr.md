@@ -368,10 +368,10 @@ Drawing rules:
 
 A herdr pane that starts `wsl.exe … claude` passes on only the variables `WSLENV` names. With
 `HC_TERMINAL_SOCKET/u:HC_TERMINAL_ID/u:HC_SCOPE/u` in it, Claude Code in WSL knows it is inside herdr
-(no wallet rows, no pane opening by itself) and publishes `mc-activity-<terminal>` like any other
+(no wallet rows, no pane opening by itself) and publishes its three documents like any other
 session — through `hc.exe` (WSL interop), since the socket is a Windows named pipe
-(`\\.\pipe\herdr-core-…`) that a Linux `hc` cannot reach. The document lands in the Windows
-herdr-core under the pane's own terminal id. `/multiclaude:setup` (Windows, inside herdr) flags a
+(`\\.\pipe\herdr-core-…`) that a Linux `hc` cannot reach. They land in the Windows
+herdr-core, activity and inbox under the pane's own terminal id. `/multiclaude:setup` (Windows, inside herdr) flags a
 missing entry and `/multiclaude:setup apply` adds them to the user `WSLENV`; restart herdr afterwards.
 
 ## The mod's job (herdr-app side)

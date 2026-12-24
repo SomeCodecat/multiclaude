@@ -9,8 +9,8 @@ import { showTab } from '../window'
 import { TONES, cut, note, row } from './kit'
 import type { Key, Tone, Ui } from './kit'
 
-export const statusTone = (s: Job['status']): Tone => (s === 'running' ? 'warn' : s === 'done' ? 'good' : s === 'queued' || s === 'cancelled' ? 'neutral' : 'bad')
-export const statusMark = (s: Job['status']) => (s === 'running' ? '●' : s === 'queued' ? '○' : s === 'done' ? '✓' : s === 'cancelled' ? '–' : '✗')
+const statusTone = (s: Job['status']): Tone => (s === 'running' ? 'warn' : s === 'done' ? 'good' : s === 'queued' || s === 'cancelled' ? 'neutral' : 'bad')
+const statusMark = (s: Job['status']) => (s === 'running' ? '●' : s === 'queued' ? '○' : s === 'done' ? '✓' : s === 'cancelled' ? '–' : '✗')
 const who = (j: Job) => `${j.tier || j.model}${j.effort ? ' @' + j.effort : ''} · ${j.delegate}`
 
 function spentOn(list: Job[]): string {

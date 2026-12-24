@@ -42,20 +42,20 @@ type Picked = { order: Choice[]; left: { provider: string; why: string }[]; dele
 // `quotaHit` — a job of this chat that just ended QUOTA, which the cache may not know yet.
 export const quotaHit = new Map<string, { at: number; until: number }>()   // pool → refused at, blocked until (ms)
 export const QUOTA_HOLD_MS = 600_000   // a refusal that named no time
-export const NEAR_FULL = 90
+const NEAR_FULL = 90
 export type Headroom = {
   readAt?: Record<string, number> | null
   codex?: { windows?: { label: string; pct: number | null }[]; exhausted?: boolean; until?: number | null; source?: string } | null
   agy?: Record<string, { fiveHour: number | null; weekly: number | null; exhausted?: boolean; until?: number | null; fiveHourReset?: number | null; weeklyReset?: number | null }> | null
   vibe?: { pct: number | null; exhausted?: boolean; reset?: number | null } | null
 }
-export const untilText = (ms: number | null | undefined, now: number) => {
+const untilText = (ms: number | null | undefined, now: number) => {
   if (!ms || ms <= now) return ''
   const min = Math.round((ms - now) / 60_000), d = new Date(ms).toISOString()
   return ` until ${min < 24 * 60 ? d.slice(11, 16) + ' UTC' : d.slice(0, 10)} (in ${min < 90 ? min + ' min' : min < 48 * 60 ? Math.round(min / 60) + ' h' : Math.round(min / 1440) + ' d'})`
 }
 // → `out`: this wallet is empty (and until when) · `deny`: the same as a refusal · `note`, `near`: nearly empty.
-export async function walletGate($: EngineInterface, delegate: Job['delegate'], model: string, hasFallback: boolean, waitMs = 7_000): Promise<{ deny?: string; note?: string; near?: string; out?: { pool: string; text: string; until: number } }> {
+async function walletGate($: EngineInterface, delegate: Job['delegate'], model: string, hasFallback: boolean, waitMs = 7_000): Promise<{ deny?: string; note?: string; near?: string; out?: { pool: string; text: string; until: number } }> {
   if (delegate === 'pi' || delegate === 'claude') return {}
   const pool = delegate === 'agy' ? poolOf(model) : delegate
   let f: Headroom = {}
@@ -92,7 +92,7 @@ export async function walletGate($: EngineInterface, delegate: Job['delegate'], 
 }
 
 // A provider whose sign-in was missing a moment ago: not chosen again for 10 minutes.
-export const signedOut = new Map<string, number>()
+const signedOut = new Map<string, number>()
 
 const bytes = (t: string) => { let n = 0; for (const c of t) { const x = c.codePointAt(0) ?? 0; n += x < 0x80 ? 1 : x < 0x800 ? 2 : x < 0x10000 ? 3 : 4 } return n }
 // One choice at a time, and each sees the ones before it: several dispatches of one turn spread out.

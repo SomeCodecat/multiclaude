@@ -44,13 +44,13 @@ export async function priceAgent($: EngineInterface, id: string, u: TurnTokens) 
     await patchJob($, id, j => (isLive(j) ? j : { ...j, step: withCost(j.step, cost), proof: withCost(j.proof, cost) }))
   } catch { /* no figure for this row */ }
 }
-export const STEP_KEYS = ['command', 'file_path', 'pattern', 'url', 'query', 'description', 'path', 'label', 'skill', 'prompt'] as const
+const STEP_KEYS = ['command', 'file_path', 'pattern', 'url', 'query', 'description', 'path', 'label', 'skill', 'prompt'] as const
 export const stepOf = (e: Record<string, unknown>) => {
   const tool = String(e.tool ?? '').replace(/^mcp__([^_]+(?:_[^_]+)*)__/, '')
   const arg = STEP_KEYS.map(k => e[k]).find(v => typeof v === 'string' && v.trim()) as string | undefined
   return `${tool}${arg ? ' ' + arg.replace(/\s+/g, ' ').slice(0, 100) : ''}`
 }
-export const agentEnd = (status: string | undefined): Job['status'] | undefined =>
+const agentEnd = (status: string | undefined): Job['status'] | undefined =>
   status === 'completed' ? 'done' : status === 'failed' ? 'failed' : status === 'killed' ? 'cancelled' : undefined
 // Keep agent rows in step with $.agent.list(): a row whose turn.complete was missed ends,
 // a background agent woken again (SendMessage) runs again.

@@ -25,7 +25,7 @@ export async function autoReview($: EngineInterface, args: string[] = ['auto']) 
 }
 // As many tasks as the hardware gets through: a long line (a waiting shadow starts from the tree its
 // agent started from, --base), and big task texts too — hard tasks are where pi's limits show.
-export const SHADOW_WAITING = 12
+const SHADOW_WAITING = 12
 export const SHADOW_PROMPT_MAX = 150_000
 export const shadowParallel = (value: unknown = run.cfg.shadowParallel): number =>
   typeof value === 'number' && !Number.isNaN(value) ? Math.max(1, Math.min(8, Math.trunc(value))) : 1
@@ -63,7 +63,7 @@ export async function checkPi($: EngineInterface) {
 // agent's tier, decides how a shadow goes: medium finished nearly everything it was given, high got stuck on
 // 4 of 10 and spent 5–10× the tokens, low finished none (2026-11-15). The share on high keeps measuring it.
 export type Band = 'lo' | 'med' | 'hi'
-export const shadowBand = (n: number): Band => (n % 5 === 4 ? 'hi' : 'med')
+const shadowBand = (n: number): Band => (n % 5 === 4 ? 'hi' : 'med')
 // Subagents that get no shadow (nothing a coding model could repeat: the web, a hand-off to another CLI)
 // and the ones that only read.
 // The mc-* forwarders' runner asks for its own shadow, with the task text as the delegate gets it.

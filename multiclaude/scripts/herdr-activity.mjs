@@ -42,20 +42,24 @@ function hcSession() {
   });
   const fail = (why) => { dead = why; for (const w of waiting.values()) w({ error: { message: why } }); waiting.clear(); };
   child.on('error', (e) => fail(e.message));
-  child.on('close', () => fail('hc connect closed'));
+  child.stdin.on('error', () => { /* it is gone: 'close' says so */ });
+  let says = '';
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', (d) => { says = (says + d).slice(-500); });
+  child.on('close', () => fail(dead || says.trim().split('\n').pop() || 'hc connect closed'));
   const call = (method, params) => new Promise((resolve) => {
     if (dead) return resolve({ error: { message: dead } });
     const id = nextId++;
     waiting.set(id, resolve);
     child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
   });
-  return { call, close: () => { try { child.stdin.end(); } catch { /* gone */ } setTimeout(() => child.kill(), 500).unref(); } };
+  return { call, abort: (why) => { fail(why); child.kill('SIGKILL'); }, close: () => { try { child.stdin.end(); } catch { /* gone */ } setTimeout(() => child.kill(), 500).unref(); } };
 }
 
 // `next(current)` says what to write over the document as it is now; undefined = leave it.
 async function setDoc(name, next) {
   const hc = hcSession();
-  const timer = setTimeout(() => { console.error('herdr-activity: hc did not answer'); process.exit(1); }, 8000);
+  const timer = setTimeout(() => hc.abort('hc did not answer in 8 s'), 8000);
   try {
     for (let attempt = 0; attempt < 4; attempt++) {
       const got = await hc.call('doc.get', { name });

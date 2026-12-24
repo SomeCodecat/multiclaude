@@ -294,8 +294,8 @@ export async function probeCard($: EngineInterface) {
 // The model this chat is set to (read every tick, so /model counts at once) and
 // the ones its subagents ran on lately: `--using` keeps the login off an account
 // whose own window for one of them (e.g. Fable) is full.
-export const modelsSeen = new Map<string, number>()
-export const MODEL_FRESH_MS = 30 * 60_000
+const modelsSeen = new Map<string, number>()
+const MODEL_FRESH_MS = 30 * 60_000
 export function noteModel(m: unknown) {
   if (typeof m === 'string' && /^claude-|^(fable|mythos|opus|sonnet|haiku)\b/i.test(m)) modelsSeen.set(m, Date.now())
 }
@@ -319,17 +319,11 @@ export async function autoSwitchTick($: EngineInterface) {
 export function readWallets($: EngineInterface): Promise<Wallets | null> {
   return read($, wallets) as Promise<Wallets | null>
 }
-export function updateWallets($: EngineInterface, fn: (v: Wallets | null) => Wallets | null) {
-  return update($, wallets, fn)
-}
 export function readSetup($: EngineInterface): Promise<Setup | null> {
   return read($, setup) as Promise<Setup | null>
 }
 export function readUsage($: EngineInterface): Promise<Usage | null> {
   return read($, usage) as Promise<Usage | null>
-}
-export function updateUsage($: EngineInterface, fn: (v: Usage | null) => Usage | null) {
-  return update($, usage, fn)
 }
 export function readUsageView($: EngineInterface): Promise<UsageView> {
   return read($, usageView) as Promise<UsageView>

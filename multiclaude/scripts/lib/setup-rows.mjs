@@ -21,7 +21,7 @@ const ROOT = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.ur
 export const SETTINGS = path.join(HOME, '.claude', 'settings.json');
 const claudeFile = (...p) => readJson(path.join(HOME, '.claude', ...p));
 
-export const INSTALL = {
+const INSTALL = {
   codex: isWin ? 'npm install -g @openai/codex' : 'curl -fsSL https://chatgpt.com/codex/install.sh | sh',
   agy: isWin ? 'irm https://antigravity.google/cli/install.ps1 | iex' : 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
   vibe: 'uv tool install mistral-vibe',
@@ -186,7 +186,8 @@ async function herdrRows(fine, notes) {
   else {
     const r = await runAsync(process.execPath, [path.join(ROOT, 'scripts', 'herdr-activity.mjs'), 'status', '--json'], { timeout: 12_000 });
     let s = null; try { s = JSON.parse(r.stdout); } catch { /* no answer */ }
-    if (s?.answers) rows.push(row('herdr', 'herdr', 'herdr', 'ready', `${says}; nothing opens by itself here`));
+    if (s?.answers && !s.terminal) asked('HC_TERMINAL_ID is not set here, so nothing is published', paste('look for it', isWin ? 'set HC_' : 'env | grep HC_'));
+    else if (s?.answers) rows.push(row('herdr', 'herdr', 'herdr', 'ready', `${says}; nothing opens by itself here`));
     else asked(`hc does not answer${s?.error ? `: ${s.error}` : ''}`, paste('try it', 'hc connect'));
   }
   if (isWin && inHerdr() && which('wsl')) {

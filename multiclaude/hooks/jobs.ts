@@ -6,7 +6,7 @@ import { QUOTA_HOLD_MS, handOver, handing, latestId, quotaHit } from './dispatch
 import type { Pending, RunnerMeta } from './state'
 
 // ── the runner (timer context: outlives every dispatch) ──
-export async function runJob($: EngineInterface, p: Pending) {
+async function runJob($: EngineInterface, p: Pending) {
   started.set(p.id, p)
   try { await runOne($, p) } finally { started.delete(p.id) }
 }
@@ -339,7 +339,7 @@ export async function listAllJobs($: EngineInterface) {
   }
   return rows.length ? `${rows.length} job(s) in ${run.jobsDir} (answers in <id>.md, transcripts in <id>.log):\n${rows.join('\n')}` : 'no job files'
 }
-export function jobFileRow(m: RunnerMeta, now: number) {
+function jobFileRow(m: RunnerMeta, now: number) {
   const when = new Date(m.startedAt).toISOString().slice(0, 16).replace('T', ' ')
   return `${m.id} · ${when} · ${m.status} · ${m.delegate} ${jobModel(m)}${m.effort ? '@' + m.effort : ''} · ${fmtDur(Math.max(0, Math.round(((m.endedAt ?? now) - m.startedAt) / 1000)))} · ${m.label}${m.proof ? '\n    ' + m.proof : ''}`
 }

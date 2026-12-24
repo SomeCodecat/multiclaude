@@ -12,7 +12,7 @@ export const PANE = 'multiclaude'
 export const PANE_TITLE = 'multiclaude'
 export const MAX_RUNNING = 6
 export const WAKE_INLINE_CHARS = 6000
-export const LOG_KEEP = 400
+const LOG_KEEP = 400
 export const TAIL_LINES = 15
 // Change the tag when a job's fields change: it declines what an earlier
 // version stored, which outlives a reload.
@@ -26,8 +26,8 @@ export type HerdrDoc = 'activity' | 'inbox' | 'status'
 // a change inside it is written by the tick. `rest`: seconds the tick lets pass before the next write: after a failed
 // one (no hc, herdr-core down), and between two of the machine's status. `chain`: writes
 // go out in order, so a late one never lands after the null at the end.
-export type DocState = { on: boolean; sent: string; busy: boolean; dirty: boolean; wroteAt: number; rest: number; gap: number; chain: Promise<unknown> }
-const docState = (gap: number): DocState => ({ on: false, sent: '', busy: false, dirty: false, wroteAt: 0, rest: 0, gap, chain: Promise.resolve() })
+export type DocState = { on: boolean; sent: string; busy: boolean; writes: number; dirty: boolean; wroteAt: number; rest: number; gap: number; chain: Promise<unknown> }
+const docState = (gap: number): DocState => ({ on: false, sent: '', busy: false, writes: 0, dirty: false, wroteAt: 0, rest: 0, gap, chain: Promise.resolve() })
 export const DEFAULT_SETTINGS: Settings = { openOnOrchestrate: true, openOnDispatch: true, autoClose: 0, show: 'all', tail: 2, steer: 'advise' }
 export const settings = atom({ plugin: 'multiclaude', key: 'settings' } as const, DEFAULT_SETTINGS, { shape: 'settings-2' })
 export const view = atom({ plugin: 'multiclaude', key: 'view' } as const, { tab: 'models' } as View, { shape: 'view-2' })
@@ -181,7 +181,7 @@ export type RunnerMeta = {
   project?: string | null
   cwd?: string | null
 }
-export const dirKey = (d: string) => d.replace(/[\\/]+$/, '')
+const dirKey = (d: string) => d.replace(/[\\/]+$/, '')
 export const otherDir = (cwd?: string | null, project: string | null | undefined = run.myProject) =>
   cwd && dirKey(String(cwd)) !== dirKey(project || '') ? String(cwd) : undefined
 // As the pane writes it: relative under the project, else the last three folders.
@@ -272,6 +272,7 @@ export const run = {
   walletsNextAt: 0,
   // The documents for herdr (herdr.ts): which ones this chat may keep (asked once at session.start), and each one's state.
   herdrDocs: [] as HerdrDoc[],
+  herdrEnded: false,   // the session is over: nothing is written any more
   docs: { activity: docState(400), inbox: docState(1000), status: docState(0) } as Record<HerdrDoc, DocState>,
   mainLabel: 'chat',
   ctxPct: undefined as number | undefined,

@@ -12,7 +12,7 @@ const ON_OFF: Opt[] = [['on', 'on'], ['off', 'off']]
 const on = (b: boolean) => (b ? 'on' : 'off')
 
 // Every setting: its number, its value now, and the values a press goes round. The pane and the text print read this.
-export function settingLines(s: Settings): Line[] {
+function settingLines(s: Settings): Line[] {
   const lines: Line[] = [
     { n: '1', name: 'herdr: what each agent does', now: on(s.herdrActivity !== false), opts: ON_OFF, set: v => ({ herdrActivity: v === 'on' }), herdr: true },
     { n: '2', name: 'herdr: inbox', now: on(s.herdrInbox !== false), opts: ON_OFF, set: v => ({ herdrInbox: v === 'on' }), herdr: true },
