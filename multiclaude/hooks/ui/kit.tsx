@@ -13,7 +13,7 @@ export const KEYS = {
   back: ['b', 'back'], refresh: ['r', 'refresh'], period: ['p', 'period'], split: ['i', 'in / out'],
   clear: ['c', 'clear finished'], cancel: ['x', 'cancel'], extend: ['e', '+5 min'], auto: ['a', 'auto-switch'],
   review: ['g', 'ask for a review'], rules: ['u', 'rules'], shadows: ['s', 'shadows'], parallel: ['n', 'at once'],
-  delegation: ['d', 'delegation'], fix: ['f', 'fix all'], checks: ['v', 'all checks'],
+  turn: ['m', 'by model'], delegation: ['o', 'delegation'], fix: ['f', 'fix all'], checks: ['v', 'all checks'],
 } as const
 export type Action = keyof typeof KEYS
 export type Key = { do: Action; label?: string; onPress: () => void }

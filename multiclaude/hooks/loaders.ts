@@ -1,6 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
-import type { Job, Wallets, PiSpend, Usage, UsageRow, UsagePeriod, UsageView, Setup } from '../types'
+import type { Job, Wallets, PiSpend, Usage, UsageRow, UsagePeriod, UsageView, Routing, Setup } from '../types'
 import { isAgentRow } from './agents'
 import { checkMascots } from './herdr'
 import { readAddons } from './shadows'
@@ -177,6 +177,33 @@ export async function runSetupAsked($: EngineInterface, id: string, args: string
   await update($, setup, s => ({ ...(s ?? EMPTY_SETUP), busy: undefined, note })).catch(() => undefined)
   await syncAddons($, args)
   await refreshSetup($)
+}
+// ── Models tab: `routing.mjs --json`, from the figures the wallet hook keeps (no network, ~50 ms).
+export const routing = atom({ plugin: 'multiclaude', key: 'routing' } as const, null as Routing | null, { shape: 'routing-1' })
+export function readRouting($: EngineInterface): Promise<Routing | null> {
+  return read($, routing) as Promise<Routing | null>
+}
+/** routing.mjs, told which chat and project it is for. */
+export async function runRouting($: EngineInterface, args: string[], timeoutMs = 15_000) {
+  const env = { ...(run.mySession ? { MC_SESSION_ID: run.mySession } : {}), ...(run.myProject ? { MC_PROJECT_DIR: run.myProject } : {}) }
+  return $.process.run(['node', `${$.plugin.root}/scripts/routing.mjs`, ...args], { timeoutMs, ...(Object.keys(env).length ? { env } : {}) })
+}
+export async function refreshRouting($: EngineInterface) {
+  try {
+    const r = await runRouting($, ['--json'])
+    if (r.exitCode !== 0) throw new Error(r.stderr.trim().split('\n').pop() || `exit ${r.exitCode}`)
+    const j = JSON.parse(r.stdout) as Routing
+    await update($, routing, () => j)
+  } catch (err) {
+    const error = err instanceof Error ? err.message : String(err)
+    await update($, routing, s => ({ ...(s ?? { asOf: '', delegation: { on: true, by: 'default' as const }, kinds: {}, models: [] }), error })).catch(() => undefined)
+  }
+}
+/** The Models tab's switch: for this project, here and in every chat of it. */
+export async function switchDelegation($: EngineInterface, on: boolean) {
+  const r = await runRouting($, ['delegation', on ? 'on' : 'off', ...(run.myProject ? ['--cwd', run.myProject] : [])]).catch(() => null)
+  $.ui.toast(r?.exitCode === 0 ? `Delegation is ${on ? 'on' : 'off'} for this project` : `Delegation could not be switched: ${(r?.stderr ?? '').trim().split('\n').pop() || 'the script did not start'}`)
+  await refreshRouting($)
 }
 // ── Usage tab: tracker.mjs scans what
 // the CLIs recorded (incremental) and reports tokens + ≈ API list-price spend per

@@ -7,6 +7,7 @@ import { helpTab } from './help'
 import { jobsTab } from './jobs'
 import { frame, note } from './kit'
 import type { TabView, Ui } from './kit'
+import { modelsTab } from './models'
 import { resultsTab } from './results'
 import { settingsTab } from './settings'
 import { setupTab } from './setup'
@@ -17,6 +18,7 @@ import { walletsTab } from './wallets'
 // Named calls: the engine follows `$` only into a function it can see.
 function draw($: EngineInterface, e: PaneRender, ui: Ui, tab: Tab): Promise<TabView> {
   switch (tab) {
+    case 'models': return modelsTab($, e, ui)
     case 'wallets': return walletsTab($, e, ui)
     case 'usage': return usageTab($, e, ui)
     case 'results': return resultsTab($, e, ui)

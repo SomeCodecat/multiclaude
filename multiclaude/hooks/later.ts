@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 import { reviewFailures, reviewPairs } from './commands'
-import { rateRun, refreshSetup, refreshUsage, refreshWallets, runSetupAsked } from './loaders'
+import { rateRun, refreshSetup, refreshUsage, refreshWallets, runSetupAsked, switchDelegation } from './loaders'
 import { checkPi } from './shadows'
 import { run, syncSteer, syncWalletRows } from './state'
 
@@ -17,6 +17,7 @@ export function runLater($: EngineInterface) {
     else if (x.do === 'check-pi') void checkPi($)
     else if (x.do === 'wallet-rows') void syncWalletRows($)
     else if (x.do === 'steer') void syncSteer($)
+    else if (x.do === 'delegation') void switchDelegation($, x.on)
     else if (x.do === 'look') void refreshSetup($, { fresh: true })
     else if (x.do === 'setup') void runSetupAsked($, x.id, x.args)
   }

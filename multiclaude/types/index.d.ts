@@ -66,7 +66,7 @@ export type Settings = {
 }
 
 /** The window's tabs. `shadows` only with the pi add-on. */
-export type Tab = 'jobs' | 'wallets' | 'usage' | 'results' | 'settings' | 'setup' | 'help' | 'shadows'
+export type Tab = 'models' | 'jobs' | 'wallets' | 'usage' | 'results' | 'settings' | 'setup' | 'help' | 'shadows'
 /** What the window shows: the tab, and the row opened on it (a job, a shadow pair). */
 export type View = { tab: Tab; id?: string }
 
@@ -136,8 +136,18 @@ export type Setup = {
   error?: string
 }
 
+/** The Models tab: `routing.mjs --json`. */
+export type Routing = {
+  asOf: string
+  delegation: { on: boolean; by: 'chat' | 'CLAUDE.md' | 'flag' | 'default'; file?: string; project?: string }
+  /** Per kind of work: who takes the next job, then who takes over; `left`: who cannot, and why. */
+  kinds: Record<string, { what: string; order: { provider: string; name: string; model: string; effort: string | null; rating: number; own: number; passed: number; why: string }[]; left: { provider: string; why: string }[] }>
+  models: { id: string; provider: string; name: string; good: string; watch: string; ratings?: Record<string, number>; thin?: string[]; people?: number; current: boolean }[]
+  error?: string
+}
+
 declare module 'claude-code' {
   interface PluginState {
-    multiclaude: { jobs: Shaped<Job[]>; settings: Shaped<Settings>; view: Shaped<View>; cleared: Shaped<number>; wallets: Shaped<Wallets | null>; usage: Shaped<Usage | null>; usageView: Shaped<UsageView>; setup: Shaped<Setup | null> }
+    multiclaude: { jobs: Shaped<Job[]>; settings: Shaped<Settings>; view: Shaped<View>; cleared: Shaped<number>; wallets: Shaped<Wallets | null>; usage: Shaped<Usage | null>; usageView: Shaped<UsageView>; setup: Shaped<Setup | null>; routing: Shaped<Routing | null> }
   }
 }

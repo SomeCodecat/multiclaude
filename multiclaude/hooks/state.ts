@@ -23,7 +23,7 @@ export const jobs = atom({ plugin: 'multiclaude', key: 'jobs' } as const, [] as 
 export const SETTINGS_KEY = 'settings'
 export const DEFAULT_SETTINGS: Settings = { openOnOrchestrate: true, openOnDispatch: true, autoClose: 0, show: 'all', tail: 2, steer: 'advise' }
 export const settings = atom({ plugin: 'multiclaude', key: 'settings' } as const, DEFAULT_SETTINGS, { shape: 'settings-2' })
-export const view = atom({ plugin: 'multiclaude', key: 'view' } as const, { tab: 'jobs' } as View, { shape: 'view-2' })
+export const view = atom({ plugin: 'multiclaude', key: 'view' } as const, { tab: 'models' } as View, { shape: 'view-2' })
 // When "clear finished" was last pressed: the scan no longer folds in a job file
 // that had ended by then (the files stay on disk for dispatch_status).
 export const cleared = atom({ plugin: 'multiclaude', key: 'cleared' } as const, 0, { shape: 'cleared-1' })
@@ -210,7 +210,7 @@ export function updateCleared($: EngineInterface, fn: (v: number) => number) {
 }
 /** Something a key press asks for. The tick does it (later.ts). */
 export type Later = { do: 'wallets' | 'review-pairs' | 'check-pi' | 'wallet-rows' | 'steer' | 'look' } | { do: 'account'; said: string; args: string[] }
-  | { do: 'usage'; period: UsagePeriod; scan?: boolean } | { do: 'review-failures'; period: UsagePeriod } | { do: 'rate'; id: string; grade: string } | { do: 'setup'; id: string; args: string[] }
+  | { do: 'usage'; period: UsagePeriod; scan?: boolean } | { do: 'review-failures'; period: UsagePeriod } | { do: 'rate'; id: string; grade: string } | { do: 'setup'; id: string; args: string[] } | { do: 'delegation'; on: boolean }
 export const later = (x: Later) => { run.later.push(x) }
 // What the module instance keeps while it runs. One object, because a module cannot assign to another
 // module's variables.
@@ -219,9 +219,10 @@ export const run = {
   // the keyboard at its last draw, and when this module last opened it.
   cfg: DEFAULT_SETTINGS as Settings,
   paneFocused: false,
-  tab: 'jobs' as Tab,   // the tab last up in this session: a bare /multiclaude opens it again
+  tab: 'models' as Tab,   // the tab last up in this session: a bare /multiclaude opens it again
   later: [] as Later[],
   clearedAt: 0,
+  byModel: false,   // the Models tab: model → work instead of work → models
   tabDue: null as Tab | null,   // the tab just opened: the tick reads its figures at once
   paneOpenedAt: 0,
   // Setup tab: ticks until it is read again (Infinity = the tab is not up), what a press asked for, and `v`.

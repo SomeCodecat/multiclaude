@@ -36,6 +36,8 @@ export function delegation({ cwd, session, env = process.env } = {}) {
 // Switch the project (or, with `session`, only that chat) → the state afterwards.
 export function setDelegation(on, { cwd, session, env = process.env } = {}) {
   if (session) {
+    const all = delegation({ cwd, session: '', env });
+    if (on && all.on) return all;   // nothing to override
     const dir = chats(env);
     mkdirSync(dir, { recursive: true });
     for (const f of readdirSync(dir)) if (Date.now() - mtimeMs(path.join(dir, f)) > 14 * 86_400_000) rmSync(path.join(dir, f), { force: true });
@@ -43,7 +45,7 @@ export function setDelegation(on, { cwd, session, env = process.env } = {}) {
     return delegation({ cwd, session, env });
   }
   const set = readJson(flags(env)) || {}, now = delegation({ cwd, session: '', env });
-  if (on) { if (now.by === 'flag') delete set[now.project]; } else set[real(cwd || project(env) || process.cwd())] = { delegate: false };
+  if (on) { if (now.by === 'flag') delete set[now.project]; } else { set[real(cwd || project(env) || process.cwd())] = { delegate: false }; if (chat(env)) rmSync(chatFile(chat(env), env), { force: true }); }
   mkdirSync(path.dirname(flags(env)), { recursive: true });
   writeAtomic(flags(env), JSON.stringify(set, null, 2) + '\n');
   return delegation({ cwd, session: '', env });

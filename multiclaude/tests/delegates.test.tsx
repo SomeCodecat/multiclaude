@@ -28,6 +28,7 @@ test('session start registers the tools and the three typed commands, two of the
 
 test('the empty pane explains itself on every surface', async $ => {
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
+    await $.command.run({ command: 'multiclaude', args: 'jobs' })
     const ui = await $.ui.mount({ ...PANE, surface })
     const row = await ui.find({ type: 'Text', text: /No jobs in this chat yet/ })
     expect(row).toBeDefined()
@@ -36,7 +37,8 @@ test('the empty pane explains itself on every surface', async $ => {
 })
 
 test('a value an earlier version stored is declined', async ($, on) => {
-  on('state.get', () => ({ value: { value: [{ id: 'x', delegate: 'agy' }], version: 1 } }))
+  on('state.get', (_, e, next) => (JSON.stringify(e).includes('"jobs"') ? { value: { value: [{ id: 'x', delegate: 'agy' }], version: 1 } } : next(e)))
+  await $.command.run({ command: 'multiclaude', args: 'jobs' })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect((await ui.find({ type: 'Text', text: /No jobs in this chat yet/ }))).toBeDefined()
   await ui.unmount()
@@ -332,6 +334,7 @@ test('clear finished keeps a runner job file from folding the row back in', asyn
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
   await $.tool.call({ tool: 'mcp__multiclaude__dispatch_status' } as never)
+  await $.command.run({ command: 'multiclaude', args: 'jobs' })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await ui.find({ type: 'Button', text: /old review/ })).toBeDefined()
   await ui.press({ key: 'clear' })
@@ -526,6 +529,7 @@ test('agent.spawn passes the steered model to the engine and keeps the resolved 
   await $.agent.spawn(request as never)
   expect(passed.length).toBe(1)
   expect(passed[0]).toMatchObject({ ...request, model: 'haiku' })
+  await $.command.run({ command: 'multiclaude', args: 'jobs' })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: /claude-haiku-5-5/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /started · steered fable → haiku/ })).toBeDefined()
@@ -554,6 +558,7 @@ test('Claude subagents get a row: steps from their tool calls, ended by their la
   await $.agent.spawn({ ...base, description: 'forward to codex', prompt: '--model x do it', subagentType: 'multiclaude:mc-codex' } as never)
   await $.tool.call({ tool: 'Grep', pattern: 'refreshToken', agentId: 'ag-map-the-auth-flow' } as never)
 
+  await $.command.run({ command: 'multiclaude', args: 'jobs' })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await ui.find({ type: 'Button', text: /map the auth flow ·Explore/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /claude-sonnet-5-5/ })).toBeDefined()
@@ -743,6 +748,7 @@ test('a Vibe runner job shows its tier, details and family and publishes its id 
   await clock.advance(3_000)
   const actor = docs.at(-1)!.actors.find(a => a.kind === 'vibe')!
   expect([actor.model, actor.tier, actor.family]).toEqual([meta.model, meta.tier, meta.family])
+  await $.command.run({ command: 'multiclaude', args: 'jobs' })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: /oak-fast @high · vibe/ })).toBeDefined()
   await ui.press({ key: 'open-jtree' })

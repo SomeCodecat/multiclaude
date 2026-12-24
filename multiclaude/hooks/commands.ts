@@ -13,7 +13,7 @@ const say = (text: string): Said => ({ text, isTextDisplayOnly: true })
 export const COMMAND_FAILED: Said = say('multiclaude: the command failed. /multiclaude help lists what there is; claude --debug shows why.')
 
 export const COMMANDS = [
-  { name: 'multiclaude', description: 'Open the multiclaude window: jobs, wallets, usage, results, settings, setup, help', argumentHint: '[tab]', immediate: true as const },
+  { name: 'multiclaude', description: 'Open the multiclaude window: models, jobs, wallets, usage, results, settings, setup, help', argumentHint: '[tab]', immediate: true as const },
   // the names from before 3.0: they open their tab
   { name: 'delegates', description: 'The Jobs tab of /multiclaude', immediate: true as const, isHidden: true as const },
   { name: 'wallets', description: 'The Wallets tab of /multiclaude', immediate: true as const, isHidden: true as const },

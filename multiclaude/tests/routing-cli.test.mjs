@@ -91,6 +91,7 @@ test('the delegation switch: per project, from any folder below it, CLAUDE.md wi
   mkdirSync(sub, { recursive: true });
   const state = (extra = {}, ...a) => JSON.parse(h.go('routing.mjs', ['delegation', 'status', '--json', ...a], extra).stdout);
   assert.deepEqual([state().on, state().by], [true, 'default']);
+  assert.equal(h.json('delegation', 'on', '--session', 's0', '--json').by, 'default');   // nothing to override
   h.json('delegation', 'off', '--json');
   assert.deepEqual([state().on, state().by], [false, 'flag']);
   assert.equal(state({}, '--cwd', sub).on, false);
@@ -98,6 +99,8 @@ test('the delegation switch: per project, from any folder below it, CLAUDE.md wi
   assert.match(h.go('probe.mjs', []).stdout, /orchestrate: OFF/);
   h.json('delegation', 'on', '--session', 's1', '--json');
   assert.deepEqual([state({ MC_SESSION_ID: 's1' }).on, state({ MC_SESSION_ID: 's1' }).by, state().on], [true, 'chat', false]);
+  h.go('routing.mjs', ['delegation', 'off'], { MC_SESSION_ID: 's1' });   // switched off from that chat: it counts there too
+  assert.equal(state({ MC_SESSION_ID: 's1' }).on, false);
   h.json('delegation', 'on', '--json');
   assert.deepEqual([state().on, state().by], [true, 'default']);
   assert.equal(existsSync(file) && readFileSync(file, 'utf8').includes('false'), false);

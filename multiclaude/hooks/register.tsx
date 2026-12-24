@@ -30,7 +30,7 @@ import { MASCOT_HOLD_MS, actorOf, actors, checkInbox, checkMascots, inboxCallEnd
 import { enqueueDispatch, latestId } from './dispatch'
 import { answerOf, cancelJob, extendJob, jobFileStatus, listAllJobs, maybeAutoClose, pump, resultLines, scanRunnerJobs, transcriptOf } from './jobs'
 import type { DispatchInput } from './dispatch'
-import { ONBOARDED, ONBOARD_TEXT, PERIOD_ORDER, USAGE_VIEW_KEY, autoSwitchTick, noteModel, probeCard, runScript, forget, updateUsageView, readAsked } from './loaders'
+import { ONBOARDED, ONBOARD_TEXT, PERIOD_ORDER, USAGE_VIEW_KEY, autoSwitchTick, noteModel, probeCard, runRouting, runScript, forget, updateUsageView, readAsked } from './loaders'
 import { NO_SHADOW, READ_ONLY_AGENT, autoReview, checkPi, enqueueShadow, recordReference, readAddons, shadowed, shadowedOnce, shadowsOn, structuredOut } from './shadows'
 import { DEFAULT_SETTINGS, SETTINGS_KEY, TAIL_LINES, answers, briefOf, costText, fmtDur, hardKill, isLive, logPush, patchJob, queue, readJobs, run, running, summary, syncSettings, syncSteer, syncWalletRows, updateJobs, updateSettings, withCost } from './state'
 import { CANCEL_DESCRIPTION, EXTEND_DESCRIPTION, STATUS_DESCRIPTION, dispatchDescription, gradeDescription, inputSchema } from './tools'
@@ -162,6 +162,8 @@ export const register: Register = on => {
     orchestrateAsked($)
     if ((e.args ?? '').trim()) return next(e)
     const root = $.plugin.root
+    // Asked for by name: on for this chat, whatever the project's switch says.
+    const d = run.mySession ? await runRouting($, ['delegation', 'on', '--session', run.mySession, '--json', ...(run.myProject ? ['--cwd', run.myProject] : [])]).then(r => JSON.parse(r.stdout) as { by?: string }, () => null).catch(() => null) : null
     const [full, card] = await Promise.all([
       runScript($, 'probe.mjs', [], 'probing delegates…', 120_000),
       probeCard($),
@@ -179,7 +181,7 @@ export const register: Register = on => {
       (underWay ? " This covers the work already under way in this conversation: when the person's next message continues it, split what is left across the delegates and dispatch it without asking first." : '')
     return {
       isTextDisplayOnly: true,   // the person's card; `context` is what the model reads
-      text: `${card ? card + '\n\n' : ''}Orchestration is on for this chat (no model turn spent): your next message is routed to the delegates.`,
+      text: `${card ? card + '\n\n' : ''}Orchestration is on for this chat${d?.by === 'chat' ? ' (off for the project)' : ''} (no model turn spent): your next message is routed to the delegates.`,
       context: [`${intro}\n\n${probe}\n\n${skill}`],
     }
   }).catch(($, e, next) => ((e.args ?? '').trim() ? next(e) : COMMAND_FAILED))

@@ -13,6 +13,7 @@ const engine = (on: On, scripts: (argv: string) => Answer | undefined = () => un
   on('tool.register', (_, e) => ({ value: { tool: `mcp__multiclaude__${e.name}` } }))
   on('command.register', (_, e) => { commands[e.name] = e as never; return { value: { command: e.name } } })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.id', () => ({ value: 's1' }))
   if (!o.ownClock) on('clock.every', () => ({ value: undefined }))
   on('store.get', (_, e) => ({ value: e.key === 'onboarded' ? 1 : stored[e.key] }))
   on('store.set', (_, e) => { stored[e.key] = e.value; return { value: undefined } })
@@ -38,7 +39,7 @@ const line = async (ui: unknown, key: string) => (await (ui as Ui).find({ type: 
 const all = async (ui: unknown) => (await (ui as Ui).findAll({ type: 'Text' } as never)).map(t => t.text ?? '').join('\n')
 const has = async (ui: unknown, re: RegExp) => { for (let i = 0; i < 60; i++) { if (re.test(await all(ui))) return true; await sleep(5) } return false }
 
-const TABS = ['jobs', 'wallets', 'usage', 'results', 'settings', 'setup', 'help', 'shadows']
+const TABS = ['models', 'jobs', 'wallets', 'usage', 'results', 'settings', 'setup', 'help', 'shadows']
 
 test('every tab has the same header and a last line with its keys, at 60 and at 140 columns', async ($, on) => {
   engine(on)
@@ -358,4 +359,70 @@ test('setup: the tenth row has the key 0, the ones after it say what to type', a
   const keys = (await (ui as unknown as Ui).findAll({ type: 'Button' } as never)).map(b => b.props?.hotkey).filter(k => /^\d$/.test(String(k)))
   expect(keys).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'])
   await ui.unmount()
+})
+
+const choice = (provider: string, name: string, rating: number, x: object = {}) => ({ provider, pool: provider, model: name.toLowerCase(), name, effort: 'high', rating, own: 0, passed: 0, why: `${rating} of 100 for review`, ...x })
+const ROUTING = (d: object = { on: true, by: 'default' }) => JSON.stringify({
+  asOf: '2026-12-24', delegation: d,
+  kinds: { review: { what: 'code and design review', order: [choice('agy', 'Gem X', 93, { own: 11, passed: 10, why: '93 of 100 for review, 11 own grades · its turn' }), choice('codex', 'GPT X', 91)], left: [{ provider: 'vibe', why: 'its quota is full until Monday' }] },
+    ui: { what: 'user interfaces', order: [], left: [{ provider: 'vibe', why: 'its quota is full until Monday' }] } },
+  models: [
+    { id: 'gem-x', provider: 'agy', name: 'Gem X', good: 'reading a lot', watch: 'long edits', ratings: { review: 93, ui: 60 }, thin: ['ui'], people: 20, current: true },
+    { id: 'new', provider: 'vibe', name: 'New One', good: 'cheap', watch: 'hard work', current: true },
+    { id: 'old', provider: 'codex', name: 'Old One', good: 'x', watch: 'y', ratings: { review: 50 }, thin: [], people: 3, current: false }],
+})
+
+test('Models: who does what now and why, the own record, who is left out; m turns it round, o switches delegation for the project', async ($, on) => {
+  const clock = mock.clock(on)
+  let d: object = { on: true, by: 'default' }
+  const { ran } = engine(on, a => {
+    if (a.startsWith('routing.mjs delegation')) { d = / off\b/.test(a) ? { on: false, by: 'flag', project: '/w' } : { on: true, by: 'default' }; return JSON.stringify(d) }
+    return a.startsWith('routing.mjs --json') ? ROUTING(d) : ''
+  }, { ownClock: true })
+  await $.session.start(start)
+  await $.command.run({ command: 'multiclaude', args: 'models' } as never)
+  await clock.advance(1_000)
+  const ui = await $.ui.mount(at(100) as never)
+  expect(await has(ui, /Gem X/)).toBe(true)
+  expect(await line(ui, 'state')).toMatch(/delegation on.*2026-12-24/)
+  expect(await line(ui, 'row-review-0')).toMatch(/Gem X +93 +10 of 11 passed +next: its turn/)
+  expect(await line(ui, 'row-review-1')).toMatch(/GPT X +91/)
+  const text = await all(ui)
+  expect(text).toMatch(/Vibe +its quota is full until Monday/)
+  expect(text).toMatch(/nobody has room/)
+  expect(text).toMatch(/Stays with Claude/)
+  await ui.press({ key: 'turn' })
+  const turned = await all(ui)
+  expect(turned).toMatch(/reading a lot/)
+  expect(turned).toMatch(/watch out: long edits/)
+  expect(turned).toMatch(/review 93 · ui 60\?/)
+  expect(turned).toMatch(/New One\n?[\s\S]*not rated yet/)
+  expect(turned).not.toMatch(/Old One/)
+  await ui.press({ key: 'delegation' })
+  await clock.advance(1_000)
+  expect(ran.some(a => a.startsWith('routing.mjs delegation off'))).toBe(true)
+  await clock.advance(1_000)
+  expect(await line(ui, 'state')).toMatch(/delegation off/)
+  await ui.unmount()
+})
+
+test('Models: switched off in CLAUDE.md, the tab names the file and offers no switch', async ($, on) => {
+  engine(on, a => (a.startsWith('routing.mjs --json') ? ROUTING({ on: false, by: 'CLAUDE.md', file: '/w/CLAUDE.md' }) : ''))
+  await $.session.start(start)
+  await $.command.run({ command: 'multiclaude', args: 'models' } as never)
+  const ui = await $.ui.mount(at(100) as never)
+  expect(await has(ui, /\/w\/CLAUDE\.md says "orchestrate: off"/)).toBe(true)
+  expect(await (ui as unknown as Ui).find({ type: 'Button', key: 'delegation' } as never)).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a bare /multiclaude:orchestrate switches delegation on for this chat only', async ($, on) => {
+  const { ran } = engine(on, a => (a.startsWith('routing.mjs delegation') ? '{"on":true,"by":"chat"}' : a.startsWith('probe.mjs') ? 'card' : ''))
+  on('fs.read', () => ({ value: 'the skill' }))
+  await $.session.start(start)
+  const r = await $.command.run({ command: 'multiclaude:orchestrate' } as never) as { text?: string }
+  const i = ran.findIndex(a => /^routing\.mjs delegation on --session \S+/.test(a))
+  expect(i).toBeGreaterThanOrEqual(0)
+  expect(ran.findIndex(a => a.startsWith('probe.mjs'))).toBeGreaterThan(i)
+  expect(String(r.text)).toMatch(/off for the project/)
 })

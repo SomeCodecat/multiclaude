@@ -1,6 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 import type { Job } from '../types'
 import { pump } from './jobs'
+import { runRouting } from './loaders'
 import { SHADOW_PROMPT_MAX, enqueueShadow, reviewJobs, shadowQueue, shadowWaiting, shadowsOn } from './shadows'
 import { autoOpen, briefOf, delegateOf, isLive, otherDir, patchJob, poolOf, queue, readJobs, run, shortId, started, updateJobs } from './state'
 import type { Delegate, Pending, Spec } from './state'
@@ -101,7 +102,7 @@ async function pick($: EngineInterface, s: Spec, id: string): Promise<Picked | n
   const now = Date.now()
   for (const [k, t] of quotaHit) if (t.until <= now) quotaHit.delete(k)
   for (const [k, t] of signedOut) if (t <= now) signedOut.delete(k)
-  const argv = ['node', `${$.plugin.root}/scripts/routing.mjs`, 'pick', s.kind]
+  const argv = ['pick', s.kind]
   if (s.edits) argv.push('--edit')
   if (s.sensitive) argv.push('--sensitive')
   if (s.reviewOf) argv.push('--review-of', s.reviewOf)
@@ -118,8 +119,7 @@ async function pick($: EngineInterface, s: Spec, id: string): Promise<Picked | n
     const live = [...queue, ...started.values()].filter(p => p.spec?.auto).map(p => [p.id, { delegate: p.delegate, work: p.spec?.kind ?? '' }] as const)
     const pending = [...new Map([...live, ...reserved])].filter(([k]) => k !== id).map(([k, v]) => `${k}:${v.delegate}:${v.work}`)
     if (pending.length) argv.push('--pending', pending.join(','))
-    const env = { ...(run.mySession ? { MC_SESSION_ID: run.mySession } : {}), ...(run.myProject ? { MC_PROJECT_DIR: run.myProject } : {}) }
-    const r = await $.process.run(argv, { timeoutMs: 6_000, ...(Object.keys(env).length ? { env } : {}) })
+    const r = await runRouting($, argv, 6_000)
     const p = JSON.parse(r.stdout) as Picked
     if (p.order[0]) reserved.set(id, { delegate: p.order[0].provider, work: s.kind })
     return p
