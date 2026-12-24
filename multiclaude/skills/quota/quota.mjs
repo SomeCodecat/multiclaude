@@ -37,7 +37,7 @@ if (!cx.ok) {
   if (cx.sessionTokens != null) det.push(`session ${nfmt(cx.sessionTokens)} tok`);
   if (cx.credits && cx.credits.has_credits) det.push(`credits ${cx.credits.unlimited ? 'unlimited' : cx.credits.balance}`);
   if (det.length) p('    ' + det.join('  · '));
-  if (cx.source === 'logs') p(`    from the last Codex run — live read failed: ${cx.liveError}`);
+  if (cx.liveError) p(`    ${cx.source === 'logs' ? 'from the last Codex run' : `as of ${new Date(cx.readAt).toISOString().slice(11, 16)} UTC`} — live read failed: ${cx.liveError}`);
   if (cx.resets) p(`    ${cx.resets.count} free limit reset${cx.resets.count === 1 ? '' : 's'} available${Number.isFinite(cx.resets.expiresAt) ? `, expires in ${fmtDur((cx.resets.expiresAt - Date.now()) / 1000)}` : ''} (use it in Codex)`);
 }
 const cb = resolveCodexBands(codexCatalog());
@@ -111,7 +111,7 @@ if (ag.proactive) {
       p(barLine(wl, st.exhausted ? FULL : bar(w.pct), `${Math.round(w.pct)}%`, (st.exhausted ? 'EXHAUSTED · ' : '') + rs(w.resetSec)));
     }
   };
-  if (ag.stale) p(`    as of ${new Date(ag.readAt).toISOString().slice(11, 16)} UTC — agy /usage unavailable: ${ag.stale}`);
+  if (ag.stale) p(`    as of ${new Date(ag.asOf).toISOString().slice(11, 16)} UTC — agy /usage unavailable: ${ag.stale}`);
   show('gemini', 'gemini'); show('claude', 'claude'); show('argon', 'argon');
   for (const k of Object.keys(ag.pools)) if (!['gemini', 'claude', 'argon'].includes(k)) show(k, k.slice(0, 6));
   const notes = [];

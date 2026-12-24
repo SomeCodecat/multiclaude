@@ -1,11 +1,11 @@
 // multiclaude wallet readers — one source of truth for each wallet's data, shared
 // by the full quota report and the compact hook snapshot. Each returns plain data;
 // the callers format it. Cross-platform, no python3.
-import { readFileSync, readdirSync, mkdirSync, rmdirSync, writeFileSync, renameSync } from 'node:fs';
+import { readFileSync, readdirSync, mkdirSync, rmdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
-import { HOME, run, runAsync, mtimeMs, which } from './mc.mjs';
+import { HOME, run, runAsync, mtimeMs, publish, which } from './mc.mjs';
 import { spawnable } from './spawn.mjs';
 import { vibeAccount, vibeDate } from './vibe.mjs';
 import { loginStore } from './claudelogin.mjs';
@@ -13,6 +13,8 @@ export { agyModels as agyTiers, resolveAgyTiers as resolveTiers } from './models
 
 // A wallet this full has no room for a job: started at 99 %, it is refused part-way.
 export const FULL_AT = 98;
+// How long the last good figures stand in for a read that fails.
+export const HOLD_MS = 30 * 60_000;
 
 // A live answer is shared between processes for a moment (<cache>/<name>.json, `{ at, value }`), so
 // several jobs started together ask the provider once. Relative resets are moved on by the age;
@@ -27,29 +29,27 @@ function recall(name, maxAgeMs) {
   return { ...value, readAt: at };
 }
 function keep(name, value, at) {
-  try {
-    if (cached(name)?.at > at) return;   // a slower, older request must not undo a newer answer
-    const f = cacheFile(name), tmp = `${f}.${process.pid}`;
-    writeFileSync(tmp, JSON.stringify({ at, value }), { mode: 0o600 });
-    renameSync(tmp, f);
-  } catch { /* a cache */ }
+  if (cached(name)?.at > at) return;   // a slower, older request must not undo a newer answer
+  publish(cacheFile(name), JSON.stringify({ at, value }), 0o600);
 }
-const LOCK_STALE_MS = 40_000;
+const LOCK_STALE_MS = 10_000, LOCK_WAIT_MS = 3000;
 function tryLock(dir) {
   try { mkdirSync(dir); return 'mine'; } catch (e) { if (e.code !== 'EEXIST') return 'none'; }
-  if (Date.now() - mtimeMs(dir) > LOCK_STALE_MS) try { rmdirSync(dir); } catch { /* someone else did */ }
+  const made = mtimeMs(dir);   // 0: given back just now, so it is not this one that is old
+  if (made && Date.now() - made > LOCK_STALE_MS) try { rmdirSync(dir); } catch { /* someone else did */ }
   return 'busy';
 }
 // The answer of `read(timeoutMs)` (null = it failed). An answer up to `maxAgeMs` old will do, and
-// while another process is asking, this one waits for that answer instead of asking too.
+// while another process is asking, this one waits a moment for that answer instead of asking too; a
+// lock left behind by a killed process must leave time for a read of its own.
 async function shared(name, { maxAgeMs, timeout }, read) {
-  const end = Date.now() + timeout, dir = cacheFile(name) + '.lock';
+  const end = Date.now() + timeout, wait = Date.now() + Math.min(LOCK_WAIT_MS, timeout / 2), dir = cacheFile(name) + '.lock';
   try { mkdirSync(path.dirname(dir), { recursive: true }); } catch { /* no cache then */ }
   let lock = 'none';
   if (maxAgeMs > 0) for (;;) {
     const held = recall(name, maxAgeMs);
     if (held) { if (lock === 'mine') try { rmdirSync(dir); } catch { /* gone */ } return held; }
-    if (lock === 'mine' || Date.now() > end - 1000) break;
+    if (lock === 'mine' || Date.now() > wait) break;
     if ((lock = tryLock(dir)) === 'none') break;
     if (lock === 'busy') await new Promise((r) => setTimeout(r, 100));
   }
@@ -125,13 +125,19 @@ export function codexFromLive(r, now = Date.now()) {
 }
 /** Codex's wallet: live (an answer at most `maxAgeMs` old will do), else what the logs say. */
 export async function codexWallet({ maxAgeMs = 0, timeout = 5000 } = {}) {
+  const asked = Date.now();
   let error;
   const c = await shared(codexCache(), { maxAgeMs, timeout }, async (ms) => {
     const r = await codexLive({ timeout: ms });
     error = r.error;
     return r.result ? codexFromLive(r.result) : null;
   });
-  return c || { ...codexUsage(), source: 'logs', liveError: error || 'an answer without limits', readAt: Date.now() };
+  if (c) return c;
+  // The logs do not change while Codex is refused, so they would show the room of an earlier run:
+  // the last live answer stands for a while, with a refusal the logs saw after it.
+  const logs = codexUsage(), liveError = error || 'an answer without limits', last = recall(codexCache(), HOLD_MS);
+  if (!last) return { ...logs, source: 'logs', liveError, readAt: asked };
+  return { ...last, ...(logs.blocked?.at > last.readAt ? { blocked: logs.blocked } : {}), liveError };
 }
 
 // ── CODEX fallback — newest rate_limits snapshot across recent ~/.codex/sessions/**/*.jsonl ──
@@ -342,10 +348,10 @@ const AGY_USAGE = ['-p', '/usage', '--output-format', 'json'];
 export const agyUsage = ({ timeout = 30000 } = {}) => agyFrom(run('agy', AGY_USAGE, { timeout }));
 // /usage did not answer: a pool that was spent must not turn free because of it. The last figures
 // stand for a while, with what the 429 logs know on top.
-const AGY_HOLD_MS = 30 * 60_000;
 /** AGY's wallet without blocking; a live answer at most `maxAgeMs` old will do. `stale` = why the
- *  figures are older ones (`readAt`). */
+ *  figures are older ones (`asOf`). */
 export async function agyWallet({ maxAgeMs = 0, timeout = 30000 } = {}) {
+  const asked = Date.now();
   let failed;
   const u = await shared('agy-usage.json', { maxAgeMs, timeout }, async (ms) => {
     const a = agyFrom(await runAsync('agy', AGY_USAGE, { timeout: ms }));
@@ -353,10 +359,10 @@ export async function agyWallet({ maxAgeMs = 0, timeout = 30000 } = {}) {
     failed = a; return null;
   });
   if (u) return u;
-  const last = recall('agy-usage.json', AGY_HOLD_MS);
-  if (!last) return { ...failed, readAt: Date.now() };
+  const last = recall('agy-usage.json', HOLD_MS);
+  if (!last) return { ...failed, readAt: asked };
   for (const [k, p] of Object.entries(failed.pools || {})) if (p.exhausted) last.pools[k] = { name: k, note: '', fiveHour: null, weekly: null, ...last.pools[k], ...p };
-  return { ...last, stale: failed.msg };
+  return { ...last, stale: failed.msg, asOf: last.readAt, readAt: asked };   // the logs were read now
 }
 function agyFrom(r) {
   let env = null;

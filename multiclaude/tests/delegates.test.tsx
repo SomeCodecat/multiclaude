@@ -1644,3 +1644,15 @@ test('dispatch_cancel of a job this tool started asks the runner first (an <id>.
   await until(() => submitted.some(t => /status=CANCELLED/.test(t)))
   expect(submitted.join('\n')).toMatch(/Cancelled by dispatch_cancel/)
 })
+
+test('the live wallet check fails: the cached figures still refuse a spent wallet', async ($, on) => {
+  ENGINE(on, [], {}, true)
+  on('process.run', (_, e) => {
+    const fresh = e.argv.includes('--fresh')
+    const facts = { codex: { windows: [{ label: '5h', pct: 100 }], exhausted: true, until: Date.UTC(2999, 0, 1) } }
+    return { value: { exitCode: fresh ? 1 : 0, stdout: !fresh && e.argv.includes('--json') ? JSON.stringify(facts) : '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const r = await $.tool.call({ tool: 'mcp__multiclaude__dispatch', delegate: 'codex', model: 'gpt-test', prompt: 'do it' } as never) as { deny?: string }
+  expect(String(r.deny)).toMatch(/out of quota until 2999/)
+})

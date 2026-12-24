@@ -1,7 +1,7 @@
 // multiclaude shared helpers — pure Node, cross-platform (Windows / macOS / Linux),
 // no shell and no python3 dependency. Imported by setup/probe/usage/usage-snapshot.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, statSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, statSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawnable } from './spawn.mjs';
@@ -98,8 +98,7 @@ export function run(cmd, args = [], { timeout = 30000, input } = {}) {
   const opts = { timeout, input, encoding: 'utf8', windowsHide: true, maxBuffer: 16 * 1024 * 1024 };
   let r;
   if (isWin && /\.(cmd|bat)$/i.test(resolved)) {
-    const q = (s) => (/[\s"]/.test(s) ? '"' + String(s).replace(/"/g, '\\"') + '"' : String(s));
-    r = spawnSync([resolved, ...args].map(q).join(' '), { ...opts, shell: true });
+    r = spawnSync(shellLine(resolved, args), { ...opts, shell: true });
   } else {
     r = spawnSync(resolved, args, opts);
   }
@@ -112,15 +111,18 @@ export function run(cmd, args = [], { timeout = 30000, input } = {}) {
   };
 }
 
+const shellLine = (bin, args) => [bin, ...args].map((s) => (/[\s"]/.test(s) ? '"' + String(s).replace(/"/g, '\\"') + '"' : String(s))).join(' ');
+
 // run() without blocking the process, so several readers can work side by side.
 export function runAsync(cmd, args = [], { timeout = 30000 } = {}) {
   const resolved = path.isAbsolute(cmd) ? cmd : (which(cmd) || cmd);
   const [bin, argv] = spawnable(resolved, args);
-  if (isWin && /\.(cmd|bat)$/i.test(bin)) return Promise.resolve(run(cmd, args, { timeout }));   // an unknown shim needs the shell
   return new Promise((done) => {
     let stdout = '', stderr = '', child, timer;
     const end = (code, error) => { clearTimeout(timer); done({ code, ok: !error && code === 0, stdout, stderr, error }); };
-    try { child = spawn(bin, argv, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }); } catch (e) { end(null, e); return; }
+    const opts = { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true };
+    const shim = isWin && /\.(cmd|bat)$/i.test(bin);   // one spawnable() does not know needs the shell, as in run()
+    try { child = shim ? spawn(shellLine(bin, argv), { ...opts, shell: true }) : spawn(bin, argv, opts); } catch (e) { end(null, e); return; }
     timer = setTimeout(() => {
       try { child.kill('SIGKILL'); } catch { /* gone */ }
       for (const io of [child.stdout, child.stderr]) io.destroy();   // a child of the child can hold them open
@@ -132,6 +134,24 @@ export function runAsync(cmd, args = [], { timeout = 30000 } = {}) {
     child.on('error', (e) => end(null, e));
     child.on('close', (code) => end(code));
   });
+}
+
+/** Write a cache file whole: temp file, then rename. Windows refuses the rename while another process
+ *  reads the target, so it is tried again for a moment, then written in place. Never throws. */
+export function publish(file, text, mode) {
+  const tmp = `${file}.${process.pid}`, opts = mode ? { mode } : undefined;
+  try {
+    writeFileSync(tmp, text, opts);
+    for (let i = 0; ; i++) {
+      try { renameSync(tmp, file); return true; } catch (e) {
+        if (!/^(EPERM|EACCES|EBUSY)$/.test(e.code) || i >= 5) break;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+      }
+    }
+    rmSync(tmp, { force: true });
+    writeFileSync(file, text, opts);
+    return true;
+  } catch { try { rmSync(tmp, { force: true }); } catch { /* ignore */ } return false; }
 }
 
 export function mtimeMs(p) { try { return statSync(p).mtimeMs; } catch { return 0; } }

@@ -14,12 +14,12 @@
 //   session line Model | Ctx | branch | changes on top, from the statusLine JSON
 //   on stdin);  --refresh  is the internal background worker.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync, rmdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
-import { stamp, fmtDur, inHerdr } from './lib/mc.mjs';
-import { codexUsage, codexWallet, codexState, claudeUsage, claudeLimits, agyWallet, agyPoolState, settleFacts, FULL_AT, vibeUsage, vibeSummary, vibePct, vibeMoney, piUsage, usdShort } from './lib/wallets.mjs';
+import { stamp, fmtDur, inHerdr, publish } from './lib/mc.mjs';
+import { codexUsage, codexWallet, codexState, claudeUsage, claudeLimits, agyWallet, agyPoolState, settleFacts, FULL_AT, HOLD_MS, vibeUsage, vibeSummary, vibePct, vibeMoney, piUsage, usdShort } from './lib/wallets.mjs';
 import { refreshPrices } from './lib/prices.mjs';
 import { refreshUsage as accountsRefresh, snapshot as accountsSnapshot } from './lib/accounts.mjs';
 
@@ -171,7 +171,7 @@ function agyCompact(a) {
     const st = agyPoolState(p);
     return `${k} ${parts.join('/') || 'n/a'}${st.exhausted ? ` EXHAUSTED${reset(st.resetSec)}` : ''}`;
   };
-  return 'AGY ' + [seg('gemini'), seg('claude'), seg('argon')].filter(Boolean).join(' · ') + (a.stale ? ` (as of ${new Date(a.readAt).toISOString().slice(11, 16)} UTC, /usage unavailable)` : '');
+  return 'AGY ' + [seg('gemini'), seg('claude'), seg('argon')].filter(Boolean).join(' · ') + (a.stale ? ` (as of ${new Date(a.asOf).toISOString().slice(11, 16)} UTC, /usage unavailable)` : '');
 }
 // pi: no quota to show — an unlimited wallet with its spend. Only when pi is installed or
 // has run this week; the line says trial, so "headroom" never routes work to it (§10).
@@ -181,7 +181,6 @@ function piCompact() {
   if (!p.installed && !p.d7.runs) return '';
   return ` | PI no quota · ${usdShort(p.today)} today / ${usdShort(p.d7)} 7d (${p.d7.runs} run${p.d7.runs === 1 ? '' : 's'}) — trial, orchestrate §10 only: unlimited is not a reason to route there`;
 }
-const HOLD_MS = 30 * 60_000;
 async function generate(mode) {
   const full = mode === 'full', asked = Date.now();
   let prev = null;   // the snapshot before this one: a failed read keeps its figures for a while
@@ -223,37 +222,39 @@ function emit(text) {
 
 function mtime(p) { try { return statSync(p).mtimeMs; } catch { return 0; } }
 
-function publish(file, text) {
-  try { const tmp = `${file}.${process.pid}`; writeFileSync(tmp, text + '\n'); renameSync(tmp, file); } catch { /* a cache */ }
-}
 // Several processes write usage.json, each with some wallets read later than the others: under a
-// short lock, the newer reading of each wallet stays.
-async function saveFacts(mine, full) {
-  const lock = factsFile + '.lock', until = Date.now() + 2000;
+// short lock, the newer reading of each wallet stays. `only`: the one wallet this process read.
+// A read that failed never replaces figures that are still good.
+const empty = { codex: (v) => !v, agy: (v) => !v, claude: (v) => !v, vibe: (v) => !v || !!(v.budgetError && v.pct == null) };
+async function saveFacts(mine, only) {
+  const lock = factsFile + '.lock', until = Date.now() + (only ? 500 : 2000);
   let held = false;
   while (!held && Date.now() < until) {
     try { mkdirSync(lock); held = true; }
-    catch {
-      if (Date.now() - mtime(lock) > 5000) try { rmdirSync(lock); } catch { /* gone */ }
+    catch (e) {
+      if (e.code !== 'EEXIST') break;
+      const made = mtime(lock);
+      if (made && Date.now() - made > 5000) try { rmdirSync(lock); } catch { /* gone */ }
       await new Promise((r) => setTimeout(r, 20));
     }
   }
   let disk = null;
   try { disk = JSON.parse(readFileSync(factsFile, 'utf8')); } catch { /* cold */ }
-  const out = { ...mine, readAt: { ...mine.readAt } };
-  if (full) out.at = Date.now();
-  else if (disk) { out.at = disk.at; out.pi = disk.pi; }
-  for (const k of ['codex', 'agy', 'vibe', 'claude']) if ((disk?.readAt?.[k] ?? 0) > (out.readAt[k] ?? 0)) {
-    out[k] = disk[k]; out.readAt[k] = disk.readAt[k];
-    if (k === 'agy') out.agyStale = disk.agyStale;
+  const out = only ? { ...disk, readAt: { ...disk?.readAt } } : { ...mine, readAt: { ...mine.readAt }, at: Date.now() };
+  for (const k of only ? [only] : ['codex', 'agy', 'vibe', 'claude']) {
+    const theirs = disk?.readAt?.[k] ?? 0;
+    const old = theirs > (mine.readAt[k] ?? 0) || (empty[k](mine[k]) && !empty[k](disk?.[k]) && Date.now() - (disk[k].budgetAt ?? theirs) < HOLD_MS);
+    const from = old ? disk : mine;
+    out[k] = from[k]; out.readAt[k] = from.readAt[k];
+    if (k === 'agy') out.agyStale = from.agyStale;
   }
-  publish(factsFile, JSON.stringify(out));
+  publish(factsFile, JSON.stringify(out) + '\n');
   if (held) try { rmdirSync(lock); } catch { /* gone */ }
   return out;
 }
 async function writeSnapshot() {
-  try { publish(cacheFile, await generate('full')); } catch { /* ignore */ }
-  await saveFacts(facts, true);
+  try { publish(cacheFile, await generate('full') + '\n'); } catch { /* ignore */ }
+  await saveFacts(facts);
 }
 
 // ── internal background worker ──────────────────────────
@@ -268,18 +269,20 @@ if (isRefresh) {
 
 // One wallet, read now and merged into the snapshot; the others keep their figures. The provider is
 // asked once per FRESH_MS however many jobs start together.
-const FRESH_MS = 45_000, FRESH_TIMEOUT = 5000;
+// The whole check has to end within the 7 s the dispatch tool gives it.
+const FRESH_MS = 45_000, FRESH_TIMEOUT = 4500;
 async function freshWallet(name, f) {
-  const old = f || { at: 0 };
+  const old = f || {};
   Object.assign(facts, old, { readAt: { ...old.readAt } });
   if (name === 'codex') codexCompact(await codexWallet({ maxAgeMs: FRESH_MS, timeout: FRESH_TIMEOUT }));
-  else if (name === 'vibe') { if (Date.now() - (old.readAt?.vibe ?? 0) > FRESH_MS) { const asked = Date.now(); facts.vibe = await vibeUsage({ last: old.vibe, retry: false, timeout: FRESH_TIMEOUT }); facts.readAt.vibe = asked; } }
+  else if (name === 'vibe') { if (empty.vibe(old.vibe) || Date.now() - (old.readAt?.vibe ?? 0) > FRESH_MS) { const asked = Date.now(); facts.vibe = await vibeUsage({ last: old.vibe, retry: false, timeout: FRESH_TIMEOUT }); facts.readAt.vibe = asked; } }
   else agyCompact(await agyWallet({ maxAgeMs: FRESH_MS, timeout: FRESH_TIMEOUT }));
-  return saveFacts(facts, false);
+  return saveFacts(facts, name === 'codex' || name === 'vibe' ? name : 'agy');
 }
 
 function clearStaleLock() {
-  if (existsSync(lockDir) && (Date.now() - mtime(lockDir)) / 1000 > 180) {
+  const made = mtime(lockDir);
+  if (made && Date.now() - made > 180_000) {
     try { rmdirSync(lockDir); } catch { /* ignore */ }
   }
 }
@@ -334,11 +337,11 @@ if (isJson) {
   }
   let f = null;
   try { f = settleFacts(JSON.parse(readFileSync(factsFile, 'utf8'))); } catch { /* cold */ }
-  if (freshOf) f = await freshWallet(freshOf, f);
-  const fAge = f ? Math.round((Date.now() - f.at) / 1000) : null;
+  if (freshOf) f = settleFacts(await freshWallet(freshOf, f));
+  const fAge = f?.at ? Math.round((Date.now() - f.at) / 1000) : null;
   if (f?.vibe) f.vibe.name = 'Mistral Vibe';   // also for caches written before the wallet had a name
   console.log(JSON.stringify({ ...(f || {}), ageSec: fAge, ttlSec: TTL }));
-  if (!isForce && (!f || age > TTL || fAge > TTL)) startRefresh();
+  if (!isForce && (!f?.at || age > TTL || fAge > TTL)) startRefresh();
   process.exit(0);
 }
 
@@ -351,7 +354,7 @@ if (isJson) {
 if (isStatusline) {
   let f = null;
   try { f = settleFacts(JSON.parse(readFileSync(factsFile, 'utf8'))); } catch { /* cold */ }
-  const fAge = f ? (Date.now() - f.at) / 1000 : Infinity;
+  const fAge = f?.at ? (Date.now() - f.at) / 1000 : Infinity;
   let j = null;
   try { if (!process.stdin.isTTY) j = JSON.parse(readFileSync(0, 'utf8')); } catch { /* no JSON on stdin */ }
   if (!j || typeof j !== 'object') j = null;
@@ -446,7 +449,7 @@ if (isStatusline) {
     }
     rows.push(...specs.map(fit));
     if (!rows.length) rows.push(dim('multiclaude wallets: refreshing…'));
-    else if (fAge > TTL) rows[rows.length - 1] += dim(`${gap}${fAge < 5400 ? Math.round(fAge / 60) + 'm' : Math.round(fAge / 3600) + 'h'} old`);
+    else if (fAge > TTL && Number.isFinite(fAge)) rows[rows.length - 1] += dim(`${gap}${fAge < 5400 ? Math.round(fAge / 60) + 'm' : Math.round(fAge / 3600) + 'h'} old`);
   }
   const ri = args.indexOf('--row'), row = ri >= 0 ? +args[ri + 1] : 0;
   if (row > 0) { if (rows[row - 1]) console.log(rows[row - 1]); }

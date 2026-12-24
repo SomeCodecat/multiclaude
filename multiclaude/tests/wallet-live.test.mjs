@@ -241,3 +241,49 @@ test('the probe card shows the Codex figures it just read', { skip: !unix }, (t)
   const out = b.go('probe.mjs', ['--card']).stdout;
   assert.match(out, /Used .*Codex 5h 12% · wk 34%/);
 });
+
+test('a Codex read that fails keeps a spent wallet spent (the logs still show old room)', { skip: !unix }, (t) => {
+  const b = box(t, live(100, 40, { ordinaryUsageAllowed: false })); b.still();
+  const day = path.join(b.home, '.codex', 'sessions'); mkdirSync(day, { recursive: true });
+  writeFileSync(path.join(day, 'a.jsonl'), JSON.stringify({ rate_limits: { limit_id: 'codex', primary: { used_percent: 16, window_minutes: 300, resets_at: sec(2 * H) }, secondary: { used_percent: 40, window_minutes: 10080, resets_at: sec(50 * H) } } }) + '\n');
+  assert.equal(b.facts('--fresh', 'codex').codex.exhausted, true);
+  const f = path.join(b.cache, 'codex-usage.json'), c = JSON.parse(readFileSync(f, 'utf8'));
+  writeFileSync(f, JSON.stringify({ ...c, at: c.at - 5 * 60_000 }));   // too old to be reused as it is
+  rmSync(path.join(b.cache, 'usage.json'));
+  const r = JSON.parse(b.go('usage-snapshot.mjs', ['--json', '--fresh', 'codex'], { FAKE_CODEX: 'dead' }).stdout);
+  assert.equal(r.codex.exhausted, true);
+  assert.equal(r.readAt.codex, c.at - 5 * 60_000, 'and says how old that is');
+});
+
+test('a read that failed never replaces figures another process got meanwhile', { skip: !unix }, async (t) => {
+  const b = box(t, live(10, 40)), file = path.join(b.cache, 'usage.json'), M = 60_000;
+  // Claude cannot be read here; while the full refresh runs, another process saves good figures.
+  const slow = b.start(['--json', '--force'], { FAKE_WAIT: '900' });
+  await new Promise((r) => setTimeout(r, 500));
+  writeFileSync(file, JSON.stringify({ at: Date.now(), readAt: { claude: Date.now(), vibe: Date.now() }, claude: { pool: 1, fiveHour: 80, sevenDay: 20 } }));
+  await slow;
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).claude?.fiveHour, 80);
+  // --fresh codex touches Codex only
+  writeFileSync(file, JSON.stringify({ at: Date.now(), readAt: { agy: 5 }, agy: { claude: { fiveHour: 10, weekly: 10, exhausted: false } } }));
+  b.still();
+  const cx = b.start(['--json', '--fresh', 'codex'], { FAKE_WAIT: '600' });
+  await new Promise((r) => setTimeout(r, 300));
+  writeFileSync(file, JSON.stringify({ at: Date.now(), readAt: { agy: 5 }, agy: { claude: { fiveHour: null, weekly: null, exhausted: true, until: Date.now() + 9 * M } } }));
+  rmSync(path.join(b.cache, 'codex-usage.json'), { force: true });
+  await cx;
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).agy.claude.exhausted, true);
+});
+
+test('a lock a killed check left behind costs a short wait, not the read', { skip: !unix }, (t) => {
+  const b = box(t, live(10, 40)); b.still();
+  mkdirSync(path.join(b.cache, 'codex-usage.json.lock')); mkdirSync(path.join(b.cache, 'usage.json.lock'));
+  const t0 = Date.now(), f = JSON.parse(b.go('usage-snapshot.mjs', ['--json', '--fresh', 'codex'], { FAKE_WAIT: '1200' }).stdout);
+  assert.deepEqual([f.codex.source, f.codex.windows[0].pct], ['live', 10]);
+  assert.ok(Date.now() - t0 < 6500, `${Date.now() - t0} ms`);
+});
+
+test('a cold --fresh has no age to show', { skip: !unix }, (t) => {
+  const b = box(t, live(10, 40)); b.still();
+  assert.equal(b.facts('--fresh', 'codex').ageSec, null);
+  assert.doesNotMatch(b.go('usage-snapshot.mjs', ['--statusline'], { MULTICLAUDE_WALLET_ROWS: 'on' }).stdout, /old/);
+});

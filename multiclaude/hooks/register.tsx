@@ -1440,7 +1440,11 @@ async function walletGate($: EngineInterface, delegate: Job['delegate'], model: 
   const pool = delegate === 'agy' ? poolOf(model) : delegate
   let f: Headroom = {}
   // --fresh: this wallet is read live (Codex about a second, AGY two), the others come from the cache.
-  const facts = async (args: string[], timeoutMs: number) => JSON.parse((await $.process.run(['node', `${$.plugin.root}/scripts/usage-snapshot.mjs`, '--json', ...args], { timeoutMs })).stdout || '{}') as Headroom
+  const facts = async (args: string[], timeoutMs: number) => {
+    const r = await $.process.run(['node', `${$.plugin.root}/scripts/usage-snapshot.mjs`, '--json', ...args], { timeoutMs })
+    if (r.exitCode !== 0 || !r.stdout.trim()) throw new Error('no figures')
+    return JSON.parse(r.stdout) as Headroom
+  }
   try { f = await facts(['--fresh', pool], 7_000) } catch { try { f = await facts([], 1_500) } catch { /* the runner's preflight still stands */ } }
   const now = Date.now()
   for (const [k, t] of quotaHit) if (t.until <= now) quotaHit.delete(k)
