@@ -17,20 +17,19 @@
 //    is never used while those locks are held.
 //  * Every write is atomic (temp file + rename) with mode 0600. A live
 //    credential the store does not manage is stashed before it is overwritten.
-import { mkdirSync, readFileSync, writeFileSync, renameSync, rmSync, rmdirSync, statSync, lstatSync,
-  utimesSync, existsSync, readdirSync, realpathSync, chmodSync, symlinkSync, copyFileSync, cpSync, appendFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, rmSync, rmdirSync, statSync, lstatSync,
+  utimesSync, existsSync, readdirSync, symlinkSync, copyFileSync, chmodSync, appendFileSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { loginStore, hostLogin, hostLoginNote } from './claudelogin.mjs';
+import { dataDir } from './dirs.mjs';
+import { readJson, readText, sleep, writeAtomic as atomicWrite } from './files.mjs';
 
 const HOME = os.homedir();
 const isWin = process.platform === 'win32';
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ── paths ────────────────────────────────────────────────────────────────────
-export const STORE = process.env.MULTICLAUDE_ACCOUNTS_DIR || (isWin
-  ? path.join(process.env.APPDATA || path.join(HOME, 'AppData', 'Roaming'), 'multiclaude', 'accounts')
-  : path.join(process.env.XDG_DATA_HOME || path.join(HOME, '.local', 'share'), 'multiclaude', 'accounts'));
+export const STORE = process.env.MULTICLAUDE_ACCOUNTS_DIR || path.join(dataDir(), 'accounts');
 const P = {
   index: path.join(STORE, 'accounts.json'),
   config: path.join(STORE, 'config.json'),
@@ -75,21 +74,8 @@ function globalConfigPath() {
 
 // ── fs helpers ───────────────────────────────────────────────────────────────
 function ensureDir(d) { mkdirSync(d, { recursive: true, mode: 0o700 }); }
-function readText(p) { try { return readFileSync(p, 'utf8'); } catch { return null; } }
-function readJson(p, dflt = null) { const t = readText(p); if (t == null) return dflt; try { return JSON.parse(t); } catch { return dflt; } }
-// Atomic write that follows a symlinked target (Claude Code writes through a
-// symlinked ~/.claude.json, so must we) and keeps the target's mode.
-function atomicWrite(p, text, { keepMode = false } = {}) {
-  let target = p;
-  try { target = realpathSync(p); } catch { /* new file */ }
-  ensureDir(path.dirname(target));
-  let m = 0o600;   // credentials and our store: always owner-only
-  if (keepMode) { try { m = statSync(target).mode & 0o777; } catch { /* new file */ } }
-  const tmp = `${target}.mc-${process.pid}-${Date.now()}.tmp`;
-  writeFileSync(tmp, text, { mode: m });
-  try { if (!isWin) chmodSync(tmp, m); renameSync(tmp, target); }
-  catch (e) { try { rmSync(tmp, { force: true }); } catch { /* ignore */ } throw e; }
-}
+// atomicWrite follows a symlinked target (Claude Code writes through a symlinked ~/.claude.json, so
+// must we); 0600 unless `keepMode`: credentials and our store are always owner-only.
 const writeJson = (p, v) => atomicWrite(p, JSON.stringify(v, null, 2) + '\n');
 
 // ── locks (npm proper-lockfile protocol: the lock is a directory) ────────────
@@ -121,7 +107,7 @@ async function acquireDir(dir, { stale, timeoutMs }) {
     }
   }
   const touch = setInterval(() => { try { const t = new Date(); utimesSync(dir, t, t); } catch { /* ignore */ } }, 3000);
-  touch.unref?.();
+  touch.unref();
   return () => { clearInterval(touch); try { rmdirSync(dir); } catch { /* ignore */ } };
 }
 // Hold every lock in `specs` (in order) for fn(); release in reverse.
@@ -159,7 +145,7 @@ export const DEFAULT_CONFIG = {
   },
   run: { shareHistory: false },
 };
-export const STRATEGIES = ['balance', 'best', 'consume-first'];
+const STRATEGIES = ['balance', 'best', 'consume-first'];
 export function loadConfig() {
   const c = readJson(P.config, {});
   return { auto: { ...DEFAULT_CONFIG.auto, ...(c.auto || {}) }, run: { ...DEFAULT_CONFIG.run, ...(c.run || {}) } };
@@ -197,7 +183,7 @@ const sameIdent = (a, b) => !!a && !!b && a.email.toLowerCase() === b.email.toLo
 function slotOf(ix, ident) { return ident ? nums(ix).find((n) => sameIdent(ix.accounts[n], ident)) || null : null; }
 export function activeSlot(ix = loadIndex()) { return slotOf(ix, liveIdentity()); }
 
-export function resolve(ix, id) {
+function resolve(ix, id) {
   if (id == null || id === '') throw new Error('which account? give a number, email or alias');
   const s = String(id);
   if (ix.accounts[s]) return s;
@@ -227,7 +213,7 @@ function sessionPids(n) {
   }
   return live;
 }
-export const hasLiveSession = (n) => sessionPids(n).length > 0;
+const hasLiveSession = (n) => sessionPids(n).length > 0;
 // A quiescent profile whose token rotated past the backup: copy it back.
 function adoptProfileLocked(n) {
   if (hasLiveSession(n)) return false;
@@ -523,7 +509,7 @@ export function guardedModels(cfg, inUse = [], accounts = []) {
 
 // The Claude accounts are ONE wallet. Its used % per window is the mean over
 // the usable accounts (equal-sized buckets add up), its 5h reset is the soonest.
-export function pool(accounts) {
+function pool(accounts) {
   const fresh = (u) => u && u.fetchedAt && Date.now() - u.fetchedAt < 30 * 60_000;
   const use = accounts.filter((a) => !a.disabled && !a.dead && fresh(a.usage));
   if (!use.length) return null;

@@ -37,10 +37,12 @@
 //   setup.mjs apply --set k=v            explicitly SET a dotted key (the only way
 //                                        apply overwrites a value of yours)
 // Never touched: permissions, model, any key not in the selected template.
-import { readFileSync, writeFileSync, copyFileSync, existsSync, mkdirSync, renameSync } from 'node:fs';
+import { readFileSync, copyFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { vibeAccount, vibeCatalog, vibeDownText } from './lib/vibe.mjs';
+import { cacheDir, dataDir } from './lib/dirs.mjs';
+import { readJson, readText, writeAtomic } from './lib/files.mjs';
 import { HOME, isWin, which, run, dateStamp, inHerdr, herdrMascotsFlag, isWsl, herdrPipe, wslenvMissing } from './lib/mc.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -54,10 +56,10 @@ let TEMPLATE = path.join(ROOT, 'setup', 'settings.json');
 const PREFERENCES = path.join(ROOT, 'setup', 'preferences.json');
 const SETS = [];
 const argv = process.argv.slice(2);
-function usageAndExit(code = 0) {
+function usageAndExit() {
   const src = readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 38);
   console.log(src.map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
-  process.exit(code);
+  process.exit(0);
 }
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
@@ -75,7 +77,7 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === '--set') { if (argv[i + 1]) SETS.push(argv[++i]); else { console.error('setup: --set needs KEY=VALUE'); process.exit(2); } }
   else if (a === '--ttl') { if (argv[i + 1]) SETS.push(`env.MULTICLAUDE_USAGE_TTL=${argv[++i]}`); else { console.error('setup: --ttl needs seconds'); process.exit(2); } }
   else if (a === '--model') { if (argv[i + 1]) SETS.push(`model=${argv[++i]}`); else { console.error('setup: --model needs a name'); process.exit(2); } }
-  else if (a === '-h' || a === '--help') usageAndExit(0);
+  else if (a === '-h' || a === '--help') usageAndExit();
   else { console.error(`setup: unknown argument '${a}' (try --help)`); process.exit(2); }
 }
 
@@ -84,10 +86,7 @@ for (let i = 0; i < argv.length; i++) {
 // multiclaude/<version>), so settings.json points at a launcher in our data dir
 // instead. The launcher looks up the current install in installed_plugins.json
 // and runs its usage-snapshot.mjs --statusline (cache only, never the network).
-const DATA_DIR = process.platform === 'win32'
-  ? path.join(process.env.APPDATA || path.join(HOME, 'AppData', 'Roaming'), 'multiclaude')
-  : path.join(process.env.XDG_DATA_HOME || path.join(HOME, '.local', 'share'), 'multiclaude');
-const LAUNCHER = path.join(DATA_DIR, 'statusline.mjs');
+const LAUNCHER = path.join(dataDir(), 'statusline.mjs');
 // Windows USER environment variables (HKCU\Environment) through PowerShell — the WSLENV step.
 // The value travels in a single-quoted PowerShell string ('' escapes '); null = unreadable.
 const psq = (v) => `'${String(v).replace(/'/g, "''")}'`;
@@ -204,6 +203,28 @@ function loadJson(p, dflt) {
   try { return JSON.parse(readFileSync(p, 'utf8')); }
   catch (e) { console.log(`  ✗ cannot parse ${p}: ${e.message}`); process.exit(1); }
 }
+// A timestamped copy beside the file; two in one second keep both.
+function backup(file) {
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '');
+  let b = `${file}.multiclaude-${stamp}.bak`;
+  for (let n = 2; existsSync(b); n++) b = `${file}.multiclaude-${stamp}-${n}.bak`;
+  copyFileSync(file, b);
+  return b;
+}
+const writeJson = (file, v) => writeAtomic(file, JSON.stringify(v, null, 2) + '\n', { keepMode: true });
+// Writes the person's settings.json, the old one kept beside it. Returns the note about the copy.
+function writeSettings(next) {
+  const bak = existsSync(SETTINGS) ? ` (backup: ${backup(SETTINGS)})` : '';
+  writeJson(SETTINGS, next);
+  return bak;
+}
+// The status-line launcher, when it is missing or an older one. True = written (or, on a dry run, due).
+function writeLauncher() {
+  const src = launcherSource();
+  if (readText(LAUNCHER) === src) return false;
+  if (!DRYRUN) writeAtomic(LAUNCHER, src, { mode: 0o644 });
+  return true;
+}
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 // ADD-ONLY merge: a key the user already has is kept, never overwritten. Objects
 // recurse, except whole-value settings (a marketplace entry, statusLine), which
@@ -260,9 +281,9 @@ if (MODE === 'companions') {
   const cur = loadJson(SETTINGS, {});
   const tmpl = loadJson(TEMPLATE, {});
   let installed = {};
-  try { installed = JSON.parse(readFileSync(path.join(HOME, '.claude', 'plugins', 'installed_plugins.json'), 'utf8')).plugins || {}; } catch { /* none */ }
+  installed = readJson(path.join(HOME, '.claude', 'plugins', 'installed_plugins.json'))?.plugins || {};
   let known = {};
-  try { known = JSON.parse(readFileSync(path.join(HOME, '.claude', 'plugins', 'known_marketplaces.json'), 'utf8')) || {}; } catch { /* none */ }
+  known = readJson(path.join(HOME, '.claude', 'plugins', 'known_marketplaces.json')) || {};
   const cli = which('claude');
   const stateOf = (c) => {
     if (c.name === 'herdr-mascots') {
@@ -278,19 +299,6 @@ if (MODE === 'companions') {
     const enabled = cur.enabledPlugins?.[c.id] === true;
     const isInstalled = !!installed[c.id] || enabled;
     return { ...c, installed: isInstalled, enabled, state: enabled ? 'enabled' : isInstalled ? 'installed, disabled' : 'absent' };
-  };
-  const backupWrite = (next) => {
-    mkdirSync(path.dirname(SETTINGS), { recursive: true });
-    let bak = '';
-    if (existsSync(SETTINGS)) {
-      const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '');
-      let b = `${SETTINGS}.multiclaude-${stamp}.bak`;
-      for (let n = 2; existsSync(b); n++) b = `${SETTINGS}.multiclaude-${stamp}-${n}.bak`;   // two writes in one second keep both
-      copyFileSync(SETTINGS, b); bak = ` (backup: ${b})`;
-    }
-    const tmp = `${SETTINGS}.multiclaude-tmp`;
-    writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n'); renameSync(tmp, SETTINGS);
-    return bak;
   };
   const claude = (...a) => { const r = run(cli, a, { timeout: 180000 }); return { ok: r.ok, text: ((r.stdout || '') + (r.stderr || '')).trim() }; };
   if (!COMP_ACTION) {
@@ -323,10 +331,8 @@ if (MODE === 'companions') {
     if (!isCcstatusline(cur.statusLine)) { console.log('  · ccstatusline is not the status line — nothing to remove'); process.exit(0); }
     const next = structuredClone(cur);
     next.statusLine = structuredClone(STATUSLINE_SETTING);
-    const src = launcherSource();
-    let have = ''; try { have = readFileSync(LAUNCHER, 'utf8'); } catch { /* none */ }
-    if (have !== src) { mkdirSync(DATA_DIR, { recursive: true }); writeFileSync(`${LAUNCHER}.tmp`, src); renameSync(`${LAUNCHER}.tmp`, LAUNCHER); }
-    const bak = backupWrite(next);
+    writeLauncher();
+    const bak = writeSettings(next);
     console.log(`  ~ statusLine → multiclaude's own (session line + wallet rows)${bak}`);
     console.log(`  · ${CCS_CONFIG} is kept (ccstatusline's own config) — remove it yourself if you are done with it`);
     process.exit(0);
@@ -354,7 +360,7 @@ if (MODE === 'companions') {
     const report = { added: [], kept: [], set: [] };
     const next = fill(structuredClone(cur), desired, report);
     if (next.enabledPlugins?.[c.id] !== true) { next.enabledPlugins = { ...(next.enabledPlugins || {}), [c.id]: true }; report.set.push(`enabledPlugins.${c.id}`); }
-    const bak = eq(cur, next) ? '' : backupWrite(next);
+    const bak = eq(cur, next) ? '' : writeSettings(next);
     for (const k of report.added) console.log(`  + added  ${k}`);
     for (const k of report.set) console.log(`  ~ set  ${k}`);
     console.log(`  · settings.json${bak || ' unchanged'}; Claude Code installs ${c.id} on its next launch (no claude CLI on PATH)`);
@@ -370,7 +376,7 @@ if (MODE === 'companions') {
   }
   const next = structuredClone(cur);
   next.enabledPlugins = { ...(next.enabledPlugins || {}), [c.id]: false };
-  const bak = backupWrite(next);
+  const bak = writeSettings(next);
   console.log(`  ~ set  enabledPlugins.${c.id} = false  (disabled; no claude CLI on PATH to uninstall it)${bak}`);
   process.exit(0);
 }
@@ -422,8 +428,7 @@ if (MODE === 'apply') {
       else if (!existsSync(CCS_CONFIG)) {
         if (DRYRUN) console.log(`  + would write  ${CCS_CONFIG}  (ccstatusline: session line + wallet rows)`);
         else {
-          mkdirSync(path.dirname(CCS_CONFIG), { recursive: true });
-          writeFileSync(`${CCS_CONFIG}.tmp`, JSON.stringify(ccsTemplate().all, null, 2) + '\n'); renameSync(`${CCS_CONFIG}.tmp`, CCS_CONFIG);
+          writeAtomic(CCS_CONFIG, JSON.stringify(ccsTemplate().all, null, 2) + '\n', { mode: 0o644 });
           console.log(`  + wrote  ${CCS_CONFIG}  (ccstatusline: session line + wallet rows)`);
         }
       } else {
@@ -432,38 +437,17 @@ if (MODE === 'apply') {
         else if (!plan.change) note(`${CCS_CONFIG} already has the wallet rows — kept`);
         else if (DRYRUN) console.log(`  + would ${plan.replaced ? 'replace the wallet widget in' : 'add the wallet rows to'}  ${CCS_CONFIG}`);
         else {
-          const b = `${CCS_CONFIG}.multiclaude-${new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '')}.bak`;
-          copyFileSync(CCS_CONFIG, b);
-          writeFileSync(`${CCS_CONFIG}.tmp`, JSON.stringify(plan.cfg, null, 2) + '\n'); renameSync(`${CCS_CONFIG}.tmp`, CCS_CONFIG);
+          const b = backup(CCS_CONFIG);
+          writeJson(CCS_CONFIG, plan.cfg);
           console.log(`  + ${plan.replaced ? 'replaced the wallet widget in' : 'added the wallet rows to'}  ${CCS_CONFIG}  (backup: ${b})`);
         }
       }
     }
-    if (STATUSLINE) {
-      const src = launcherSource();
-      let have = ''; try { have = readFileSync(LAUNCHER, 'utf8'); } catch { /* none */ }
-      if (have !== src) {
-        if (DRYRUN) console.log(`  + would write  ${LAUNCHER}  (status-line launcher)`);
-        else {
-          mkdirSync(DATA_DIR, { recursive: true });
-          writeFileSync(`${LAUNCHER}.tmp`, src); renameSync(`${LAUNCHER}.tmp`, LAUNCHER);
-          console.log(`  + wrote  ${LAUNCHER}  (status-line launcher)`);
-        }
-      }
-    }
+    if (STATUSLINE && writeLauncher()) console.log(`  + ${DRYRUN ? 'would write' : 'wrote'}  ${LAUNCHER}  (status-line launcher)`);
     if (eq(cur, next)) {
       pass('settings.json already has everything selected — no change');
     } else if (!DRYRUN) {
-      mkdirSync(path.dirname(SETTINGS), { recursive: true });
-      let bak = '';
-      if (existsSync(SETTINGS)) {
-        const b = `${SETTINGS}.multiclaude-${new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '')}.bak`;
-        copyFileSync(SETTINGS, b); bak = ` (backup: ${b})`;
-      }
-      const tmp = `${SETTINGS}.multiclaude-tmp`;
-      writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n');
-      renameSync(tmp, SETTINGS);
-      pass(`settings.json updated${bak}`);
+      pass(`settings.json updated${writeSettings(next)}`);
     }
   }
   // herdr on Windows + WSL: herdr's variables reach a `wsl.exe … claude` pane only when WSLENV
@@ -582,7 +566,7 @@ else note('claude-mem plugin not enabled — optional: setup apply --companions'
 // (fresh WSL distros, CI); an https insteadOf rewrite or the https URL needs none.
 {
   let mk = null;
-  try { mk = JSON.parse(readFileSync(path.join(HOME, '.claude', 'plugins', 'known_marketplaces.json'), 'utf8'))?.multiclaude ?? null; } catch { /* none */ }
+  mk = readJson(path.join(HOME, '.claude', 'plugins', 'known_marketplaces.json'))?.multiclaude ?? null;
   const url = String(mk?.source?.url ?? '');
   if (/^(?:git@|ssh:\/\/)github\.com/.test(url)) {
     const rewrites = run('git', ['config', '--global', '--get-regexp', '^url\\..*\\.insteadof$'], { timeout: 10000 }).stdout || '';
@@ -616,8 +600,8 @@ if (existsSync(snap) && (run(process.execPath, [snap], { timeout: 30000 }).stdou
 
 console.log('\n▌ Status line (wallet headroom under the prompt)');
 {
-  let sl; try { sl = JSON.parse(readFileSync(SETTINGS, 'utf8')).statusLine; } catch { /* none */ }
-  if (existsSync(path.join(process.env.XDG_CACHE_HOME || path.join(HOME, '.cache'), 'multiclaude', 'statusline.off')))
+  const sl = readJson(SETTINGS)?.statusLine;
+  if (existsSync(path.join(cacheDir(), 'statusline.off')))
     note('the wallet rows are switched off (/delegates settings, 7) — the status line shows the session line only');
   const viaLauncher = String(sl?.command || '').includes('statusline.mjs');
   const launcherOk = () => {

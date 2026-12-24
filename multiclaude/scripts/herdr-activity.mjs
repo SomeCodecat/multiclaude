@@ -21,7 +21,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { which, inHerdr, herdrMascotsFlag, isWsl, herdrPipe } from './lib/mc.mjs';
-import { scrub } from './lib/shadow.mjs';
+import { scrub } from './lib/scrub.mjs';
 
 const FLAG = herdrMascotsFlag();
 const CONFIG_DIR = path.dirname(FLAG);

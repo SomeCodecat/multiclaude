@@ -14,17 +14,20 @@
 //   session line Model | Ctx | branch | changes on top, from the statusLine JSON
 //   on stdin);  --refresh  is the internal background worker.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync, mkdirSync, rmdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, mkdirSync, rmdirSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
-import { stamp, fmtDur, inHerdr, publish } from './lib/mc.mjs';
+import { stamp, fmtDur, inHerdr } from './lib/mc.mjs';
+import { cacheDir as cacheDirOf } from './lib/dirs.mjs';
+import { dirLock, mtimeMs as mtime, publish, readJson, sleep, writeAtomic } from './lib/files.mjs';
+import { tokens } from './lib/format.mjs';
 import { codexUsage, codexWallet, codexState, claudeUsage, claudeLimits, agyWallet, agyPoolState, settleFacts, FULL_AT, HOLD_MS, vibeUsage, vibeSummary, vibePct, vibeMoney, piUsage, usdShort } from './lib/wallets.mjs';
 import { refreshPrices } from './lib/prices.mjs';
 import { refreshUsage as accountsRefresh, snapshot as accountsSnapshot } from './lib/accounts.mjs';
 
 const TTL = +(process.env.MULTICLAUDE_USAGE_TTL || 300);
-const cacheDir = path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'multiclaude');
+const cacheDir = cacheDirOf();
 const cacheFile = path.join(cacheDir, 'usage.txt');
 const lockDir = path.join(cacheDir, 'refresh.lock');
 const factsFile = path.join(cacheDir, 'usage.json');   // raw figures for --statusline
@@ -51,7 +54,7 @@ if (args.includes('--herdr')) { console.log(inHerdr() ? 'herdr' : 'no'); process
 const wr = args.indexOf('--wallet-rows');
 if (wr >= 0) {
   const on = args[wr + 1] !== 'off';
-  try { if (on) rmSync(rowsOffFile, { force: true }); else writeFileSync(rowsOffFile, new Date().toISOString() + '\n'); } catch { /* ignore */ }
+  if (on) rmSync(rowsOffFile, { force: true }); else publish(rowsOffFile, new Date().toISOString() + '\n');
   console.log(on ? 'wallet rows on' : 'wallet rows off');
   process.exit(0);
 }
@@ -64,7 +67,7 @@ if (steer >= 0) {
     console.error('usage: usage-snapshot.mjs --steer off|advise|enforce');
     process.exit(2);
   }
-  writeFileSync(steerFile, mode + '\n');
+  writeAtomic(steerFile, mode + '\n');
   process.exit(0);
 }
 
@@ -184,7 +187,7 @@ function piCompact() {
 async function generate(mode) {
   const full = mode === 'full', asked = Date.now();
   let prev = null;   // the snapshot before this one: a failed read keeps its figures for a while
-  if (full) try { prev = JSON.parse(readFileSync(factsFile, 'utf8')); } catch { /* cold */ }
+  if (full) prev = readJson(factsFile);
   // All providers at once: the slowest one sets the time, not the sum.
   const [cx, ag, v, cl] = await Promise.all([
     full ? codexWallet() : codexUsage(), full ? agyWallet() : null,
@@ -220,26 +223,15 @@ function emit(text) {
   }
 }
 
-function mtime(p) { try { return statSync(p).mtimeMs; } catch { return 0; } }
 
 // Several processes write usage.json, each with some wallets read later than the others: under a
 // short lock, the newer reading of each wallet stays. `only`: the one wallet this process read.
 // A read that failed never replaces figures that are still good.
 const empty = { codex: (v) => !v, agy: (v) => !v, claude: (v) => !v, vibe: (v) => !v || !!(v.budgetError && v.pct == null) };
 async function saveFacts(mine, only) {
-  const lock = factsFile + '.lock', until = Date.now() + (only ? 500 : 2000);
-  let held = false;
-  while (!held && Date.now() < until) {
-    try { mkdirSync(lock); held = true; }
-    catch (e) {
-      if (e.code !== 'EEXIST') break;
-      const made = mtime(lock);
-      if (made && Date.now() - made > 5000) try { rmdirSync(lock); } catch { /* gone */ }
-      await new Promise((r) => setTimeout(r, 20));
-    }
-  }
-  let disk = null;
-  try { disk = JSON.parse(readFileSync(factsFile, 'utf8')); } catch { /* cold */ }
+  let unlock = null;
+  try { unlock = dirLock(factsFile + '.lock', { staleMs: 5000, waitMs: only ? 500 : 2000 }); } catch { /* no cache folder */ }
+  const disk = readJson(factsFile);
   const out = only ? { ...disk, readAt: { ...disk?.readAt } } : { ...mine, readAt: { ...mine.readAt }, at: Date.now() };
   for (const k of only ? [only] : ['codex', 'agy', 'vibe', 'claude']) {
     const theirs = disk?.readAt?.[k] ?? 0;
@@ -249,7 +241,7 @@ async function saveFacts(mine, only) {
     if (k === 'agy') out.agyStale = from.agyStale;
   }
   publish(factsFile, JSON.stringify(out) + '\n');
-  if (held) try { rmdirSync(lock); } catch { /* gone */ }
+  unlock?.();
   return out;
 }
 async function writeSnapshot() {
@@ -309,7 +301,7 @@ async function refreshed() {
   if (!startRefresh() && !existsSync(lockDir)) return mtime(cacheFile) > since;
   const until = Date.now() + HOOK_WAIT_MS;
   while (Date.now() < until) {
-    await new Promise((r) => setTimeout(r, 100));
+    await sleep(100);
     if (mtime(cacheFile) > since) return true;
   }
   return false;
@@ -332,7 +324,7 @@ if (isJson) {
       try { await writeSnapshot(); } finally { try { rmdirSync(lockDir); } catch { /* ignore */ } }
     } else {
       const until = Date.now() + 120_000;
-      while (existsSync(lockDir) && Date.now() < until) await new Promise((r) => setTimeout(r, 250));
+      while (existsSync(lockDir) && Date.now() < until) await sleep(250);
     }
   }
   let f = null;
@@ -469,7 +461,7 @@ function sessionLine(j, sep) {
   const model = j.model?.display_name || j.model?.id;
   if (model) parts.push(a(36, `Model: ${model}`));
   const n = j.context_window?.total_input_tokens;
-  if (n != null) parts.push(a(90, `Ctx: ${n >= 999950 ? (n / 1e6).toFixed(1) + 'M' : n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n)}`));
+  if (n != null) parts.push(a(90, `Ctx: ${tokens(n)}`));
   const cwd = j.workspace?.current_dir || j.cwd || process.cwd();
   const git = (...args) => {
     try {

@@ -26,6 +26,9 @@ import { HOME, which, run, stamp } from './lib/mc.mjs';
 import { codexCatalog, resolveCodexBands, agyModels, agyDownText, resolveAgyTiers, piModels, resolvePiBands } from './lib/models.mjs';
 import { summarize } from './scorecard.mjs';
 import { vibeAccount, resolveVibeTiers, vibeDownText } from './lib/vibe.mjs';
+import { cacheDir } from './lib/dirs.mjs';
+import { readJson } from './lib/files.mjs';
+import { untilUtc as untilTxt } from './lib/format.mjs';
 import { codexState, codexWallet, settleFacts, vibeUsage, vibeSummary } from './lib/wallets.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -38,9 +41,7 @@ const done = () => { console.log((card ? cardLines() : out).join('\n')); process
 // The card: plain lines for a person, built from what the sections below found.
 const seen = { codex: null, agy: null, vibe: null, pi: null };
 const bare = (id) => String(id || '').replace(/-(low|medium|high|xhigh|max|ultra)$/, '');
-let snapshot;
-try { snapshot = settleFacts(JSON.parse(readFileSync(path.join(process.env.XDG_CACHE_HOME || path.join(HOME, '.cache'), 'multiclaude', 'usage.json'), 'utf8'))); }
-catch { /* cold */ }
+let snapshot = settleFacts(readJson(path.join(cacheDir(), 'usage.json')) || undefined);
 function walletLine() {
   try {
     const f = snapshot;
@@ -93,7 +94,6 @@ if (codexOk) {
     if (c.ok) snapshot = { ...snapshot, codex: { windows: c.windows, exhausted: st.out } };   // the card's line says the same
   } catch { /* no data */ }
 }
-const untilTxt = (t) => (t ? ` until ${new Date(t).toISOString().replace('T', ' ').slice(0, 16)} UTC` : '');
 p(codexOk ? (codexOut ? `  codex: present — QUOTA EXHAUSTED (${codexOut.why}${untilTxt(codexOut.until)}) — do NOT dispatch Codex; route suitable work to Vibe or AGY (§5)` : '  codex: present')
   : '  codex: MISSING — install: curl -fsSL https://chatgpt.com/codex/install.sh | sh   then: codex login');
 p(agyOk ? '  agy:   present'

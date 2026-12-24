@@ -415,7 +415,7 @@ const STATUS_DESCRIPTION =
 
 const CANCEL_DESCRIPTION = 'Stop a running background delegate job by `id` (from dispatch / dispatch_status, or the `dispatch: job id …` line of a runner started from Bash or by an mc-* forwarder agent). A job this tool started is killed; any other runner job gets a cancel request its runner picks up within 2 s — either way the delegate is stopped and the run recorded as CANCELLED.'
 
-// The fixed words of a rating (scripts/lib/shadow.mjs CAUSES / KINDS — a test keeps them in step).
+// The fixed words of a rating (scripts/lib/ratings.mjs CAUSES / KINDS — a test keeps them in step).
 export const CAUSES = ['none', 'loop', 'misread', 'knowledge', 'broke', 'unfinished', 'false-claim', 'gave-up', 'tooling', 'infra', 'env'] as const
 export const KINDS = ['review', 'bugfix', 'feature', 'refactor', 'tests', 'docs', 'ops', 'research', 'other'] as const
 const GRADE_DESCRIPTION =

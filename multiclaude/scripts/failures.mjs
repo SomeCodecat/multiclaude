@@ -8,13 +8,15 @@
 // recent failures. `--review-prompt` prints a prompt for an AGY review of the
 // log against the orchestrate prompt rules (the hooks module dispatches it).
 //
-//   failures.mjs [N] [--since 7d|24h|all] [--session <id>] [--json] [--review-prompt]
-import { readFileSync, existsSync } from 'node:fs';
-import os from 'node:os';
+//   failures.mjs [N] [today|24h|7d|30d|all] (also as --since <period>) [--session <id>] [--json] [--review-prompt]
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { cacheDir } from './lib/dirs.mjs';
+import { readJsonl } from './lib/files.mjs';
+import { clip as one, parsePeriod, stampShort as when, PERIOD_HELP } from './lib/format.mjs';
 
-const LOG = path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'multiclaude', 'failures.jsonl');
+const LOG = path.join(cacheDir(), 'failures.jsonl');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 // Why a status happens and what to change in the next prompt / dispatch.
@@ -59,38 +61,23 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === '--session') session = argv[++i] || null;
   else if (a === '--json') json = true;
   else if (a === '--review-prompt' || a === 'review') review = true;
+  else if (parsePeriod(a)) since = a;
   else if (/^\d+$/.test(a)) limit = +a;
-  else { process.stderr.write(`failures: unknown argument ${a}\nusage: failures.mjs [N] [--since 7d|24h|all] [--session id] [--json] [--review-prompt]\n`); process.exit(2); }
+  else { process.stderr.write(`failures: unknown argument ${a}\nusage: failures.mjs [N] [today|24h|7d|30d|all] [--session id] [--json] [--review-prompt]\n`); process.exit(2); }
 }
-const sinceMs = since === 'all' ? 0 : (() => {
-  const m = /^(\d+)([hd])$/.exec(since);
-  if (!m) { process.stderr.write(`failures: --since takes e.g. 24h, 7d or all\n`); process.exit(2); }
-  return Date.now() - (+m[1]) * (m[2] === 'h' ? 3600_000 : 86400_000);
-})();
+const period = parsePeriod(since);
+if (!period) { process.stderr.write(`failures: the period is ${PERIOD_HELP}\n`); process.exit(2); }
 
 // ── read ──
-const rows = [];
-if (existsSync(LOG)) {
-  for (const line of readFileSync(LOG, 'utf8').split('\n')) {
-    if (!line.trim()) continue;
-    try {
-      const r = JSON.parse(line);
-      if (Date.parse(r.ts) < sinceMs) continue;
-      if (session && r.session !== session) continue;
-      rows.push(r);
-    } catch { /* torn line */ }
-  }
-}
-rows.sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
+const rows = readJsonl(LOG, (r) => !(Date.parse(r.ts) < period.sinceMs) && (!session || r.session === session))
+  .sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
 
 if (json) { process.stdout.write(JSON.stringify(rows) + '\n'); process.exit(0); }
 
 // Older runners logged a provider overload as plain FAILED; class it by its text.
 const statusKey = (r) => { const k = String(r.status || 'FAILED').split(/[/\s]/)[0].toUpperCase(); return k === 'FAILED' && /at capacity|overloaded/i.test(r.error || '') ? 'CAPACITY' : k; };
 const count = (f) => { const m = new Map(); for (const r of rows) { const k = f(r); m.set(k, (m.get(k) || 0) + 1); } return [...m].sort((a, b) => b[1] - a[1]); };
-const one = (s, n) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
-const when = (ts) => { const d = new Date(ts); return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-const span = since === 'all' ? 'in the whole log' : `in the last ${since}`;
+const span = since === 'all' ? 'in the whole log' : since === 'today' ? 'today' : `in the last ${since}`;
 
 if (review) {
   if (!rows.length) { process.stdout.write(`NO_FAILURES ${span}\n`); process.exit(0); }

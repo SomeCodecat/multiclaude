@@ -23,19 +23,23 @@
 //   shadow.mjs snap [--cwd D]                  the working tree (uncommitted + untracked) as a commit a shadow starts from (JSON)
 //   shadow.mjs judge on|off|status             the time judge of a shadow (on by default)
 //   shadow.mjs judge --stdin                   stdin JSON (the runner, at 80% of a shadow's limit) → { verdict, cause, why, model, via }
-import { readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync, openSync, closeSync, mkdirSync } from 'node:fs';
+import { readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync, mkdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { which, nfmt } from './lib/mc.mjs';
+import { dirLock, publish, readJson, readText } from './lib/files.mjs';
+import { clip as one, parsePeriod, stampShort as when, usd as dollars } from './lib/format.mjs';
 import { piModels, resolvePiBands } from './lib/models.mjs';
 import { slotLimit, setSlotLimit, readSlots, MAX_LIMIT } from './lib/pislots.mjs';
 import { loadPrices, costOf } from './lib/prices.mjs';
-import { readRecords, recordsFile, writeRecord, summarize, pairUp, reviewPrompt, traceLines, piRules, piRulesFile, extraPiRules, rulesHash, readRatings, writeRating, ratingsFile, parseVerdicts, GRADES, CAUSES, KINDS, causeOf, kindOf, shadowDir, autoReviewPlan, autoReviewFile, snapCommit, judgeOn, judgeFlag, judgeCeiling, judgePrompt, parseJudge } from './lib/shadow.mjs';
+import { readRecords, recordsFile, writeRecord, summarize, pairUp, reviewPrompt, traceLines, piRules, piRulesFile, extraPiRules, rulesHash, autoReviewPlan, autoReviewFile, judgeOn, judgeFlag, judgeCeiling, judgePrompt, parseJudge } from './lib/shadow.mjs';
+import { readRatings, writeRating, ratingsFile, parseVerdicts, GRADES, CAUSES, KINDS, causeOf, kindOf, shadowDir } from './lib/ratings.mjs';
+import { snapCommit } from './lib/snap.mjs';
 
 const argv = process.argv.slice(2);
 const cmd = ['pair', 'rules', 'review-prompt', 'ready', 'record', 'rate', 'claim', 'slots', 'auto', 'snap', 'judge'].includes(argv[0]) ? argv.shift() : 'summary';
-const USAGE = 'usage: shadow.mjs [7d|24h|30d|all] [N] [--json] | pair <id> | rate <id> <pass|rework|fail> [--cause c] [--kind k] [--note t] [--gates t] [--by who] | rate --from <file> [--by who] | auto [--min N] [--every M] [--n N] [--dry] [--force] [--claude M[,F]|off] | rules | review-prompt [--n N] | ready | record | claim --jobs-dir D [--session S] [--max N] | slots [N] [--json] | snap [--cwd D] | judge on|off|status | judge --stdin';
+const USAGE = 'usage: shadow.mjs [today|24h|7d|30d|all] [N] [--json] | pair <id> | rate <id> <pass|rework|fail> [--cause c] [--kind k] [--note t] [--gates t] [--by who] | rate --from <file> [--by who] | auto [--min N] [--every M] [--n N] [--dry] [--force] [--claude M[,F]|off] | rules | review-prompt [--n N] | ready | record | claim --jobs-dir D [--session S] [--max N] | slots [N] [--json] | snap [--cwd D] | judge on|off|status | judge --stdin';
 
 // One pi run's rating with the run's figures copied in (the rating outlives the record's 64 MB cap).
 const putRating = (p, { grade, by, note = null, gates = null, cause = null, kind = null }) => {
@@ -94,9 +98,8 @@ if (cmd === 'auto') {
     else if (['--min', '--every', '--n'].includes(a) && /^\d+$/.test(argv[i + 1] || '')) opt[a.slice(2)] = +argv[++i];
     else { process.stderr.write(USAGE + '\n'); process.exit(2); }
   }
-  const stateFile = autoReviewFile(), lockFile = path.join(shadowDir(), 'auto-review.lock');
-  let state = {};
-  try { state = JSON.parse(readFileSync(stateFile, 'utf8')) || {}; } catch { /* first run */ }
+  const stateFile = autoReviewFile();
+  let state = readJson(stateFile) || {};
   const records = readRecords(), ratings = readRatings();
   const MAX_TRIES = 2;
   const plan = autoReviewPlan(pairUp(records, { ratings }), state, Date.now(), { min: opt.min, everyMin: opt.every, force: opt.force, maxTries: MAX_TRIES });
@@ -105,19 +108,11 @@ if (cmd === 'auto') {
     process.stdout.write(`${tag} ${plan.due ? 'due' : 'not due'}: ${plan.why}${plan.skipped ? ` · ${plan.skipped} left out after ${MAX_TRIES} reviews without a verdict` : ''}${opt.dry && plan.due ? ' (dry run: nothing started)' : ''}\n`);
     process.exit(0);
   }
-  mkdirSync(shadowDir(), { recursive: true });
-  let fd;
-  try { fd = openSync(lockFile, 'wx'); }
-  catch {
-    let stale = false;
-    try { stale = Date.now() - statSync(lockFile).mtimeMs > 40 * 60_000; } catch { /* gone meanwhile */ }
-    if (!stale) { process.stdout.write(`${tag} another review is running\n`); process.exit(0); }
-    try { unlinkSync(lockFile); fd = openSync(lockFile, 'wx'); } catch { process.stdout.write(`${tag} another review is running\n`); process.exit(0); }
-  }
-  writeFileSync(fd, String(process.pid)); closeSync(fd);
+  const unlock = dirLock(path.join(shadowDir(), 'auto-review.busy'), { staleMs: 40 * 60_000 });
+  if (!unlock) { process.stdout.write(`${tag} another review is running\n`); process.exit(0); }
   // process.exit() skips a finally block: every way out goes through done(), which drops the lock first
-  const done = (code, line) => { try { unlinkSync(lockFile); } catch { /* gone */ } process.stdout.write(`${tag} ${line}\n`); process.exit(code); };
-  const save = (x) => { state = { ...state, ...x }; try { writeFileSync(stateFile, JSON.stringify(state, null, 1) + '\n', { mode: 0o600 }); } catch { /* no state: it runs again next time */ } };
+  const done = (code, line) => { unlock(); process.stdout.write(`${tag} ${line}\n`); process.exit(code); };
+  const save = (x) => { state = { ...state, ...x }; publish(stateFile, JSON.stringify(state, null, 1) + '\n'); };   // not written: it runs again next time
   try {
     const exclude = new Set(Object.entries(state.tried || {}).filter(([, k]) => k >= MAX_TRIES).map(([pr]) => pr));
     const prompt = reviewPrompt(records, { n: opt.n, ratings, unratedOnly: true, verdictsOnly: true, exclude, maxChars: 100_000 });
@@ -129,8 +124,7 @@ if (cmd === 'auto') {
     const r = spawnSync(process.execPath, [runner, 'agy', '--job', 'auto', '--label', 'shadow auto-review', '--background', 'shadow-review', '--no-shadow-request', '--timeout', '600', '--out', out],
       { input: prompt, encoding: 'utf8', maxBuffer: 16 << 20, timeout: 25 * 60_000 });
     const proof = String(r.stderr || '').split('\n').reverse().find((l) => l.startsWith('[dispatch ')) || '';
-    let answer = '';
-    try { answer = readFileSync(out, 'utf8'); } catch { /* failed run: no answer file */ }
+    let answer = readText(out) || '';   // a failed run writes no answer file
     // A run that did not answer (no quota, provider down, signed out, timed out) says nothing about the
     // pairs: they are not counted as tried and wait for the next round (at most hourly).
     let model = (/^\[dispatch \S+ model=([^\s@\]]+)/.exec(proof) || [])[1] || 'agy';
@@ -146,7 +140,7 @@ if (cmd === 'auto') {
         done(1, `${why === 'QUOTA' ? 'no AGY quota' : `the AGY review job failed (${why})`}${c.error && c.error !== 'off' ? ` and the Claude fallback did not answer (${c.error})` : ''} — the pairs wait for the next round · ${agyErr}`);
       }
       answer = c.answer; model = c.model; via = 'claude'; fellBack = ` · AGY ${why}, reviewed by ${c.model} instead${c.usd != null ? ` (≈ $${c.usd.toFixed(3)} at list price)` : ''}`;
-      try { mkdirSync(path.dirname(out), { recursive: true }); writeFileSync(out, answer, { mode: 0o600 }); } catch { /* the ratings still get written */ }
+      publish(out, answer);
     }
     // Only an answer that left a pair out counts as a try for it: twice, and the pair is left out.
     const tried = { ...(state.tried || {}) };
@@ -297,13 +291,13 @@ for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (a === '--json') json = true;
   else if (a === '--n') n = Math.max(1, Math.min(12, +argv[++i] || n));
-  else if (/^(\d+[hd]|all)$/.test(a)) since = a;
+  else if (parsePeriod(a)) since = a;
   else if (cmd === 'pair' && !id) id = a;
   else if (/^\d+$/.test(a)) { limit = +a; n = Math.max(1, Math.min(12, +a)); }
   else { process.stderr.write(`shadow: unknown argument ${a}\n${USAGE}\n`); process.exit(2); }
 }
-const sinceMs = since === 'all' ? 0 : Date.now() - (+since.slice(0, -1)) * (since.endsWith('h') ? 3600_000 : 86400_000);
-const span = since === 'all' ? 'in the whole record' : `in the last ${since}`;
+const { sinceMs } = parsePeriod(since);
+const span = since === 'all' ? 'in the whole record' : since === 'today' ? 'today' : `in the last ${since}`;
 const say = (s) => process.stdout.write(s + '\n');
 
 if (cmd === 'ready') {
@@ -352,13 +346,11 @@ if (cmd === 'review-prompt') {
   process.exit(0);
 }
 
-const one = (s, k) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > k ? s.slice(0, k - 1) + '…' : s; };
-const when = (ts) => { const d = new Date(ts); const p = (x) => String(x).padStart(2, '0'); return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
 const pct = (x) => (x == null ? '—' : `${Math.round(x * 100)}%`);
 const num = (x, unit = '') => (x == null ? '—' : `${x >= 1000 ? nfmt(x) : Math.round(x * 10) / 10}${unit}`);
 const times = (x) => (x == null ? '—' : `${x >= 10 ? Math.round(x) : Math.round(x * 10) / 10}×`);
 const tally = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(' · ');
-const usd = (x, approx) => (x ? `${approx ? '≈' : ''}$${x < 0.01 ? x.toFixed(4) : x.toFixed(2)}` : '—');
+const usd = (x, approx) => (x ? dollars(x, { approx }) : '—');
 
 if (cmd === 'pair') {
   const p = id ? pairUp(records, { ratings }).find((x) => x.pair === id || x.shadow.job === id) : null;

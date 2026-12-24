@@ -21,21 +21,21 @@
 //
 // MULTICLAUDE_CREDMAN_FAKE=<file.json> swaps the Windows backend for a JSON
 // file on any platform (tests and dry runs off Windows).
-import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { readJson, readText, writeAtomic } from './files.mjs';
 
 const FAKE = process.env.MULTICLAUDE_CREDMAN_FAKE || '';
 const isWin = process.platform === 'win32';
 const ACCOUNT = 'claude-code-user';
 const CHUNK = 2400, MAX_CHUNKS = 256;
 
-const readText = (p) => { try { return readFileSync(p, 'utf8'); } catch { return null; } };
 
 // Claude Code's own rule for its global config: <dir>/.config.json when non-empty, else
 // (CLAUDE_CONFIG_DIR || home)/.claude.json. `cfgPath` is passed in when the caller knows it.
-export function credmanOn({ cfgPath } = {}) {
+function credmanOn({ cfgPath } = {}) {
   if (!isWin && !FAKE) return false;
   if (process.env.CLAUDE_CODE_FORCE_WINDOWS_CREDMAN === '1') return true;
   const t = cfgPath ? readText(cfgPath) : null;
@@ -45,7 +45,7 @@ export function credmanOn({ cfgPath } = {}) {
 
 // `viaEnv`: that Claude Code runs with CLAUDE_CONFIG_DIR set to `dir` (session
 // profiles always; the default login only when the env var is set).
-export function credService(dir, { viaEnv }) {
+function credService(dir, { viaEnv }) {
   const sec = process.env.CLAUDE_SECURESTORAGE_CONFIG_DIR;
   const hashed = sec !== undefined ? !!sec : viaEnv;
   const base = sec !== undefined && sec ? sec : dir;
@@ -130,22 +130,18 @@ foreach ($o in $ops) {
 `;
 
 function fakeRun(ops) {
-  let db = {};
-  try { db = JSON.parse(readFileSync(FAKE, 'utf8')); } catch { /* new */ }
+  const db = readJson(FAKE, {});
   const out = ops.map((o) => {
     if (o.op === 'read') return { ok: true, b64: o.target in db ? db[o.target].b64 : null };
     if (o.op === 'write') { db[o.target] = { user: o.user, b64: o.b64 }; return { ok: true }; }
     if (o.op === 'delete') { const had = o.target in db; delete db[o.target]; return { ok: true, deleted: had }; }
     return { ok: false, err: `unknown op ${o.op}` };
   });
-  mkdirSync(path.dirname(FAKE), { recursive: true });
-  writeFileSync(FAKE + '.tmp', JSON.stringify(db, null, 2), { mode: 0o600 });
-  renameSync(FAKE + '.tmp', FAKE);
+  writeAtomic(FAKE, JSON.stringify(db, null, 2));
   return out;
 }
 
 function credman(ops) {
-  if (!ops.length) return [];
   if (FAKE) return fakeRun(ops);
   const exe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const r = spawnSync(existsSync(exe) ? exe : 'powershell.exe',
@@ -174,7 +170,7 @@ function metaOf(text) {
 }
 
 // Mirror of Claude Code's chunked read: "#m" first, else the plain entry.
-export function credmanRead(service) {
+function credmanRead(service) {
   const [plain, m] = credman([{ op: 'read', target: target(service, ACCOUNT) }, { op: 'read', target: target(service, nameOf('m')) }]);
   const meta = m.b64 == null ? null : metaOf(utf8(m.b64));
   if (!meta) return utf8(plain.b64);
@@ -186,7 +182,7 @@ export function credmanRead(service) {
 }
 
 // Mirror of Claude Code's chunked write, in one batch.
-export function credmanWrite(service, text) {
+function credmanWrite(service, text) {
   const [m] = credman([{ op: 'read', target: target(service, nameOf('m')) }]);
   const prev = m.b64 == null ? null : metaOf(utf8(m.b64));
   const w = (name, value) => ({ op: 'write', target: target(service, name), user: name, b64: Buffer.from(String(value), 'utf8').toString('base64') });
@@ -234,7 +230,7 @@ export function hostLogin(env = process.env) {
 // The desktop app's own sign-in is a claude.ai web session in the app's
 // encrypted browser profile (Windows: %LOCALAPPDATA%\Claude-Data\<package>),
 // not an OAuth refresh token — nothing accounts could store or swap either.
-export const POOL_HINT = 'To pool several accounts (switch, auto-switch), run `claude` in a terminal or the VS Code extension, where Claude Code stores its own login: /login there, then `accounts add`';
+const POOL_HINT = 'To pool several accounts (switch, auto-switch), run `claude` in a terminal or the VS Code extension, where Claude Code stores its own login: /login there, then `accounts add`';
 export function hostLoginNote(h = hostLogin()) {
   if (h.vars.length) return `this Claude Code session gets its login from its host${h.entrypoint ? ` (${h.entrypoint})` : ''} via ${h.vars.join(', ')}, and Claude Code stores none, so there is nothing to store or switch here — the host's own sign-in decides the account. ${POOL_HINT}`;
   if (h.desktop) return `this session runs in the Claude desktop app. The app signs Claude Code in with its own login and Claude Code stores none; the app keeps that sign-in as a claude.ai web session in its own encrypted profile, not as a token accounts could store or switch. Change the account in the app with its own sign-out / sign-in. ${POOL_HINT}`;

@@ -25,13 +25,13 @@ import { which } from './mc.mjs';
 import { guardEnv } from './guard.mjs';
 
 // $HOME entries bound back read-only, when they exist. Everything else in $HOME is hidden.
-export const HOME_READ = [
+const HOME_READ = [
   'dev', '.pi', '.local/bin', '.local/share/certs', '.local/share/pki', '.local/share/pnpm', '.local/share/uv',
   '.local/share/pipx', '.local/share/billion-context', '.config/billion-context', '.bun', '.yarn', '.dotnet',
   '.gitconfig', '.config/git', '.ansible/collections', '.pki/nssdb',
 ];
 // Entries bound back writable.
-export const HOME_WRITE = ['.pi/agent', '.local/share/billion-context'];
+const HOME_WRITE = ['.pi/agent', '.local/share/billion-context'];
 // Sockets that would hand out more than a shell should have.
 const MASK = ['/run/docker.sock', '/var/run/docker.sock', '/run/containerd/containerd.sock', '/run/podman/podman.sock',
   '/var/lib/incus/unix.socket', '/var/snap/lxd/common/lxd/unix.socket', '/run/libvirt/libvirt-sock'];

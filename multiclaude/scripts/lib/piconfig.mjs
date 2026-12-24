@@ -21,10 +21,10 @@
 // MULTICLAUDE_PI_ARGS (same), MULTICLAUDE_PI_EXCLUDE and MULTICLAUDE_PI_TOOLS (names joined by ','; `none` = none),
 // MULTICLAUDE_SHADOW_SHELL (auto | sandbox | guard | off). The catalog reads (`pi --list-models`) keep
 // plain `pi`: a wrapper is for the runs.
-import { readFileSync } from 'node:fs';
 import { configFile } from './pislots.mjs';
+import { readJson } from './files.mjs';
 
-export const SHELL_MODES = ['auto', 'sandbox', 'guard', 'off'];
+const SHELL_MODES = ['auto', 'sandbox', 'guard', 'off'];
 const words = (v) => {
   const s = String(v).trim();
   if (!s) return [];
@@ -34,8 +34,7 @@ const words = (v) => {
 const strList = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x) : []);
 
 export function piConfig(env = process.env) {
-  let f = {};
-  try { const j = JSON.parse(readFileSync(configFile(env), 'utf8')); if (j && typeof j === 'object') f = j; } catch {}
+  const j = readJson(configFile(env)), f = j && typeof j === 'object' ? j : {};
   let command = env.MULTICLAUDE_PI_COMMAND ? words(env.MULTICLAUDE_PI_COMMAND) : strList(f.command);
   if (!command.length) command = ['pi'];
   const args = env.MULTICLAUDE_PI_ARGS ? words(env.MULTICLAUDE_PI_ARGS) : strList(f.args);

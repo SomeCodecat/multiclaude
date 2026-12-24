@@ -1,10 +1,11 @@
 // multiclaude shared helpers — pure Node, cross-platform (Windows / macOS / Linux),
 // no shell and no python3 dependency. Imported by setup/probe/usage/usage-snapshot.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, statSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, statSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawnable } from './spawn.mjs';
+import { configDir } from './dirs.mjs';
 
 export const HOME = os.homedir();
 export const isWin = process.platform === 'win32';
@@ -25,7 +26,7 @@ export function inHerdr(env = process.env) {
 // there inHerdr() is false inside WSL. setup check flags it; setup apply (Windows) adds them to
 // the user's WSLENV. Inside WSL the socket is then a Windows named pipe (\\.\pipe\herdr-core-…),
 // reachable only through hc.exe (WSL interop), never a Linux hc.
-export const WSLENV_HC = ['HC_TERMINAL_SOCKET/u', 'HC_TERMINAL_ID/u', 'HC_SCOPE/u'];
+const WSLENV_HC = ['HC_TERMINAL_SOCKET/u', 'HC_TERMINAL_ID/u', 'HC_SCOPE/u'];
 export function isWsl(env = process.env) {
   if (isWin) return false;
   if (env.WSL_DISTRO_NAME || env.WSL_INTEROP) return true;
@@ -41,12 +42,7 @@ export function wslenvMissing(value = process.env.WSLENV || '') {
 // The herdr-mascots companion (docs/herdr-mascots.md) is on while this flag file exists:
 // <config>/multiclaude/herdr-mascots.on — XDG_CONFIG_HOME or ~/.config, %APPDATA% on Windows.
 // scripts/herdr-activity.mjs enable|disable writes / removes it (setup companions add|remove).
-export function herdrMascotsFlag(env = process.env) {
-  const dir = isWin
-    ? path.join(env.APPDATA || path.join(HOME, 'AppData', 'Roaming'), 'multiclaude')
-    : path.join(env.XDG_CONFIG_HOME || path.join(HOME, '.config'), 'multiclaude');
-  return path.join(dir, 'herdr-mascots.on');
-}
+export const herdrMascotsFlag = (env = process.env) => path.join(configDir(env), 'herdr-mascots.on');
 
 // Cross-platform `command -v`: search PATH, then the folders CLIs install to that a minimal
 // hook PATH may miss, honoring PATHEXT on Windows. Returns absolute path or null.
@@ -134,47 +130,6 @@ export function runAsync(cmd, args = [], { timeout = 30000 } = {}) {
     child.on('error', (e) => end(null, e));
     child.on('close', (code) => end(code));
   });
-}
-
-/** Write a cache file whole: temp file, then rename. Windows refuses the rename while another process
- *  reads the target, so it is tried again for a moment, then written in place. Never throws. */
-export function publish(file, text, mode) {
-  const tmp = `${file}.${process.pid}`, opts = mode ? { mode } : undefined;
-  try {
-    writeFileSync(tmp, text, opts);
-    for (let i = 0; ; i++) {
-      try { renameSync(tmp, file); return true; } catch (e) {
-        if (!/^(EPERM|EACCES|EBUSY)$/.test(e.code) || i >= 5) break;
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
-      }
-    }
-    rmSync(tmp, { force: true });
-    writeFileSync(file, text, opts);
-    return true;
-  } catch { try { rmSync(tmp, { force: true }); } catch { /* ignore */ } return false; }
-}
-
-export function mtimeMs(p) { try { return statSync(p).mtimeMs; } catch { return 0; } }
-
-// Newest file under root (recursive) whose basename passes `pred`. Pure JS walk,
-// so no GNU `find -printf` dependency.
-export function newestFile(root, pred) {
-  let best = null, bestM = -1;
-  const stack = [root];
-  while (stack.length) {
-    let ents;
-    const d = stack.pop();
-    try { ents = readdirSync(d, { withFileTypes: true }); } catch { continue; }
-    for (const e of ents) {
-      const p = path.join(d, e.name);
-      if (e.isDirectory()) stack.push(p);
-      else if (e.isFile() && pred(e.name)) {
-        const m = mtimeMs(p);
-        if (m > bestM) { bestM = m; best = p; }
-      }
-    }
-  }
-  return best;
 }
 
 // Humanized duration: minutes-only < 1h, h+m < 1d, d+h ≥ 1d (matches the usage display).

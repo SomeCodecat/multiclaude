@@ -24,20 +24,19 @@
 //                            effort suffix (-none/-low → lo, -medium → med,
 //                            -high/-xhigh/-max → hi); pi is a TRIAL delegate
 // Pure Node, cross-platform.
-import { readFileSync, writeFileSync, mkdirSync, statSync, existsSync, readdirSync, realpathSync } from 'node:fs';
+import { readFileSync, statSync, existsSync, readdirSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { HOME, run, which } from './mc.mjs';
+import { cacheDir } from './dirs.mjs';
+import { mtimeMs, publish, readJson } from './files.mjs';
 
 export const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
-const CACHE_DIR = path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'multiclaude');
 
 // ═══════════════════════════════════════════════════════════ Codex ══
 export function codexCatalog() {
-  const f = path.join(HOME, '.codex', 'models_cache.json');
-  let raw;
-  try { raw = JSON.parse(readFileSync(f, 'utf8')); }
-  catch { return { ok: false, msg: 'no Codex model catalog yet (run codex once)', models: [] }; }
+  const raw = readJson(path.join(HOME, '.codex', 'models_cache.json'));
+  if (!raw) return { ok: false, msg: 'no Codex model catalog yet (run codex once)', models: [] };
   const models = (raw.models || []).filter((m) => m && m.slug).map((m) => ({
     slug: m.slug,
     name: m.display_name || m.slug,
@@ -64,12 +63,12 @@ const STALE = /previous generation|older|legacy|deprecated/i;
 // without a doc edit. `priority` is the picker's LIST ORDER (default first),
 // NOT a capability rank: today's catalog lists the workhorse (priority 1) above
 // the frontier model (priority 2), which is why the band logic reads roles.
-export function codexRole(m) {
+function codexRole(m) {
   if (STALE.test(m.description)) return 'stale';
   for (const [r, re] of ROLES) if (re.test(m.description)) return r;
   return null;
 }
-export function clampEffort(m, want) {
+function clampEffort(m, want) {
   const have = (m.efforts || []).filter((e) => EFFORT_ORDER.includes(e)).sort((a, b) => EFFORT_ORDER.indexOf(a) - EFFORT_ORDER.indexOf(b));
   if (!have.length) return want;
   if (have.includes(want)) return want;
@@ -77,7 +76,7 @@ export function clampEffort(m, want) {
   const below = have.filter((e) => EFFORT_ORDER.indexOf(e) < wi);
   return below.length ? below[below.length - 1] : have[0];
 }
-export function topEffort(m) {
+function topEffort(m) {
   const have = (m.efforts || []).filter((e) => EFFORT_ORDER.includes(e)).sort((a, b) => EFFORT_ORDER.indexOf(a) - EFFORT_ORDER.indexOf(b));
   return have.length ? have[have.length - 1] : (m.defaultEffort || 'high');
 }
@@ -127,38 +126,39 @@ export const agyModelsFailure = () => agyFail;
 export const agyDownText = (fail = agyFail) => (fail && fail.auth
   ? `AGY is not signed in (\`agy models\`: ${fail.text}) — the person signs in by running \`agy\` in a terminal; until then AGY is unavailable, route the job to another delegate`
   : `\`agy models\` returned nothing${fail ? ` (${fail.text})` : ''} — AGY is offline or not set up; treat it as unavailable`);
+// A CLI's model list, asked at most once an hour.
+function cachedList(name, { cache, ttlSec }, read) {
+  const f = path.join(cacheDir(), name);
+  if (cache && Date.now() - mtimeMs(f) <= ttlSec * 1000) {
+    const rows = readJson(f);
+    if (Array.isArray(rows) && rows.length) return rows;
+  }
+  const rows = read();
+  if (rows.length) publish(f, JSON.stringify(rows));
+  return rows;
+}
 export function agyModels({ cache = true, ttlSec = 3600 } = {}) {
   agyFail = null;
-  const cf = path.join(CACHE_DIR, 'agy-models.json');
-  if (cache) {
-    try {
-      if ((Date.now() - statSync(cf).mtimeMs) / 1000 <= ttlSec) {
-        const rows = JSON.parse(readFileSync(cf, 'utf8'));
-        if (Array.isArray(rows) && rows.length) return rows;
-      }
-    } catch { /* cold */ }
-  }
+  return cachedList('agy-models.json', { cache, ttlSec }, askAgy);
+}
+function askAgy() {
   const r = run('agy', ['models'], { timeout: 30000 });
   if (!r.ok || !r.stdout.trim()) {
     const line = (r.stderr || r.stdout || '').split('\n').map((l) => l.trim()).find(Boolean) || (r.code == null ? 'no answer from the CLI' : `exit ${r.code}`);
     agyFail = { text: line.slice(0, 200), auth: AGY_SIGNED_OUT.test(line) };
     return [];
   }
-  const rows = r.stdout.split('\n')
+  return r.stdout.split('\n')
     .map((ln) => ln.split('\t'))
     .filter((parts) => parts.length >= 2 && parts[0].trim() && parts[1].trim())
     .map(([id, name]) => ({ id: id.trim(), name: name.trim() }));
-  if (rows.length) {
-    try { mkdirSync(CACHE_DIR, { recursive: true }); writeFileSync(cf, JSON.stringify(rows)); } catch { /* ignore */ }
-  }
-  return rows;
 }
 
 // gemini-4-argon-medium → {vendor gemini, kind argon, version [4], effort medium}
 // gemini-3.8-flash-high → {gemini, flash, [3,8], high}
 // claude-opus-5-5-low   → {claude, opus, [5,5], low}
 // claude-sonnet-4-6     → {claude, sonnet, [4,6], null}   (older, effort-less ids)
-export function parseAgyId(id) {
+function parseAgyId(id) {
   let effort = null, family = id;
   const em = /-(low|medium|high|xhigh|max|ultra)$/.exec(id);
   if (em) { effort = em[1]; family = id.slice(0, -em[0].length); }
@@ -172,7 +172,7 @@ function cmpVerDesc(a, b) {
   for (let i = 0; i < Math.max(a.length, b.length); i++) { const d = (b[i] || 0) - (a[i] || 0); if (d) return d; }
   return 0;
 }
-export function agyFamilies(rows) {
+function agyFamilies(rows) {
   const fam = new Map();
   for (const r of rows || []) {
     const p = parseAgyId(typeof r === 'string' ? r : r.id);
@@ -248,34 +248,20 @@ export function isAgyModel(rows, id) {
 // (its provider extensions must be loaded — `--no-extensions` empties the list).
 // The model goes to `pi --model provider/id`.
 export function piModels({ cache = true, ttlSec = 3600 } = {}) {
-  const cf = path.join(CACHE_DIR, 'pi-models.json');
-  if (cache) {
-    try {
-      if ((Date.now() - statSync(cf).mtimeMs) / 1000 <= ttlSec) {
-        const rows = JSON.parse(readFileSync(cf, 'utf8'));
-        if (Array.isArray(rows) && rows.length) return rows;
-      }
-    } catch { /* cold */ }
-  }
-  const r = run('pi', ['--list-models'], { timeout: 30000 });
-  if (!r.ok || !r.stdout.trim()) return [];
-  const rows = parsePiModels(r.stdout);
-  if (rows.length) {
-    try { mkdirSync(CACHE_DIR, { recursive: true }); writeFileSync(cf, JSON.stringify(rows)); } catch { /* ignore */ }
-  }
-  return rows;
+  return cachedList('pi-models.json', { cache, ttlSec }, () => {
+    const r = run('pi', ['--list-models'], { timeout: 30000 });
+    return r.ok ? parsePiModels(r.stdout) : [];
+  });
 }
-export function parsePiModels(text) {
+function parsePiModels(text) {
   return String(text).split('\n').map((l) => l.trim().split(/\s+/))
     .filter((c) => c.length >= 2 && c[0] !== 'provider' && /^[\w.-]+$/.test(c[0]) && /^[\w.:-]+$/.test(c[1]))
     .map(([provider, id, context, maxOut, thinking]) => ({ provider, id, context: context || null, maxOut: maxOut || null, thinking: thinking === 'yes' }));
 }
 // pi's own default (~/.pi/agent/settings.json defaultProvider / defaultModel).
-export function piDefault() {
-  try {
-    const s = JSON.parse(readFileSync(path.join(process.env.PI_CODING_AGENT_DIR || path.join(HOME, '.pi', 'agent'), 'settings.json'), 'utf8'));
-    return s.defaultModel ? { provider: s.defaultProvider || null, id: s.defaultModel } : null;
-  } catch { return null; }
+function piDefault() {
+  const s = readJson(path.join(process.env.PI_CODING_AGENT_DIR || path.join(HOME, '.pi', 'agent'), 'settings.json'));
+  return s?.defaultModel ? { provider: s.defaultProvider || null, id: s.defaultModel } : null;
 }
 // ── Extensions a runner pi run leaves out ──
 // Nothing by default: the user lists pi packages in pi.json `exclude` (lib/piconfig.mjs) or
@@ -288,7 +274,7 @@ export function piDefault() {
 // with filters, a git package — and the run keeps every extension and says why.
 const piAgentDir = (env) => env.PI_CODING_AGENT_DIR || path.join(HOME, '.pi', 'agent');
 // `npm:@scope/name@1.2` → `@scope/name`; git / url / local → the last path part without .git or ref.
-export function piPackageName(source) {
+function piPackageName(source) {
   const s = String(source || '');
   if (s.startsWith('npm:')) { const m = s.slice(4).match(/^(@[^/]+\/[^@]+|[^@]+)/); return m ? m[1] : s.slice(4); }
   const last = s.replace(/[#@][^/]*$/, '').replace(/\/+$/, '').split(/[/:]/).pop() || s;
@@ -296,7 +282,7 @@ export function piPackageName(source) {
 }
 // pi's built-in extension names, from the installed pi's own list; a fixed list when it is not found.
 const PI_BUILTINS = ['llama.cpp', 'codemode', 'tool-search', 'mcp'];
-export function piBuiltins(env = process.env) {
+function piBuiltins(env = process.env) {
   const cands = [];
   try {
     const dir = path.join(piAgentDir(env), 'install');
@@ -370,7 +356,7 @@ const PI_EFFORT = /-(none|minimal|low|medium|high|xhigh|max)$/;
 // and its id names no effort; the bands of such a model are that one id at three levels. pi clamps a
 // level the model does not have to the nearest one it has.
 export const PI_THINKING = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
-export const PI_BAND_EFFORT = { lo: 'low', med: 'medium', hi: 'xhigh' };
+const PI_BAND_EFFORT = { lo: 'low', med: 'medium', hi: 'xhigh' };
 export const piTakesEffort = (row) => !!row && !!row.thinking && !PI_EFFORT.test(row.id);
 // A runner effort name (also Codex's `ultra`, a gateway's `none`) → the pi level, or null.
 export function piThinking(effort) {

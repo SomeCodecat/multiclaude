@@ -12,7 +12,7 @@ import { shellTier, sandboxEnv } from '../scripts/lib/sandbox.mjs';
 test('guard: commands that log in, deploy, push or send are refused, also wrapped or nested', () => {
   for (const c of [
     'ssh host', 'FOO=1 ssh -V', 'timeout 30 ansible-playbook site.yml', 'bash -c "tea pr list"', 'git -C /x push origin main',
-    'npm publish', 'docker run alpine', 'curl -X POST https://x', 'curl -d a=b https://x', 'curl -H "Authorization: Bearer x" https://x',
+    'npm publish', 'docker run alpine', 'curl -X POST https://x', 'curl -d a=b https://x', 'curl -F file=@x https://h', 'curl -sF file=@x https://h', 'curl -T x https://h', 'curl -Tx https://h', 'curl -H "Authorization: Bearer x" https://x',
     'echo $(gh auth token)', 'find . -exec ssh h \\;', 'pwsh -Command "Enter-PSSession srv"', 'Invoke-RestMethod https://api -Method Post -Body x',
     'git config --global user.name x', 'sudo ls', 'eval "kubectl get pods"', 'env -u X glab mr list', 'ls && scp a b:', 'cat x | ssh h',
     'C:\\Windows\\System32\\OpenSSH\\ssh.exe host', 'powershell -EncodedCommand AAAA', 'terraform apply', 'aws s3 ls', 'git remote add x y',
@@ -22,7 +22,7 @@ test('guard: commands that log in, deploy, push or send are refused, also wrappe
 test('guard: looking things up passes', () => {
   for (const c of [
     'ls -la', 'git log --oneline', 'git diff HEAD~1', 'git config user.name x', 'npm view react version', 'docker manifest inspect node:22',
-    'curl -s https://x/y', 'curl -sI https://x', 'cat a | grep ssh', 'grep -r "ssh" .', 'python3 -c "print(1)"', 'iwr https://x',
+    'curl -s https://x/y', 'curl -f https://h', 'curl -fsSL https://h', 'wget -T 5 https://h', 'curl -sI https://x', 'cat a | grep ssh', 'grep -r "ssh" .', 'python3 -c "print(1)"', 'iwr https://x',
     'node --test', 'skopeo inspect docker://alpine', 'echo "git push is blocked"',
   ]) assert.equal(blockedCommand(c), null, c);
 });

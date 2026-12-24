@@ -4,18 +4,18 @@
 // Overrides: <config>/multiclaude/prices.json, USD per MILLION tokens:
 //   { "gpt-6-astra": { "in": 10, "out": 50, "cacheRead": 1 }, "my-model-prefix*": { … } }
 // A key ending in * matches by prefix. Overrides win over LiteLLM.
-import { readFileSync, writeFileSync, mkdirSync, statSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { cacheDir, configDir } from './dirs.mjs';
+import { mtimeMs, readJson, writeAtomic } from './files.mjs';
 
-const HOME = os.homedir();
-const CACHE = path.join(process.env.XDG_CACHE_HOME || path.join(HOME, '.cache'), 'multiclaude', 'prices.json');
-export const OVERRIDES = path.join(process.env.XDG_CONFIG_HOME || path.join(HOME, '.config'), 'multiclaude', 'prices.json');
+const CACHE = path.join(cacheDir(), 'prices.json');
+// Before 3.0 Windows read this one file from ~/.config; one that is there still counts.
+const OLD = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'multiclaude', 'prices.json');
+export const OVERRIDES = existsSync(OLD) ? OLD : path.join(configDir(), 'prices.json');
 const SOURCE = 'https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json';
 const MAX_AGE = 24 * 3600_000;
-
-const readJson = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return null; } };
-const ageOf = (f) => { try { return Date.now() - statSync(f).mtimeMs; } catch { return Infinity; } };
 
 // LiteLLM row → { in, out, cacheRead, cacheWrite, cacheWrite1h } in USD per token.
 function trim(raw) {
@@ -38,7 +38,7 @@ function trim(raw) {
 // table and the overrides file still price what they know.
 export async function refreshPrices({ force = false, timeoutMs = 20_000 } = {}) {
   if (/^(off|0|no)$/i.test(process.env.MULTICLAUDE_PRICES || '')) return { ok: false, msg: 'price table: off (MULTICLAUDE_PRICES)' };
-  if (!force && ageOf(CACHE) < MAX_AGE) return { ok: true, cached: true };
+  if (!force && Date.now() - mtimeMs(CACHE) < MAX_AGE) return { ok: true, cached: true };
   try {
     const ctl = new AbortController();
     const t = setTimeout(() => ctl.abort(), timeoutMs);
@@ -47,8 +47,7 @@ export async function refreshPrices({ force = false, timeoutMs = 20_000 } = {}) 
     if (!r.ok) return { ok: false, msg: `price table: HTTP ${r.status}` };
     const table = trim(await r.json());
     if (Object.keys(table).length < 50) return { ok: false, msg: 'price table: unexpectedly small' };
-    mkdirSync(path.dirname(CACHE), { recursive: true });
-    writeFileSync(CACHE, JSON.stringify({ fetchedAt: Date.now(), source: SOURCE, table }));
+    writeAtomic(CACHE, JSON.stringify({ fetchedAt: Date.now(), source: SOURCE, table }));
     return { ok: true, cached: false };
   } catch (e) {
     return { ok: false, msg: `price table: ${e.name === 'AbortError' ? 'timeout' : e.message}` };

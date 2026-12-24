@@ -1,12 +1,13 @@
 // Mistral Vibe: the catalog and its GrowthBook filter are separate caches keyed by
 // the same principal. Never merge accounts, or ask Node to handle Vibe's login.
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { HOME, isWin, which } from './mc.mjs';
 import { EFFORT_ORDER } from './models.mjs';
+import { cacheDir } from './dirs.mjs';
+import { readJson as read, readText, writeAtomic } from './files.mjs';
 
-const read = (file) => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return null; } };
 const level = (s) => s === 'none' ? 'off' : s;   // catalog wire value → --thinking
 const order = ['off', 'minimal', ...EFFORT_ORDER];
 export function findVibeModel(rows, id) {
@@ -224,14 +225,12 @@ function accountOf(data, local) {
 }
 // Why budget reads failed, newest last (the wallet shows only the newest state, and
 // a failed read is usually followed by a good one that wipes it).
-export const vibeBudgetLog = (env = process.env) => path.join(env.XDG_CACHE_HOME || path.join(HOME, '.cache'), 'multiclaude', 'budget-vibe.log');
+export const vibeBudgetLog = (env = process.env) => path.join(cacheDir(env), 'budget-vibe.log');
 function logFailure(error) {
   try {
     const file = vibeBudgetLog();
-    let lines = [];
-    try { lines = readFileSync(file, 'utf8').split('\n').filter(Boolean).slice(-99); } catch { /* first one */ }
-    mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, [...lines, JSON.stringify({ ts: new Date(error.at).toISOString(), ...error, at: undefined })].join('\n') + '\n', { mode: 0o600 });
+    const lines = (readText(file) || '').split('\n').filter(Boolean).slice(-99);
+    writeAtomic(file, [...lines, JSON.stringify({ ts: new Date(error.at).toISOString(), ...error, at: undefined })].join('\n') + '\n');
   } catch { /* a log, never a reason to fail */ }
 }
 // `retry`: a failed budget read is tried once more (the wallet snapshot asks for

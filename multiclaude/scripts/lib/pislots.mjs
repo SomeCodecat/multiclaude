@@ -8,21 +8,18 @@
 // removed. A waiter starts when fewer than `limit` entries run and it is first in line among the waiters
 // (a real job before a shadow, then the order they came in) — every runner sorts the same entries the
 // same way, and each writes its entry before it reads, so two waiters never both take the last slot.
-import { readFileSync, writeFileSync, readdirSync, renameSync, unlinkSync, mkdirSync, utimesSync, statSync } from 'node:fs';
+import { readdirSync, unlinkSync, mkdirSync, utimesSync } from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
+import { cacheDir, configDir } from './dirs.mjs';
+import { mtimeMs, readJson, sleep, writeAtomic } from './files.mjs';
 
-const isWin = process.platform === 'win32';
 export const DEFAULT_LIMIT = 2;
 export const MAX_LIMIT = 16;
 const HEARTBEAT_MS = 20_000;
 const STALE_MS = 90_000;
 
-export const slotsDir = (env = process.env) =>
-  path.join(env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'multiclaude', 'pi-slots');
-export const configFile = (env = process.env) => path.join(isWin
-  ? path.join(env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'multiclaude')
-  : path.join(env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'multiclaude'), 'pi.json');
+const slotsDir = (env = process.env) => path.join(cacheDir(env), 'pi-slots');
+export const configFile = (env = process.env) => path.join(configDir(env), 'pi.json');
 
 const clamp = (n) => Math.min(MAX_LIMIT, Math.max(1, Math.round(n)));
 
@@ -30,19 +27,14 @@ const clamp = (n) => Math.min(MAX_LIMIT, Math.max(1, Math.round(n)));
 export function slotLimit(env = process.env) {
   const e = +env.MULTICLAUDE_PI_PARALLEL;
   if (e > 0) return { limit: clamp(e), from: 'MULTICLAUDE_PI_PARALLEL' };
-  try {
-    const n = +JSON.parse(readFileSync(configFile(env), 'utf8')).parallel;
-    if (n > 0) return { limit: clamp(n), from: configFile(env) };
-  } catch { /* none */ }
+  const n = +readJson(configFile(env))?.parallel;
+  if (n > 0) return { limit: clamp(n), from: configFile(env) };
   return { limit: DEFAULT_LIMIT, from: 'default' };
 }
 
 export function setSlotLimit(n, env = process.env) {
   const f = configFile(env);
-  let cur = {};
-  try { cur = JSON.parse(readFileSync(f, 'utf8')) || {}; } catch { /* new */ }
-  mkdirSync(path.dirname(f), { recursive: true });
-  writeFileSync(f, JSON.stringify({ ...cur, parallel: clamp(n) }, null, 2) + '\n');
+  writeAtomic(f, JSON.stringify({ ...readJson(f), parallel: clamp(n) }, null, 2) + '\n', { keepMode: true });
   return clamp(n);
 }
 
@@ -57,8 +49,8 @@ export function readSlots({ dir = slotsDir(), now = Date.now(), isAlive = alive 
   const out = [];
   for (const n of names) {
     const f = path.join(dir, n);
-    let e = null, mtime = 0;
-    try { e = JSON.parse(readFileSync(f, 'utf8')); mtime = statSync(f).mtimeMs; } catch { continue; }   // mid-write or gone
+    const e = readJson(f), mtime = mtimeMs(f);
+    if (!mtime) continue;   // gone
     if (!e || !e.pid || !isAlive(e.pid) || now - mtime > STALE_MS) { try { unlinkSync(f); } catch { /* gone */ } continue; }
     out.push({ ...e, file: f });
   }
@@ -75,11 +67,7 @@ export function mayStart(entries, me, limit) {
   return rank >= 0 && rank < limit - running;
 }
 
-const writeEntry = (file, e) => {
-  const tmp = file + '.tmp';
-  writeFileSync(tmp, JSON.stringify(e));
-  renameSync(tmp, file);
-};
+const writeEntry = (file, e) => writeAtomic(file, JSON.stringify(e));
 
 // Wait for a slot. Resolves { release, waited, slot } once this run may start; `null` when `cancelled()`
 // turns true or `maxWaitMs` runs out. `onWait(info)` is called on the first wait and on every change of
@@ -107,7 +95,7 @@ export async function acquireSlot({ job = 'nojob', shadow = false, maxWaitMs = 3
     const seen = `${running}/${lim}/${ahead}`;
     if (seen !== lastSeen) { lastSeen = seen; onWait({ running, ahead, limit: lim }); }
     if (Date.now() - lastTouch > HEARTBEAT_MS) { try { utimesSync(file, new Date(), new Date()); } catch { /* re-written next round */ } lastTouch = Date.now(); }
-    await new Promise((r) => setTimeout(r, pollMs));
+    await sleep(pollMs);
   }
   writeEntry(file, { ...body, state: 'running', startedAt: Date.now() });
   const beat = setInterval(() => {

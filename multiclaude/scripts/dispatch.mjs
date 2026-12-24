@@ -111,12 +111,17 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import os from 'node:os';
 import { which, nfmt } from './lib/mc.mjs';
+import { cacheDir } from './lib/dirs.mjs';
+import { appendCapped, publish, readJson } from './lib/files.mjs';
+import { untilUtc, usd } from './lib/format.mjs';
 import { spawnable } from './lib/spawn.mjs';
 import { codexCatalog, isCodexModel, resolveCodexBands, agyModels, agyModelsFailure, agyDownText, isAgyModel, resolveAgyTiers, piModels, findPiModel, resolvePiBands, piExtensionArgs, piTakesEffort, piThinking, PI_THINKING, EFFORT_ORDER } from './lib/models.mjs';
 import { agyWallet, agyPoolState, codexState, codexWallet } from './lib/wallets.mjs';
 import { findVibeModel, resolveVibeTiers, vibeEffort, vibeAccount, vibeDownText } from './lib/vibe.mjs';
 import { loadPrices, runCost } from './lib/prices.mjs';
-import { writeRecord, writeRating, treeSnap, snapCommit, patchBetween, piRules, rulesHash, SNAP_SUBJECT, judgeOn, judgeCeiling } from './lib/shadow.mjs';
+import { writeRecord, piRules, rulesHash, judgeOn, judgeCeiling } from './lib/shadow.mjs';
+import { writeRating } from './lib/ratings.mjs';
+import { treeSnap, snapCommit, patchBetween, SNAP_SUBJECT } from './lib/snap.mjs';
 import { acquireSlot } from './lib/pislots.mjs';
 import { sandboxReady, sandboxArgs, sandboxEnv, shellTier, scratchPaths, freezeScratch } from './lib/sandbox.mjs';
 import { writableAt } from './lib/guard.mjs';
@@ -188,7 +193,7 @@ const WORKING_MS = 120_000;     // "still working" = a step or any CLI output wi
 const MODEL_ERR_MAX = 4;        // pi: failed model calls in a row that stop the run (CAPACITY) …
 const MODEL_ERR_MS = 300_000;   // … or 2 in a row with no model answer for this long
 const SALVAGE_SEC = 240;        // a stopped shadow's final report (salvage) gets this long
-const JOBS_DIR = path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'multiclaude', 'jobs');
+const JOBS_DIR = path.join(cacheDir(), 'jobs');
 // ── tracked-job files (--job): the Delegates pane and dispatch_status read these,
 // whichever way the runner was launched (tool, Bash, workflow node, forwarder).
 let jobFiles = null;   // { id, json, log, md }
@@ -201,7 +206,7 @@ let salvaging = null, salvagedAs = null, piSessionDir = null, scratchCopy = null
 function jobWrite(patch = {}) {
   if (!jobFiles) return;
   jobMeta = { ...jobMeta, ...patch, updatedAt: Date.now() };
-  try { writeFileSync(jobFiles.json, JSON.stringify(jobMeta) + '\n'); } catch { /* ignore */ }
+  publish(jobFiles.json, JSON.stringify(jobMeta) + '\n');
 }
 function jobLog(line) {
   if (!jobFiles) return;
@@ -210,20 +215,9 @@ function jobLog(line) {
 // ── failure log: one JSON line per run that did not succeed (failures.mjs reads
 // it; /multiclaude:failures summarizes it and proposes prompt fixes).
 const FAILURES_LOG = path.join(path.dirname(JOBS_DIR), 'failures.jsonl');
-const FAILURES_MAX_BYTES = 2 * 1024 * 1024;
-function appendCapped(file, rec) {
-  try {
-    mkdirSync(path.dirname(file), { recursive: true });
-    try {   // keep the newest half once it outgrows the cap
-      if (statSync(file).size > FAILURES_MAX_BYTES) {
-        const lines = readFileSync(file, 'utf8').split('\n').filter(Boolean);
-        writeFileSync(file, lines.slice(Math.floor(lines.length / 2)).join('\n') + '\n');
-      }
-    } catch { /* no log yet */ }
-    appendFileSync(file, JSON.stringify(rec) + '\n');
-  } catch { /* never fail a run over its log */ }
-}
-const logFailure = (rec) => appendCapped(FAILURES_LOG, rec);
+// Never fail a run over its log.
+const log = (file, rec) => { try { appendCapped(file, JSON.stringify(rec), { maxBytes: 2 * 1024 * 1024 }); } catch { /* ignore */ } };
+const logFailure = (rec) => log(FAILURES_LOG, rec);
 // ── run log: one JSON line per finished run, whatever its status (scorecard.mjs
 // reads it: outcome rates, duration and tokens per delegate × model; job files
 // are gone after 14 days, this stays).
@@ -253,8 +247,7 @@ if (argv[0] === '--extend') {   // --extend <job id> <seconds>: the running runn
 if (argv[0] === '--cancel') {   // --cancel <job id>: the running runner picks it up within 2 s and ends as CANCELLED
   const id = String(argv[1] || '').replace(/[^A-Za-z0-9_.-]+/g, '_');
   if (!id) { process.stderr.write('usage: dispatch.mjs --cancel <job id>\n'); process.exit(2); }
-  let job = null;
-  try { job = JSON.parse(readFileSync(path.join(JOBS_DIR, `${id}.json`), 'utf8')); } catch { /* no such job */ }
+  const job = readJson(path.join(JOBS_DIR, `${id}.json`));
   if (!job) { process.stderr.write(`dispatch: no job ${id} under ${JOBS_DIR}\n`); process.exit(1); }
   if (job.status !== 'running') { process.stdout.write(`job ${id} is ${job.status} — nothing to cancel\n`); process.exit(0); }
   // Its runner is gone without a final status (killed where a kill is not a signal — Windows —, a crash,
@@ -600,7 +593,7 @@ function saveNarration(full) {
   if (!jobFiles || !full) return;
   try { writeFileSync(jobFiles.md.replace(/\.md$/, '.narration.md'), full + '\n'); } catch { /* ignore */ }
 }
-function finish({ answer, status, tokens, dur, turns, steps, calls, usage, cost, extra = '', code, infra = false }) {
+function finish({ answer, status, tokens, dur, steps, calls, usage, cost, extra = '', code, infra = false }) {
   if (cancelled && code !== 2) { status = 'CANCELLED'; code = 130; }
   if (code !== 0 && code !== 2 && !o.shadowOf) {
     const left = leftBehind();
@@ -631,7 +624,7 @@ function finish({ answer, status, tokens, dur, turns, steps, calls, usage, cost,
     try { est = runCost(loadPrices(), which_, o.model, usage); } catch { /* never fail a run over its price */ }
     if (est > 0) { cost = est; costKind = 'list'; }
   }
-  if (costKind) extra = `${extra ? extra + ' ' : ''}cost${costKind === 'list' ? '≈' : '='}$${cost < 0.01 ? cost.toFixed(4) : cost.toFixed(2)}`;
+  if (costKind) extra = `${extra ? extra + ' ' : ''}cost${costKind === 'list' ? '≈' : '='}${usd(cost)}`;
   if (jobFiles) {
     try { writeFileSync(jobFiles.md, (answer || '') + '\n'); extra = `${extra ? extra + ' ' : ''}out=${jobFiles.md}`; }
     catch (e) { err(`dispatch: could not write job file: ${e.message}`); }
@@ -645,7 +638,7 @@ function finish({ answer, status, tokens, dur, turns, steps, calls, usage, cost,
   }
   const tb = tokFmt(usage);
   const level = o.effort ? (which_ === 'vibe' ? ' effort=' : '@') + o.effort : '';
-  const proof = `[dispatch ${which_} model=${o.model}${level} status=${status} tokens=${tokens != null ? nfmt(tokens) : '?'}${tb ? ' ' + tb : ''} dur=${dur}s${steps != null ? ' steps=' + steps : ''}${calls != null ? ' calls=' + calls : ''}${turns != null && steps == null ? ' turns=' + turns : ''}${extra ? ' ' + extra : ''}]`;
+  const proof = `[dispatch ${which_} model=${o.model}${level} status=${status} tokens=${tokens != null ? nfmt(tokens) : '?'}${tb ? ' ' + tb : ''} dur=${dur}s${steps != null ? ' steps=' + steps : ''}${calls != null ? ' calls=' + calls : ''}${extra ? ' ' + extra : ''}]`;
   err(proof);
   if (code !== 0 && code !== 130 && !o.shadowOf) {
     const kv = (k) => { const m = new RegExp(`\\b${k}=(?:"([^"]*)"|(\\S+))`).exec(extra || ''); return m ? (m[1] ?? m[2]) : undefined; };
@@ -659,7 +652,7 @@ function finish({ answer, status, tokens, dur, turns, steps, calls, usage, cost,
   }
   if (code !== 2) {
     const u = usage || {};
-    appendCapped(RUNS_LOG, {
+    log(RUNS_LOG, {
       ts: new Date().toISOString(), session: process.env.MC_SESSION_ID || process.env.CLAUDE_CODE_SESSION_ID || null,
       job: jobFiles ? jobFiles.id : which_ === 'vibe' ? runId : null, delegate: which_, model: o.model, ...vibeFields, effort: o.effort || null, edit: !!o.edit,
       label: o.label || null, cwd, status, exitCode: code, tokens: tokens ?? null,
@@ -1150,7 +1143,7 @@ if (which_ === 'codex') {
   if (o.preflight) {
     let cs = null; try { cs = codexState(await codexWallet({ maxAgeMs: 45_000 })); } catch { /* no data: let the run decide */ }
     if (cs && cs.out) {
-      const when = cs.until ? ` until ${new Date(cs.until).toISOString().replace('T', ' ').slice(0, 16)} UTC` : '';
+      const when = untilUtc(cs.until);
       err(`dispatch: Codex is out of quota (${cs.why}${when}) — not starting. Re-route per orchestrate §5 (AGY), or retry after the reset.`);
       finish({ answer: '', status: 'QUOTA', tokens: 0, dur: '0.0', extra: `preflight pool=codex${cs.until ? ` until=${new Date(cs.until).toISOString()}` : ''} reroute=§5`, code: 1 });
     }

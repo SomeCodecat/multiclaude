@@ -6,20 +6,21 @@
 // orchestrating Claude judged after its gates (grades.jsonl, one line per
 // `grade`). A TRIAL delegate (pi) gets a verdict from both.
 //
-//   scorecard.mjs [7d|24h|30d|all] [--delegate <d>] [--json]
+//   scorecard.mjs [today|24h|7d|30d|all] [--delegate <d>] [--json]
 //   scorecard.mjs grade <job> <pass|rework|fail> [--note "…"] [--gates "…"] [--vs <job>] [--kind <k>] [--cause <c>]
 //
 // pass   = accepted as delivered (gates green, nothing fixed by hand)
 // rework = usable only after a fix / a second dispatch / an edit by the orchestrator
 // fail   = thrown away (wrong, fabricated, looped, broke the gates)
-import { readFileSync, appendFileSync, mkdirSync } from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { vibeLabels } from './lib/vibe.mjs';
-import { writeRating, causeOf, CAUSES, notModel } from './lib/shadow.mjs';
+import { writeRating, causeOf, CAUSES, notModel } from './lib/ratings.mjs';
+import { cacheDir } from './lib/dirs.mjs';
+import { appendCapped, readJson, readJsonl as lines } from './lib/files.mjs';
+import { median, pad, parsePeriod, tokens as k, usd } from './lib/format.mjs';
 
-const CACHE = path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'multiclaude');
+const CACHE = cacheDir();
 const RUNS = path.join(CACHE, 'runs.jsonl');
 const GRADES = path.join(CACHE, 'grades.jsonl');
 const JOBS_DIR = path.join(CACHE, 'jobs');
@@ -39,14 +40,6 @@ const INFRA = /^(QUOTA|CAPACITY|AUTH)/;
 const CANCELLED = /^CANCELLED/;
 const STUCK = /^(LOOP|TIMEOUT)/;
 
-const lines = (f) => {
-  try { return readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); }
-  catch { return []; }
-};
-const median = (a) => {
-  const v = a.filter((x) => typeof x === 'number' && Number.isFinite(x)).sort((x, y) => x - y);
-  return v.length ? (v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2) : null;
-};
 const fail = (msg, code = 2) => { process.stderr.write(msg + '\n'); process.exit(code); };
 
 export function verdictOf(row, rules = RULES) {
@@ -171,7 +164,7 @@ if (isMain) {
     let run = lines(RUNS).filter((r) => r.job === job).pop();
     if (!run) {   // a run from before the run log: the job file still has the proof line
       try {
-        const m = JSON.parse(readFileSync(path.join(JOBS_DIR, `${job}.json`), 'utf8'));
+        const m = readJson(path.join(JOBS_DIR, `${job}.json`));
         // 'running' with its runner gone = killed before it could report (dispatch_cancel on an older runner)
         let alive = m.status === 'queued';
         if (m.status === 'running') { try { process.kill(m.pid, 0); alive = true; } catch (e) { alive = e.code === 'EPERM'; } }
@@ -191,8 +184,7 @@ if (isMain) {
       delegate: run.delegate, model: run.model, effort: run.effort || null, label: run.label || null, status: run.status,
       tokens: run.tokens ?? null, dur: run.dur ?? null, steps: run.steps ?? null, cost: run.cost ?? null, task: run.task || null, session: run.session || null,
     };
-    mkdirSync(CACHE, { recursive: true });
-    appendFileSync(GRADES, JSON.stringify(rec) + '\n');
+    appendCapped(GRADES, JSON.stringify(rec));
     // The cache copy above is the scorecard's; the rating is also kept for good, next to the recorded run (lib/shadow.mjs).
     const kept = writeRating({ ts: rec.gradedAt, job, pair: run.shadowOf || job, delegate: run.delegate, model: run.model, rules: run.rules || null, grade, by: 'orchestrator', note: rec.note, gates: rec.gates, vs: rec.vs, kind: rec.kind, cause: rec.cause, label: rec.label, task: rec.task, status: rec.status, tokens: rec.tokens, dur: rec.dur, steps: rec.steps, cost: rec.cost });
     const again = lines(GRADES).filter((g) => g.job === job).length > 1;
@@ -208,19 +200,15 @@ if (isMain) {
     const a = argv[i];
     if (a === '--json') json = true;
     else if (a === '--delegate') delegate = argv[++i] || null;
-    else if (/^(all|\d+[hd])$/.test(a)) since = a;
-    else fail(`scorecard: unknown argument ${a}\nusage: scorecard.mjs [7d|24h|30d|all] [--delegate <d>] [--json] | grade <job> <pass|rework|fail> …`);
+    else if (parsePeriod(a)) since = a;
+    else fail(`scorecard: unknown argument ${a}\nusage: scorecard.mjs [today|24h|7d|30d|all] [--delegate <d>] [--json] | grade <job> <pass|rework|fail> …`);
   }
-  const m = /^(\d+)([hd])$/.exec(since);
-  const sinceMs = m ? Date.now() - +m[1] * (m[2] === 'h' ? 3600_000 : 86400_000) : 0;
-  const r = build(lines(RUNS), lines(GRADES), { sinceMs, delegate });
+  const r = build(lines(RUNS), lines(GRADES), { sinceMs: parsePeriod(since).sinceMs, delegate });
   if (json) { process.stdout.write(JSON.stringify({ since, rules: RULES, ...r }) + '\n'); process.exit(0); }
 
   const pct = (n, d) => (d ? `${Math.round((n / d) * 100)}%` : '–');
-  const k = (n) => (n == null ? '–' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(Math.round(n)));
   const sec = (n) => (n == null ? '–' : n >= 90 ? `${Math.round(n / 60)}m` : `${Math.round(n)}s`);
-  const pad = (t, n) => (t.length > n ? t.slice(0, n - 1) + '…' : t).padEnd(n);
-  const out = [`[multiclaude scorecard] ${since === 'all' ? 'all recorded runs' : `last ${since}`}${delegate ? ` · ${delegate} only` : ''}`];
+  const out = [`[multiclaude scorecard] ${since === 'all' ? 'all recorded runs' : since === 'today' ? 'today' : `last ${since}`}${delegate ? ` · ${delegate} only` : ''}`];
   if (!r.rows.length) {
     out.push('', 'No runs recorded yet. Every dispatch adds one line; grade a run with dispatch_grade (or scorecard.mjs grade <job> pass|rework|fail).');
   } else {
@@ -230,7 +218,7 @@ if (isMain) {
       const counted = x.runs - x.infra;
       out.push(`${pad(`${x.trial ? '◆ ' : '  '}${modelName(x, 36)}`, 38)}${String(x.runs).padStart(5)}${pct(x.ok, counted).padStart(6)}${pct(x.stuck, counted).padStart(6)}${pct(x.failed, counted).padStart(6)}  ${pad(x.graded ? `${x.pass}/${x.rework}/${x.fail}` : '–', 14)}${pct(x.pass, x.graded).padStart(5)}${sec(x.medDur).padStart(7)}${k(x.medTokens).padStart(9)}`);
     }
-    const verdictLine = (x) => `  ${modelName(x)}: ${x.verdict} — ${x.why}${x.cost > 0 ? ` · ${x.costApprox ? '≈ $' : 'billed $'}${x.cost < 0.01 ? x.cost.toFixed(4) : x.cost.toFixed(2)}${x.costApprox ? ' at list price' : ''}` : ''}`;
+    const verdictLine = (x) => `  ${modelName(x)}: ${x.verdict} — ${x.why}${x.cost > 0 ? ` · ${x.costApprox ? '≈ ' : 'billed '}${usd(x.cost)}${x.costApprox ? ' at list price' : ''}` : ''}`;
     const watched = r.rows.filter((x) => x.watched);
     if (watched.length) {
       out.push('', 'Vibe verdict (information only) — graded for now, the grades decide later tweaks');

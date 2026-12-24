@@ -62,7 +62,7 @@ export function segments(cmd) {
   return out;
 }
 
-const SEND = /^(-d|--data|--data-.*|-F|--form|--form-.*|-T|--upload-file|--json|-u|--user|--post.*|--body.*|--method|-b|--cookie)$/;
+const SEND = /^(-d|--data|--data-.*|--form|--form-.*|--upload-file|--json|-u|--user|--post.*|--body.*|--method|-b|--cookie)$/;
 // The reason a command is refused, or null.
 export function blockedCommand(cmd, depth = 0) {
   if (depth > 4) return 'nested too deep to check';
@@ -119,7 +119,8 @@ export function blockedCommand(cmd, depth = 0) {
     if (name === 'curl' || name === 'wget') {
       const m = lower.findIndex((x) => x === '-x' || x === '--request' || x === '--method');
       const method = m >= 0 ? (lower[m + 1] || '') : '';
-      if ((method && !['get', 'head', 'options'].includes(method)) || lower.some((x) => SEND.test(x) && x !== '-x' && !/^--(request|method)$/.test(x)))
+      if ((method && !['get', 'head', 'options'].includes(method)) || lower.some((x) => SEND.test(x) && x !== '--method')
+        || (name === 'curl' && rest.some((x) => /^-([A-Za-z]*[FT]$|[FT])/.test(x))))   // wget's -T is a timeout
         return `${name} that sends data or credentials is not allowed in a shadow (GET only)`;
       if (rest.some((x) => /^authorization:/i.test(x))) return `${name} with an Authorization header is not allowed in a shadow`;
     }

@@ -15,24 +15,25 @@
 //   VIBE / PI  runner jobs too, each its own wallet. Vibe includes cache reads in input.
 // Scans are incremental (byte offset per file) and aggregate into day buckets in
 // <cache>/multiclaude/tracker.json, so totals outlive the CLIs' own retention.
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, lstatSync, statSync, openSync, readSync, closeSync, renameSync, rmSync, existsSync } from 'node:fs';
+import { readFileSync, readdirSync, lstatSync, statSync, openSync, readSync, closeSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { activeSlot, paths as acctPaths } from './accounts.mjs';
 import { vibeLabels } from './vibe.mjs';
 import { loadPrices, costOf } from './prices.mjs';
+import { cacheDir } from './dirs.mjs';
+import { dirLock, readJson, writeAtomic } from './files.mjs';
+import { parsePeriod } from './format.mjs';
 
 const HOME = os.homedir();
-const CACHE_DIR = path.join(process.env.XDG_CACHE_HOME || path.join(HOME, '.cache'), 'multiclaude');
-export const STATE = path.join(CACHE_DIR, 'tracker.json');
-const LOCK = STATE + '.lock';
+const CACHE_DIR = cacheDir();
+const STATE = path.join(CACHE_DIR, 'tracker.json');
 const JOBS_DIR = path.join(CACHE_DIR, 'jobs');
 const CODEX_HOME = process.env.CODEX_HOME || path.join(HOME, '.codex');
 const DEDUPE_KEEP = 300;
 // 'cost' = USD the provider itself reported for the run (pi / Vibe jobs), kept beside the tokens.
 const FIELDS = ['in', 'cacheRead', 'cacheWrite', 'cacheWrite1h', 'out', 'reasoning', 'calls', 'cost'];
 
-const readJson = (f, d = null) => { try { return JSON.parse(readFileSync(f, 'utf8')); } catch { return d; } };
 const dayOf = (ts) => {
   const d = new Date(ts);
   if (Number.isNaN(d.getTime())) return null;
@@ -99,7 +100,7 @@ function slotTimeline(state) {
 }
 // One transcript line → { key, ts, model, u } when it is an assistant message with usage, else
 // null. `key` identifies the message: one message is written once per content block.
-export function claudeMessage(line) {
+function claudeMessage(line) {
   if (!line.includes('"usage"') || !line.includes('"assistant"')) return null;
   let d; try { d = JSON.parse(line); } catch { return null; }
   const m = d?.message;
@@ -230,7 +231,7 @@ function scanJobs(state) {
     else add(state, at, 'agy', poolOf(model), model, u);
     count[m.delegate]++;
   }
-  // forget job ids past the runner's 14-day retention
+  // forget job ids well past the runner's 14-day retention
   const cut = Date.now() - 30 * 86400_000;
   for (const [id, at] of Object.entries(state.jobs)) if (at < cut) delete state.jobs[id];
   return count;
@@ -238,37 +239,27 @@ function scanJobs(state) {
 
 // One incremental scan under a lock (another scan in progress → skip, read the state).
 export function scan() {
-  mkdirSync(CACHE_DIR, { recursive: true });
+  const unlock = dirLock(STATE + '.scan', { staleMs: 10 * 60_000 });
+  if (!unlock) return { skipped: 'another scan is running', state: readState() };
   try {
-    writeFileSync(LOCK, String(process.pid), { flag: 'wx' });
-  } catch {
-    let age = Infinity; try { age = Date.now() - statSync(LOCK).mtimeMs; } catch { /* gone */ }
-    if (age < 10 * 60_000) return { skipped: 'another scan is running', state: readJson(STATE) || emptyState() };
-    try { rmSync(LOCK); writeFileSync(LOCK, String(process.pid), { flag: 'wx' }); } catch { return { skipped: 'lock', state: readJson(STATE) || emptyState() }; }
-  }
-  try {
-    const state = readJson(STATE) || emptyState();
+    const state = readState();
     const t0 = Date.now();
     const counted = { claude: scanClaude(state), codex: scanCodex(state), ...scanJobs(state) };
     // drop file records for files that are gone
     for (const f of Object.keys(state.files)) if (!existsSync(f)) delete state.files[f];
     state.scannedAt = Date.now();
-    const tmp = STATE + '.tmp';
-    writeFileSync(tmp, JSON.stringify(state));
-    renameSync(tmp, STATE);
+    writeAtomic(STATE, JSON.stringify(state));
     return { counted, ms: Date.now() - t0, state };
-  } finally {
-    try { rmSync(LOCK); } catch { /* gone */ }
-  }
+  } finally { unlock(); }
 }
 export const readState = () => readJson(STATE) || emptyState();
 
 // ── report ──
-export const PERIODS = { today: 0, '7d': 6, '30d': 29, all: null };
+// The state holds whole days: `7d` is today and the six days before it, `24h` starts at yesterday's day.
 const sum = (into, b) => { for (const f of FIELDS) into[f] = (into[f] || 0) + (b[f] || 0); return into; };
 export function report(state, { since = '7d' } = {}) {
-  const back = PERIODS[since] === undefined ? PERIODS['7d'] : PERIODS[since];
-  const from = back == null ? '0000-00-00' : dayOf(Date.now() - back * 86400_000);
+  const p = parsePeriod(since) || parsePeriod('7d');
+  const from = p.key === 'all' ? '0000-00-00' : dayOf(p.sinceMs + (p.key.endsWith('d') ? 86400_000 : 0));
   const prices = loadPrices();
   const labels = Object.fromEntries(Object.entries(readJson(path.join(acctPaths.store, 'accounts.json'))?.accounts || {})
     .map(([slot, a]) => [slot, a.alias || a.email || `#${slot}`]));
@@ -300,7 +291,7 @@ export function report(state, { since = '7d' } = {}) {
   const order = (a, b) => (b.usd - a.usd) || (b.total - a.total);
   const days = Object.keys(state.days || {}).sort();
   return {
-    since, from: back == null ? (days[0] || null) : from, scannedAt: state.scannedAt || null, trackingSince: state.startedAt || null,
+    since, from: p.key === 'all' ? (days[0] || null) : from, scannedAt: state.scannedAt || null, trackingSince: state.startedAt || null,
     firstDay: days[0] || null, pricesAt: prices.fetchedAt,
     totals: shape({ usd: 0, unpriced: 0, ...totals }),
     wallets: [...byWallet.values()].map(shape).sort(order),

@@ -5,11 +5,13 @@ import { readFileSync, readdirSync, mkdirSync, rmdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
-import { HOME, run, runAsync, mtimeMs, publish, which } from './mc.mjs';
+import { HOME, run, runAsync, which } from './mc.mjs';
+import { cacheDir } from './dirs.mjs';
+import { mtimeMs, publish, readJson, readJsonl, sleep } from './files.mjs';
+import { usd } from './format.mjs';
 import { spawnable } from './spawn.mjs';
 import { vibeAccount, vibeDate } from './vibe.mjs';
 import { loginStore } from './claudelogin.mjs';
-export { agyModels as agyTiers, resolveAgyTiers as resolveTiers } from './models.mjs';
 
 // A wallet this full has no room for a job: started at 99 %, it is refused part-way.
 export const FULL_AT = 98;
@@ -19,8 +21,8 @@ export const HOLD_MS = 30 * 60_000;
 // A live answer is shared between processes for a moment (<cache>/<name>.json, `{ at, value }`), so
 // several jobs started together ask the provider once. Relative resets are moved on by the age;
 // `readAt` is when the provider was asked, so a reused answer never passes for a new one.
-const cacheFile = (name) => path.join(process.env.XDG_CACHE_HOME || path.join(HOME, '.cache'), 'multiclaude', name);
-const cached = (name) => { try { return JSON.parse(readFileSync(cacheFile(name), 'utf8')); } catch { return null; } };
+const cacheFile = (name) => path.join(cacheDir(), name);
+const cached = (name) => readJson(cacheFile(name));
 function recall(name, maxAgeMs) {
   const { at, value } = cached(name) || {}, age = Date.now() - at;
   if (!value || !(age >= 0 && age < maxAgeMs)) return null;
@@ -30,7 +32,7 @@ function recall(name, maxAgeMs) {
 }
 function keep(name, value, at) {
   if (cached(name)?.at > at) return;   // a slower, older request must not undo a newer answer
-  publish(cacheFile(name), JSON.stringify({ at, value }), 0o600);
+  publish(cacheFile(name), JSON.stringify({ at, value }));
 }
 const LOCK_STALE_MS = 10_000, LOCK_WAIT_MS = 3000;
 function tryLock(dir) {
@@ -51,7 +53,7 @@ async function shared(name, { maxAgeMs, timeout }, read) {
     if (held) { if (lock === 'mine') try { rmdirSync(dir); } catch { /* gone */ } return held; }
     if (lock === 'mine' || Date.now() > wait) break;
     if ((lock = tryLock(dir)) === 'none') break;
-    if (lock === 'busy') await new Promise((r) => setTimeout(r, 100));
+    if (lock === 'busy') await sleep(100);
   }
   try {
     const at = Date.now(), v = await read(Math.max(1000, end - at));
@@ -440,18 +442,14 @@ const LAB = /label="([^"]+)"/;
 // day) and the last 7 days (today + 6 back, like the usage tracker), off the runner's run
 // log. `usd` adds what each run cost: what pi's provider reported, else the tokens at list
 // price (`approx`: at least one run was priced that way); a run with no price adds tokens only.
-function runUsage(delegate, { now = Date.now(), file = path.join(process.env.XDG_CACHE_HOME || path.join(HOME, '.cache'), 'multiclaude', 'runs.jsonl') } = {}) {
+function runUsage(delegate, { now = Date.now(), file = cacheFile('runs.jsonl') } = {}) {
   const d0 = new Date(now); d0.setHours(0, 0, 0, 0);
   const d7 = new Date(d0); d7.setDate(d7.getDate() - 6);
   const mk = () => ({ usd: 0, runs: 0, tokens: 0, approx: false });
   const today = mk(), week = mk();
-  let text = '';
-  try { text = readFileSync(file, 'utf8'); } catch { /* no run yet */ }
-  for (const line of text.split('\n')) {
-    if (!line.includes(`"${delegate}"`)) continue;
-    let r; try { r = JSON.parse(line); } catch { continue; }
-    const ts = Date.parse(r?.ts);
-    if (r?.delegate !== delegate || !(ts >= d7.getTime())) continue;
+  for (const r of readJsonl(file, (x) => x.delegate === delegate)) {
+    const ts = Date.parse(r.ts);
+    if (!(ts >= d7.getTime())) continue;
     for (const b of ts >= d0.getTime() ? [today, week] : [week]) {
       b.runs++; b.tokens += +r.tokens || 0; b.usd += +r.cost || 0;
       if (r.cost > 0 && r.costKind === 'list') b.approx = true;
@@ -501,7 +499,7 @@ export function vibeSummary(v) {
   return `budget unknown${why ? ` (${why})` : v.signedIn === false ? ' (signed out)' : ''} · ${count(v.today)} today · ${count(v.d7)} 7d`;
 }
 // "$0.20" / "≈$0.20" — 4 decimals below one cent, like the proof line.
-export const usdShort = (b) => `${b.approx ? '≈' : ''}$${b.usd > 0 && b.usd < 0.01 ? b.usd.toFixed(4) : b.usd.toFixed(2)}`;
+export const usdShort = (b) => usd(b.usd, b);
 
 const RST = /Resets in ([0-9hms]+)/;
 function parseReset(s) {
@@ -509,7 +507,7 @@ function parseReset(s) {
   for (const m of s.matchAll(/(\d+)([hms])/g)) sec += (+m[1]) * ({ h: 3600, m: 60, s: 1 }[m[2]]);
   return sec;
 }
-export function agyUsageFromLogs() {
+function agyUsageFromLogs() {
   const logdir = path.join(HOME, '.gemini', 'antigravity-cli', 'log');
   let files;
   try { files = readdirSync(logdir).filter((f) => f.endsWith('.log')).map((f) => path.join(logdir, f)); }

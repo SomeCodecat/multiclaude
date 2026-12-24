@@ -1,28 +1,29 @@
 #!/usr/bin/env node
 // multiclaude usage tracker — /multiclaude:usage and the Wallets pane's usage section.
 //
-//   tracker.mjs [today|7d|30d|all] [--json] [--no-scan] [--refresh-prices]
+//   tracker.mjs [today|24h|7d|30d|all] [--json] [--no-scan] [--refresh-prices]
 //
 // Scans what the CLIs recorded since the last scan (incremental; the first scan
 // reads the whole history and can take a minute), then reports tokens in / out
 // (combined and split, cache reads/writes shown apart) and ≈ API list-price spend
 // per wallet, per account and per model. Spend is what the same tokens would cost
 // at API list prices (LiteLLM table): subscriptions are not billed per token.
-import { scan, readState, report, PERIODS } from './lib/tracker.mjs';
+import { scan, readState, report } from './lib/tracker.mjs';
+import { pad, parsePeriod, tokens as k, usd as dollars, PERIOD_HELP } from './lib/format.mjs';
 import { refreshPrices, OVERRIDES } from './lib/prices.mjs';
 
 const argv = process.argv.slice(2);
 let since = '7d', json = false, doScan = true, forcePrices = false;
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
-  if (a in PERIODS) since = a;
+  if (parsePeriod(a)) since = a;
   else if (a === '--since') since = argv[++i] || since;
   else if (a === '--json') json = true;
   else if (a === '--no-scan') doScan = false;
   else if (a === '--refresh-prices') forcePrices = true;
-  else { process.stderr.write(`tracker: unknown argument ${a}\nusage: tracker.mjs [today|7d|30d|all] [--json] [--no-scan] [--refresh-prices]\n`); process.exit(2); }
+  else { process.stderr.write(`tracker: unknown argument ${a}\nusage: tracker.mjs [today|24h|7d|30d|all] [--json] [--no-scan] [--refresh-prices]\n`); process.exit(2); }
 }
-if (!(since in PERIODS)) { process.stderr.write('tracker: period is today, 7d, 30d or all\n'); process.exit(2); }
+if (!parsePeriod(since)) { process.stderr.write(`tracker: period is ${PERIOD_HELP}\n`); process.exit(2); }
 
 const priced = await refreshPrices({ force: forcePrices });
 const s = doScan ? scan() : { state: readState() };
@@ -32,9 +33,7 @@ if (json) {
   process.exit(0);
 }
 
-const k = (n) => (n >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(Math.round(n || 0)));
-const usd = (row) => (row.usd > 0 || !row.unpriced ? '$' + (row.usd >= 100 ? row.usd.toFixed(0) : row.usd.toFixed(2)) : '–') + (row.usd > 0 && row.unpriced ? '+' : '');
-const pad = (t, n) => (t.length > n ? t.slice(0, n - 1) + '…' : t).padEnd(n);
+const usd = (row) => (row.usd > 0 || !row.unpriced ? dollars(row.usd) : '–') + (row.usd > 0 && row.unpriced ? '+' : '');
 const lpad = (t, n) => t.padStart(n);
 const head = `${pad('', 34)}${lpad('input', 9)}${lpad('cached', 9)}${lpad('output', 9)}${lpad('total', 9)}${lpad('≈ API $', 10)}`;
 const row = (name, x) => `${pad(name, 34)}${lpad(k(x.input), 9)}${lpad(k(x.cacheRead + (x.cacheWrite || 0) + (x.cacheWrite1h || 0)), 9)}${lpad(k(x.out), 9)}${lpad(k(x.total), 9)}${lpad(usd(x), 10)}`;

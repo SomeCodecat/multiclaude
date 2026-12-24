@@ -9,7 +9,10 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
 import { sandboxReady, sandboxArgs, sandboxEnv, scratchPaths, freezeScratch } from '../scripts/lib/sandbox.mjs';
-import { scrub, buildRecord, pairUp, summarize, reviewPrompt, treeSnap, patchBetween, piRules, rulesHash, extraPiRules, writeRating, readRatings, ratingsFile, writeRecord, readRecords, recordsFile, parseVerdicts, CAUSES, KINDS, causeOf, kindOf, autoReviewPlan, NOT_MODEL, snapCommit, SNAP_SUBJECT, parseJudge, judgePrompt, judgeOn, judgeCeiling, JUDGE_STOP_CAUSES } from '../scripts/lib/shadow.mjs';
+import { buildRecord, pairUp, summarize, reviewPrompt, piRules, rulesHash, extraPiRules, writeRecord, readRecords, recordsFile, autoReviewPlan, parseJudge, judgePrompt, judgeOn, judgeCeiling, JUDGE_STOP_CAUSES } from '../scripts/lib/shadow.mjs';
+import { writeRating, readRatings, ratingsFile, parseVerdicts, CAUSES, KINDS, causeOf, kindOf, NOT_MODEL } from '../scripts/lib/ratings.mjs';
+import { treeSnap, patchBetween, snapCommit, SNAP_SUBJECT } from '../scripts/lib/snap.mjs';
+import { scrub } from '../scripts/lib/scrub.mjs';
 
 const RUNNER = fileURLToPath(new URL('../scripts/dispatch.mjs', import.meta.url));
 const CLI = fileURLToPath(new URL('../scripts/shadow.mjs', import.meta.url));
@@ -321,6 +324,19 @@ test('treeSnap reads the tree as it is on disk and leaves the real index alone',
     assert.match(git(dir, 'status', '--short').stdout, /\?\? new\.txt/);
     assert.equal(treeSnap(os.tmpdir()), null);   // not a repository
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('treeSnap: a same-size edit right after a git command is seen, also when the snapshot comes a second later', async (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'mc-racy-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  git('init', '-q');
+  await new Promise((r) => setTimeout(r, 1020 - (Date.now() % 1000)));   // all of it inside one second
+  writeFileSync(path.join(dir, 'a.txt'), 'one\n');
+  git('add', 'a.txt');
+  writeFileSync(path.join(dir, 'a.txt'), 'two\n');
+  await new Promise((r) => setTimeout(r, 1100));
+  assert.equal(git('show', `${treeSnap(dir)}:a.txt`).stdout, 'two\n');
 });
 
 test('snapCommit: the working tree as a commit on top of HEAD — untracked files in, ignored ones out, the index untouched', () => {

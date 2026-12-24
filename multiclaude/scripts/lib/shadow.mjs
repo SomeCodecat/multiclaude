@@ -14,22 +14,18 @@
 // every judgement of a pi run goes to ratings.jsonl beside it: the orchestrator's
 // grade, a verdict of the pairs review, a rating typed by hand. A rating is only
 // worth keeping with the run it judges and the rules version that run got.
-import { readFileSync, writeFileSync, appendFileSync, mkdirSync, copyFileSync, unlinkSync, statSync, chmodSync, existsSync, renameSync, rmdirSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import os from 'node:os';
 import path from 'node:path';
+import { configDir } from './dirs.mjs';
+import { appendCapped, dirLock, readJsonl } from './files.mjs';
+import { median } from './format.mjs';
+import { CAUSES, KINDS, causeOf, kindOf, notModel, shadowDir } from './ratings.mjs';
+import { clean, scrub } from './scrub.mjs';
 
-const HOME = os.homedir();
-const isWin = process.platform === 'win32';
-export const shadowDir = (env = process.env) => env.MULTICLAUDE_SHADOW_DIR
-  || (isWin ? path.join(env.APPDATA || path.join(HOME, 'AppData', 'Roaming'), 'multiclaude', 'shadow')
-    : path.join(env.XDG_DATA_HOME || path.join(HOME, '.local', 'share'), 'multiclaude', 'shadow'));
 export const recordsFile = (env = process.env) => path.join(shadowDir(env), 'records.jsonl');
 // Extra working rules for every pi run, one `- rule` per line: the file the tuning writes to.
-export const piRulesFile = (env = process.env) => env.MULTICLAUDE_PI_RULES
-  || path.join(isWin ? path.join(env.APPDATA || path.join(HOME, 'AppData', 'Roaming'), 'multiclaude')
-    : path.join(env.XDG_CONFIG_HOME || path.join(HOME, '.config'), 'multiclaude'), 'pi-rules.md');
+export const piRulesFile = (env = process.env) => env.MULTICLAUDE_PI_RULES || path.join(configDir(env), 'pi-rules.md');
 export function extraPiRules(env = process.env) {
   try {
     return readFileSync(piRulesFile(env), 'utf8').split('\n').map((l) => l.trim())
@@ -104,107 +100,10 @@ export const rulesHash = (lines) => createHash('sha1').update(lines.join('\n')).
 const RECORDS_MAX_BYTES = 64 * 1024 * 1024;
 const CAPS = { prompt: 60_000, answer: 30_000, patch: 80_000, arg: 400, result: 400, text: 600, trace: 160 };
 
-// ── secrets ──
-// Anything that looks like a credential is replaced before a record is written:
-// tool output can carry env dumps, key files, tokens on command lines.
-const SCRUB = [
-  [/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g, '[redacted private key]'],
-  [/\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{16,}/g, '[redacted key]'],
-  [/\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}/g, '[redacted token]'],
-  [/\bgithub_pat_[A-Za-z0-9_]{20,}/g, '[redacted token]'],
-  [/\bglpat-[A-Za-z0-9_-]{16,}/g, '[redacted token]'],
-  [/\bxox[abprs]-[A-Za-z0-9-]{10,}/g, '[redacted token]'],
-  [/\bA[KS]IA[0-9A-Z]{16}\b/g, '[redacted key id]'],
-  [/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, '[redacted jwt]'],
-  [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{16,}/gi, '$1 [redacted]'],
-  [/(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+):[^\s/@]+@/gi, '$1:[redacted]@'],
-  // a token alone as the userinfo (https://<token>@host); a short name (ssh://git@host) stays
-  [/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/:@]{16,}@/gi, '$1[redacted]@'],
-  // NAME=value / "name": "value" where the name says secret. A quoted value always goes; an unquoted
-  // one stays when it is plainly code and no secret: a call or an index, a number, a keyword, an env lookup
-  // or a field of a well-known object (`const tokens = count(input)`, `max_tokens: 400000`,
-  // `apiKey = process.env.API_KEY`, `token = this.token`). When in doubt it goes: a record that lost a
-  // harmless string is the cheaper mistake.
-  [/((?:^|[^A-Za-z0-9])["']?[A-Za-z0-9_.-]*(?:secret|token|passw(?:or)?d|passphrase|api[_-]?key|private[_-]?key|access[_-]?key|credential)[A-Za-z0-9_.-]*["']?\s*[=:]\s*)("[^"\n]{4,}"|'[^'\n]{4,}'|[^\s"',;]{6,})/gi,
-    (m, name, value) => (/^["']/.test(value) || !CODE_VALUE.test(value) ? `${name}[redacted]` : m)],
-];
-const CODE_VALUE = /[()[\]{}]|^\d+(?:\.\d+)?$|^(?:true|false|null|none|undefined)$|^(?:process\.env|os\.environ|import\.meta\.env|env)\.|^(?:this|self|config|cfg|conf|options|opts|settings|args|params|props|ctx|req|request|state)(?:\.[A-Za-z_$][\w$]*)+$/i;
-export function scrub(s) {
-  if (typeof s !== 'string' || !s) return s;
-  let out = s;
-  for (const [re, to] of SCRUB) out = out.replace(re, to);
-  return out;
-}
-const cap = (s, n) => {
-  if (typeof s !== 'string') return s == null ? null : String(s);
-  return s.length > n ? `${s.slice(0, n)}\n… [${s.length - n} more characters cut]` : s;
-};
-const clean = (s, n) => (s == null ? null : cap(scrub(String(s)), n));
-
-// ── the working tree as a tree id, without touching the real index ──
-const git = (dir, args, opts = {}) => spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', windowsHide: true, timeout: 60_000, maxBuffer: 32 * 1024 * 1024, ...opts });
-// tracked + untracked files as they are on disk (ignored ones left out) → a tree id, or null.
-// `info` (optional) gets `error`: why git could not take the tree, or the files it left out. A file git
-// cannot read (permissions, one that vanished mid-way) no longer costs the whole snapshot: `add
-// --ignore-errors` takes the rest and says which it skipped — before, any error meant no snapshot and the
-// shadow started at HEAD without the real agent's uncommitted files, with nothing logged.
-const gitSays = (r) => String(r.stderr || r.error?.message || `exit ${r.status}`).trim().split('\n').filter(Boolean).slice(-2).join(' / ').slice(0, 300);
-export function treeSnap(dir, info = null) {
-  const gd = git(dir, ['rev-parse', '--absolute-git-dir']);
-  if (gd.status !== 0) { if (info) info.error = `no repository: ${gitSays(gd)}`; return null; }
-  const tmp = path.join(os.tmpdir(), `mc-index-${process.pid}-${Date.now().toString(36)}`);
-  try { copyFileSync(path.join(gd.stdout.trim(), 'index'), tmp); } catch { /* no index yet: git starts an empty one */ }
-  const env = { ...process.env, GIT_INDEX_FILE: tmp };
-  try {
-    const add = git(dir, ['add', '-A', '--ignore-errors', '.'], { env });
-    if (add.status !== 0 && info) info.error = `git add left files out: ${gitSays(add)}`;
-    if (add.error || add.signal) { if (info) info.error = `git add failed: ${gitSays(add)}`; return null; }   // a timeout: the index is half-built
-    const t = git(dir, ['write-tree'], { env });
-    if (t.status !== 0) { if (info) info.error = `git write-tree failed: ${gitSays(t)}`; return null; }
-    return t.stdout.trim();
-  } finally {
-    try { unlinkSync(tmp); } catch { /* ignore */ }
-    try { unlinkSync(tmp + '.lock'); } catch { /* ignore */ }
-  }
-}
-// The working tree as a commit a shadow can start from: tracked changes, untracked files (ignored ones left
-// out) on top of HEAD, so a shadow sees the files the real agent sees, not the last commit. Written with a
-// fixed author (works without user.name), referenced by nothing but the shadow worktree that checks it out
-// (git gc drops it later). { commit, head, snapshot } — snapshot false when the tree is HEAD's; null when
-// the dir is no repository. `error`: what git said when it could not take the tree (then the commit is HEAD
-// and `snapshot` false) or left files out of it (the snapshot holds the rest).
-export const SNAP_SUBJECT = 'multiclaude shadow base (working tree snapshot)';
-export function snapCommit(dir) {
-  const head = git(dir, ['rev-parse', '--verify', '-q', 'HEAD^{commit}']);
-  const headId = head.status === 0 ? head.stdout.trim() : null;
-  const info = {};
-  const tree = treeSnap(dir, info);
-  const withErr = (r) => (r && info.error ? { ...r, error: info.error } : r);
-  if (!tree) return withErr(headId ? { commit: headId, head: headId, snapshot: false } : null);
-  if (headId) {
-    const ht = git(dir, ['rev-parse', 'HEAD^{tree}']);
-    if (ht.status === 0 && ht.stdout.trim() === tree) return withErr({ commit: headId, head: headId, snapshot: false });
-  }
-  const who = { GIT_AUTHOR_NAME: 'multiclaude', GIT_AUTHOR_EMAIL: 'multiclaude@localhost', GIT_COMMITTER_NAME: 'multiclaude', GIT_COMMITTER_EMAIL: 'multiclaude@localhost' };
-  const c = git(dir, ['commit-tree', tree, ...(headId ? ['-p', headId] : []), '-m', SNAP_SUBJECT], { env: { ...process.env, ...who } });
-  if (c.status !== 0) { info.error = `git commit-tree failed: ${gitSays(c)}`; return withErr(headId ? { commit: headId, head: headId, snapshot: false } : null); }
-  return withErr({ commit: c.stdout.trim(), head: headId, snapshot: true });
-}
-// What changed between two trees (or a commit and a tree): { patch, files } — null when git says no.
-export function patchBetween(dir, a, b) {
-  if (!a || !b) return null;
-  const names = git(dir, ['diff', '--name-only', a, b]);
-  if (names.status !== 0) return null;
-  const files = names.stdout.split('\n').filter(Boolean);
-  if (!files.length) return { patch: '', files };
-  const d = git(dir, ['diff', '--no-color', a, b]);
-  return { patch: d.status === 0 ? d.stdout : '', files };
-}
-
 // ── records ──
 const hashTask = (t) => (typeof t === 'string' && t ? createHash('sha1').update(t).digest('hex').slice(0, 10) : null);
 // One step of a pi run, as kept in a record.
-export function traceStep(t) {
+function traceStep(t) {
   if (!t || typeof t !== 'object') return null;
   if (t.k === 'call') return { k: 'call', ttft: t.ttft ?? null, ms: t.ms ?? null, in: t.in ?? null, out: t.out ?? null, think: t.think ?? null, cached: t.cached ?? null, stop: t.stop || null, text: clean(t.text || '', CAPS.text) || '' };
   return { k: 'tool', tool: String(t.tool || ''), args: clean(typeof t.args === 'string' ? t.args : JSON.stringify(t.args ?? {}), CAPS.arg), ms: t.ms ?? null, error: !!t.error, result: clean(t.result || '', CAPS.result) || '' };
@@ -236,131 +135,23 @@ export function buildRecord(r) {
     ...(trace ? { trace: trace.length > CAPS.trace ? [...trace.slice(0, CAPS.trace / 2), { k: 'cut', n: trace.length - CAPS.trace }, ...trace.slice(-CAPS.trace / 2)] : trace } : {}),
   };
 }
-// Hold the lock through the append, so a compaction cannot replace a file another runner just wrote to.
-const waitWord = new Int32Array(new SharedArrayBuffer(4));
-function lockRecords(dir) {
-  const until = Date.now() + 5000;
-  for (;;) {
-    try { mkdirSync(dir, { mode: 0o700 }); return () => rmdirSync(dir); }
-    catch (e) { if (e.code !== 'EEXIST' || Date.now() >= until) throw e; }
-    try {
-      if (Date.now() - statSync(dir).mtimeMs > 120_000) {
-        const takeover = dir + '.takeover';
-        try {
-          mkdirSync(takeover, { mode: 0o700 });
-          try { if (Date.now() - statSync(dir).mtimeMs > 120_000) rmdirSync(dir); }
-          finally { rmdirSync(takeover); }
-        } catch {
-          if (Date.now() - statSync(takeover).mtimeMs > 5000) rmdirSync(takeover);
-        }
-      }
-    } catch { /* gone or another runner is taking it over */ }
-    Atomics.wait(waitWord, 0, 0, 25);
-  }
-}
-// One line appended to a 0600 file under the records dir.
-function appendLine(file, rec, { capped = true } = {}) {
-  try {
-    mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-    const unlock = capped ? lockRecords(file + '.lock') : null;
-    try {
-      if (capped && (statSync(file, { throwIfNoEntry: false })?.size ?? 0) > RECORDS_MAX_BYTES) {
-        const tmp = file + '.tmp';
-        try {
-          const l = readFileSync(file, 'utf8').split('\n').filter(Boolean);
-          writeFileSync(tmp, l.slice(Math.floor(l.length / 2)).join('\n') + '\n', { mode: 0o600 });
-          chmodSync(tmp, 0o600);
-          renameSync(tmp, file);
-        } catch { /* keep the original */ }
-        finally { try { unlinkSync(tmp); } catch { /* renamed or unwritten */ } }
-      }
-      appendFileSync(file, JSON.stringify(rec) + '\n', { mode: 0o600 });
-      try { chmodSync(file, 0o600); } catch { /* Windows */ }
-      return rec;
-    } finally { unlock?.(); }
-  } catch { return null; }   // never fail a run over its record
-}
+// The lock is held through the append, so a compaction cannot replace a file another runner just wrote to.
 export function writeRecord(r, env = process.env) {
   const rec = buildRecord(r);
-  return rec.pair ? appendLine(recordsFile(env), rec) : null;
+  if (!rec.pair) return null;
+  const file = recordsFile(env);
+  try {
+    const unlock = dirLock(file + '.lock', { staleMs: 120_000, waitMs: 5000 });
+    if (!unlock) return null;
+    try { appendCapped(file, JSON.stringify(rec), { maxBytes: RECORDS_MAX_BYTES }); return rec; } finally { unlock(); }
+  } catch { return null; }   // never fail a run over its record
 }
 
-// ── ratings ──
-// Every judgement of a pi run, kept for good: the orchestrator's grade (dispatch_grade / scorecard.mjs grade;
-// grades.jsonl in the cache dir is only the scorecard's working copy), a verdict the pairs review gave
-// (`VERDICT <pair> <grade> — why` lines in its answer), a rating typed by hand (shadow.mjs rate).
-export const ratingsFile = (env = process.env) => path.join(shadowDir(env), 'ratings.jsonl');
-export const GRADES = ['pass', 'rework', 'fail'];
-// Why a pi run fell short and what kind of task it was, in fixed words: free-text notes do not add up,
-// these do — "where pi lacks" per cause and per task kind (shadow.mjs summary), later the topics of skills.
-export const CAUSES = {
-  none: 'nothing went wrong (a pass)',
-  loop: 'went round in circles: re-read, re-ran, ran out of steps or time',
-  misread: 'misread the task, or worked in the wrong place',
-  knowledge: 'lacked knowledge of the repository, a tool or the domain (conventions, commands, APIs)',
-  broke: 'the change is wrong or breaks something',
-  unfinished: 'left part of the task undone',
-  'false-claim': 'the report claims what the steps do not show',
-  'gave-up': 'stopped, refused or asked instead of doing the task',
-  tooling: 'misused its tools (failed edits, wrong arguments, tool errors)',
-  infra: 'the provider or gateway failed, not the model',
-  env: 'the shadow lacked a file, tool, login or access the real agent had, not the model',
-};
-// Causes that are not the model's: such a rework / fail counts for nobody — not in the grades, the causes
-// or the task kinds of "where pi falls short" (shadow.mjs summary; scorecard.mjs treats a grade alike).
-export const NOT_MODEL = new Set(['infra', 'env']);
-export const notModel = (g) => !!g && g.grade !== 'pass' && NOT_MODEL.has(causeOf(g.cause));
-export const KINDS = ['review', 'bugfix', 'feature', 'refactor', 'tests', 'docs', 'ops', 'research', 'other'];
-const word = (x) => String(x ?? '').trim().toLowerCase();
-export const causeOf = (x) => (Object.hasOwn(CAUSES, word(x)) ? word(x) : null);
-export const kindOf = (x) => (KINDS.includes(word(x)) ? word(x) : null);
-const fig = (x) => (typeof x === 'number' && Number.isFinite(x) ? x : null);
-export function writeRating(r, env = process.env) {
-  if (!r || !GRADES.includes(r.grade) || !(r.job || r.pair)) return null;
-  return appendLine(ratingsFile(env), {
-    v: 1, ts: r.ts || new Date().toISOString(), job: r.job || null, pair: String(r.pair || r.job), delegate: r.delegate || null, model: r.model || null,
-    rules: r.rules || null, grade: r.grade, by: clean(r.by, 80) || 'orchestrator', note: clean(r.note, 2000), gates: clean(r.gates, 2000),
-    vs: r.vs || null, kind: kindOf(r.kind) || clean(r.kind, 40), cause: causeOf(r.cause), label: clean(r.label, 120), task: r.task || null, status: r.status || null,
-    tokens: fig(r.tokens), dur: fig(r.dur), steps: fig(r.steps), cost: fig(r.cost),
-  }, { capped: false });
-}
-export function readRatings(env = process.env) {
-  try {
-    return readFileSync(ratingsFile(env), 'utf8').split('\n').filter(Boolean)
-      .map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((r) => r && GRADES.includes(r.grade));
-  } catch { return []; }
-}
-// `VERDICT <pair id> <pass|rework|fail> [cause] [kind] — why` lines of a review answer → [{ pair, grade, cause, kind, note }]
-// (the last line per pair). The cause and kind words are read only before the separator, in either order.
-export function parseVerdicts(text) {
-  const out = new Map();
-  for (const m of String(text || '').matchAll(/^[ \t>*_`-]*VERDICT[*_`]*[ \t]+(?:(\*{1,3}|_{1,3}|`+)([A-Za-z0-9_.:-]*[A-Za-z0-9_])\1|([A-Za-z0-9_.:-]*[A-Za-z0-9_]))[ \t]*[:—–-]?[ \t]*[*_`]*(pass|rework|fail)(?![A-Za-z])[*_`]*(.*)$/gim)) {
-    const pair = m[2] ?? m[3];
-    let rest = m[5], cause = null, kind = null;
-    for (let t; (t = /^[\s`*,|/]+([A-Za-z][A-Za-z-]*)`?/.exec(rest));) {
-      if (!cause && causeOf(t[1])) cause = causeOf(t[1]);
-      else if (!kind && kindOf(t[1])) kind = kindOf(t[1]);
-      else break;
-      rest = rest.slice(t[0].length);
-    }
-    out.set(pair, { pair, grade: m[4].toLowerCase(), cause, kind, note: rest.replace(/^[\s:—–-]+/, '').replace(/[`*_\s]+$/, '') });
-  }
-  return [...out.values()];
-}
-export function readRecords(env = process.env) {
-  try {
-    return readFileSync(recordsFile(env), 'utf8').split('\n').filter(Boolean)
-      .map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((r) => r && r.pair);
-  } catch { return []; }
-}
+export const readRecords = (env = process.env) => readJsonl(recordsFile(env), (r) => r.pair);
 
 // ── pairs and figures ──
 const STUCK = /^(LOOP|TIMEOUT|BUDGET)/;
 const INFRA = /^(QUOTA|CAPACITY|AUTH|NO_RESULT|CANCELLED)/;
-const median = (a) => {
-  const v = a.filter((x) => typeof x === 'number' && Number.isFinite(x)).sort((x, y) => x - y);
-  return v.length ? (v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2) : null;
-};
 const ratio = (a, b) => (typeof a === 'number' && typeof b === 'number' && b > 0 ? a / b : null);
 const overlap = (a, b) => {
   if (!Array.isArray(a) || !Array.isArray(b) || (!a.length && !b.length)) return null;
@@ -470,7 +261,7 @@ export function parseJudge(text) {
   for (const line of String(text || '').matchAll(/^[ \t>*_`-]*JUDGE[*_`]*[ \t]+[*_`]*(EXTEND|STOP)[*_`]*(?:[ \t]+[*_`]*([a-z][a-z-]*)[*_`]*)?[ \t]*(?:[—–:-]+[ \t]*(.*))?$/gim)) m = line;
   if (!m) return null;
   const verdict = m[1].toUpperCase();
-  const cause = verdict === 'STOP' && JUDGE_STOP_CAUSES.includes(word(m[2])) ? word(m[2]) : null;
+  const c = causeOf(m[2]), cause = verdict === 'STOP' && JUDGE_STOP_CAUSES.includes(c) ? c : null;
   const why = String(m[3] || '').replace(/[`*_\s]+$/, '').trim() || null;
   return { verdict, cause, why };
 }
@@ -539,7 +330,7 @@ export function traceLines(trace, max = 40) {
 }
 const head = (s, n) => { const t = String(s || '').trim(); return t.length > n ? `${t.slice(0, n)}\n… [cut]` : t; };
 // A pair is worth reviewing when there is something to hold the pi run against: the real agent's result, or a rating.
-export const reviewable = (p) => !!(p.reference || p.rating) && !INFRA.test(p.shadow.status || '');
+const reviewable = (p) => !!(p.reference || p.rating) && !INFRA.test(p.shadow.status || '');
 const VERDICT_RULES = [
   'For each pair that has no RATING line, one line in exactly this form (it is recorded): `VERDICT <pair id> <pass|rework|fail> <cause> <kind> — <why, from what is written below>`.',
   'pass = the small model\'s result could have been used as it is; rework = usable after fixes; fail = wrong, unfinished or not usable.',
