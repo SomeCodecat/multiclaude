@@ -1,6 +1,6 @@
 ---
 name: setup
-description: Use when the user wants multiclaude installed, checked or repaired — a delegate (Codex, AGY, Vibe) is missing or signed out, the status line or an add-on (superpowers, claude-mem, ccstatusline, pi) should be added or removed, or a delegate / usage feature misbehaves.
+description: Use when the user wants multiclaude installed, checked or repaired — a delegate (Codex, AGY, Vibe) is missing or signed out, the status line or an add-on (superpowers, claude-mem, ccstatusline …) should be added or removed, or a delegate / usage feature misbehaves.
 ---
 
 # Setup

@@ -152,3 +152,38 @@ test('switched off: the wallet hook says nothing, neither figures nor cost advic
   h.json('delegation', 'on', '--session', 's9', '--json');
   assert.match(hook().stdout, /additionalContext/);
 });
+
+test('AGY signed out: the kept model list goes, nobody is sent there, and the CLI is not asked before every job', { skip }, (t) => {
+  const h = home(t);
+  writeFileSync(h.dir + '/bin/agy', `#!${process.execPath}\nrequire('node:fs').appendFileSync(process.env.HOME + '/asked', 'x'); console.error('Error: please sign in first'); process.exit(1);\n`, { mode: 0o755 });
+  const probe = h.go('probe.mjs', []).stdout;
+  assert.match(probe, /AGY is not signed in/);
+  assert.doesNotMatch(probe, /\(agy\)/);
+  const asked = readFileSync(h.dir + '/asked', 'utf8');
+  assert.deepEqual(h.json('pick', 'review').left.find((l) => l.provider === 'agy'), { provider: 'agy', why: 'signed out' });
+  assert.equal(readFileSync(h.dir + '/asked', 'utf8'), asked);
+});
+
+test('AGY offline: the kept model list stays', { skip }, (t) => {
+  const h = home(t);
+  writeFileSync(h.dir + '/bin/agy', `#!${process.execPath}\nconsole.error('network unreachable'); process.exit(1);\n`, { mode: 0o755 });
+  h.go('probe.mjs', []);
+  assert.ok(h.json('pick', 'review').order.some((x) => x.provider === 'agy'));
+});
+
+test('pick --cwd: switched off for the folder the job works in counts, a chat switched on by hand counts more', { skip }, (t) => {
+  const h = home(t), other = h.dir + '/other';
+  mkdirSync(other);
+  h.json('delegation', 'off', '--cwd', other, '--json');
+  assert.equal(h.json('pick', 'review').delegation.on, true);
+  assert.equal(h.json('pick', 'review', '--cwd', other).delegation.on, false);
+});
+
+test('the card names a full provider\'s state, never "ready" with nothing behind it', { skip }, (t) => {
+  const h = home(t);
+  writeFileSync(h.dir + '/bin/agy', `#!${process.execPath}\nif (process.argv[2] === 'models') console.log('gemini-4-neon-high\\tNeon');\n`, { mode: 0o755 });
+  writeFileSync(h.cache + '/usage.json', JSON.stringify({ at: Date.now(), readAt: { agy: Date.now() }, agy: { gemini: { fiveHour: 95, weekly: 95 }, claude: { fiveHour: 95, weekly: 95 } } }));
+  const out = h.go('probe.mjs', ['--card']).stdout;
+  assert.doesNotMatch(out, /ready · *(\n|$)/);
+  assert.match(out, /AGY +no work now: 95/);
+});

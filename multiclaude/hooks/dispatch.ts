@@ -110,6 +110,7 @@ async function pick($: EngineInterface, s: Spec, id: string): Promise<Picked | n
   if (bytes(s.input.prompt) > AGY_PROMPT_MAX) not.set('agy', 'the prompt is too long for its command line')
   for (const [k, why] of s.not) not.set(k, why)
   for (const [k, why] of not) argv.push('--not', `${k}:${why}`)
+  if (otherDir(s.input.cwd)) argv.push('--cwd', String(s.input.cwd))   // that folder's switch counts too
   for (const [pool, t] of [...quotaHit].map(([k, t]) => [k, t.until] as const).concat([...s.full])) argv.push('--full', `${pool}:${t}`)
   const before = picking
   let done: () => void = () => undefined
@@ -132,7 +133,10 @@ async function place($: EngineInterface, s: Spec, id: string, until: number): Pr
     for (let i = 0; i < 8; i++) {
       const p = await pick($, s, id)
       if (!p) return { deny: 'dispatch: the choice of a provider failed (scripts/routing.mjs). Name one: delegate "codex", "agy" or "vibe".' }
-      if (!s.named && p.delegation && !p.delegation.on) return { deny: `dispatch: delegation is switched off for this project${p.delegation.by === 'CLAUDE.md' ? ' (CLAUDE.md says "orchestrate: off")' : ' (/multiclaude models)'}. Do the work yourself. Only a job the person asks for by name runs: pass delegate.` }
+      if (p.delegation && !p.delegation.on) {   // a named job that its provider refuses is not handed to somebody nobody named
+        const off = `dispatch: delegation is switched off for this project${p.delegation.by === 'CLAUDE.md' ? ' (CLAUDE.md says "orchestrate: off")' : ' (/multiclaude models)'}`
+        return { deny: s.named ? `${off}, so the job goes to no other provider by itself. Do it yourself, or ask the person which provider to take.` : `${off}. Do the work yourself. Only a job the person asks for by name runs: pass delegate.` }
+      }
       const c = p.order[0]
       if (!c) return { deny: `dispatch: nobody can take this now. ${p.left.map(l => `${NAME[l.provider] ?? l.provider}: ${l.why}`).join(' · ')}. Do it yourself, or name a provider.` }
       const wait = until - Date.now()
@@ -170,7 +174,8 @@ async function start($: EngineInterface, s: Spec, id: string, c: { delegate: Del
   if (input.work) argv.push('--work', s.kind)
   if (c.chosen && input.work) argv.push('--auto')
   const shadowIt = !!input.shadow && !s.moves.length && d !== 'pi' && d !== 'vibe' && shadowsOn() && run.piReady === true && input.prompt.length <= SHADOW_PROMPT_MAX && shadowQueue.length < shadowWaiting()
-  if (shadowIt) argv.push('--reference')
+  if (shadowIt) { s.shadowed = true; argv.push('--reference') }
+  else if (s.shadowed && d !== 'pi' && d !== 'vibe') argv.push('--reference-of', s.moves[0]!.id)   // its shadow is paired with the first id
   const job: Job = {
     id, delegate: d, model: c.model ?? '(default)', effort: c.effort, label: s.label, brief: briefOf(input.prompt),
     startedAt: Date.now(), status: 'queued', step: 'queued', proof: '', source: 'tool',
@@ -289,11 +294,11 @@ export async function handOver($: EngineInterface, p: Pending, proof: string, di
 }
 // The id a job runs under now: a job that was handed over goes on under a new one.
 export async function latestId($: EngineInterface, id: string): Promise<string> {
-  const list = await readJobs($)
+  const list = await readJobs($), has = (x: string) => list.some(j => j.id === x)
   for (let i = 0; i < 4; i++) { const to = list.find(j => j.id === id)?.movedTo; if (!to) break; id = to }
   // Its row was cleared: the replacements are named after the first id, and each has its job file.
-  if (run.jobsDir && /^[A-Za-z0-9_.]+$/.test(id) && !list.some(j => j.id === id)) {
-    for (let n = MAX_MOVES + 1; n > 1; n--) if (await $.fs.read(`${run.jobsDir}/${id}-${n}.json`).then(() => true, () => false)) return `${id}-${n}`
+  if (/^[A-Za-z0-9_.]+$/.test(id) && !has(id)) {
+    for (let n = MAX_MOVES + 1; n > 1; n--) if (has(`${id}-${n}`) || run.jobsDir && await $.fs.read(`${run.jobsDir}/${id}-${n}.json`).then(() => true, () => false)) return `${id}-${n}`
   }
   return id
 }

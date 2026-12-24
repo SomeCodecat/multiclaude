@@ -20,6 +20,10 @@ test('the orchestrate skill is at most 20,000 characters and names no add-on tha
   assert.match(read(PI_DOC), /^## 10\. /m);
 });
 
+test('no skill\'s listing line names the add-on that may be off', () => {
+  for (const f of DOCS.filter((x) => x.endsWith('SKILL.md'))) assert.doesNotMatch(/^description: (.*)$/m.exec(read(f))[1], /\bpi\b|shadow/i, f);
+});
+
 test('no model id and no band name in the skills, the agents and the README', () => {
   const ids = JSON.parse(read('data/models.json')).models.map((m) => m.id);
   for (const f of DOCS) {

@@ -93,3 +93,10 @@ test('off: a graded pi run and cached pi spend stay out of the scorecard and the
   assert.equal(JSON.parse(out('scorecard.mjs', 'all', '--json')).rows.length, 1);
   assert.ok(JSON.parse(out('usage-snapshot.mjs', '--json')).pi);
 });
+
+test('the first start of 3.0 without pi: the kept wallet line that still names it goes', (t) => {
+  const env = home(t), kept = path.join(cacheDir(env), 'usage.txt');
+  writeFileSync(kept, '[multiclaude wallets] CODEX 5h 1% | PI no quota');
+  migratePi(env, { shadowsOn: false });
+  assert.equal(existsSync(kept), false);
+});

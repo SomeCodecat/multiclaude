@@ -287,8 +287,7 @@ placeholder has none yet, so it appears a moment later.
 
 A mod should label a vibe job `vibe · <tier>` (the delegate, then the tier: `vibe · mistral-large`).
 Do not put `family` in the label: the tier already starts with it, so `<family> · <tier>` reads
-`mistral · mistral-large`. `family` is for colour only (the module's own panes give each family a
-fixed colour). A family or kind it does not know draws as a generic delegate, never as an error.
+`mistral · mistral-large`. `family` is for colour only (the module's own window uses none). A family or kind it does not know draws as a generic delegate, never as an error.
 
 ## Shadows (a pi run beside another agent)
 

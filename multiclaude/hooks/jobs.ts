@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 import type { Job } from '../types'
 import { claimShadowRequests, reviewJobs, shadowParallel, shadowQueue } from './shadows'
-import { CANCEL_GRACE_MS, MAX_RUNNING, PANE, TAIL_LINES, WAKE_INLINE_CHARS, answers, delegateOf, fmtDur, hardKill, isLive, jobModel, logPush, logs, otherDir, patchJob, poolOf, queue, readCleared, readJobs, run, running, stripStamp, updateCleared, updateJobs, started } from './state'
+import { CANCEL_GRACE_MS, MAX_RUNNING, PANE, TAIL_LINES, WAKE_INLINE_CHARS, answers, chatEnv, delegateOf, fmtDur, hardKill, isLive, jobModel, logPush, logs, otherDir, patchJob, poolOf, queue, readCleared, readJobs, run, running, stripStamp, updateCleared, updateJobs, started } from './state'
 import { QUOTA_HOLD_MS, handOver, handing, latestId, quotaHit } from './dispatch'
 import type { Pending, RunnerMeta } from './state'
 
@@ -12,6 +12,12 @@ async function runJob($: EngineInterface, p: Pending) {
 }
 async function runOne($: EngineInterface, p: Pending) {
   await patchJob($, p.id, j => ({ ...j, status: 'running', startedAt: Date.now(), step: 'starting…' }))
+  if (p.cancelled) {
+    running.delete(p.id)
+    await patchJob($, p.id, j => ({ ...j, status: 'cancelled', endedAt: Date.now(), step: 'cancelled before start' }))
+    if (!p.shadow) void $.prompt.submit({ text: `dispatch job ${p.id} (${p.who ?? p.delegate} · ${p.label}) CANCELLED\nCancelled by dispatch_cancel before it started: nothing ran.` }).catch(() => undefined)
+    return pump($)
+  }
   if (!p.shadow) $.ui.status(`${p.delegate} ${p.label}`)
 
   let out = ''
@@ -23,7 +29,7 @@ async function runOne($: EngineInterface, p: Pending) {
   let checkpoints = 0
   let vibe: Pick<Job, 'model' | 'effort' | 'tier' | 'family' | 'publisher'> | undefined
   // The runner stamps the job file with whose job it is: this chat's session id and project directory.
-  const env = { ...(run.mySession ? { MC_SESSION_ID: run.mySession } : {}), ...(run.myProject ? { MC_PROJECT_DIR: run.myProject } : {}) }
+  const env = chatEnv()
   const child = $.process.spawn({ argv: p.argv, cwd: p.cwd, input: p.prompt, ...(Object.keys(env).length ? { env } : {}) })
   const kill = () => { void child.return(undefined as never) }
   running.set(p.id, {
@@ -101,7 +107,7 @@ async function runOne($: EngineInterface, p: Pending) {
   if (stopped && !proof) void $.process.run(['node', `${$.plugin.root}/scripts/dispatch.mjs`, '--cancel', p.id], { timeoutMs: 10_000 }).catch(() => undefined)
   const outFile = /\bout=([^\s\]]+)/.exec(proof)?.[1]
   let status: Job['status'] = stopped ? 'cancelled'
-    : code === 0 ? 'done' : code === 3 ? 'denied' : code === 124 ? 'timeout' : code === 2 ? 'usage' : 'failed'
+    : code === 0 ? 'done' : code === 3 ? 'denied' : code === 124 ? 'timeout' : code === 2 ? 'usage' : code === 130 ? 'cancelled' : 'failed'
   const answer = out.trimEnd()
   answers.set(p.id, { code, answer, proof, tail: tail.slice(-8) })
   // Use the actual id and effort from the proof, including a clamped or dropped level.
@@ -175,7 +181,7 @@ async function runOne($: EngineInterface, p: Pending) {
   // An automatic edit job worked in a worktree of its own: how its result gets here.
   const tree = p.dropAfter ? /\bworktree=(.+?) base=(\w+)/.exec(proof) : null
   const script = `node "${$.plugin.root}/scripts/dispatch.mjs"`
-  const take = !tree ? '' : /\bchanged=0\b/.test(proof) ? `\nIt changed no file. Remove its worktree: ${script} --drop ${p.id}`
+  const take = !tree ? '' : /\bchanged=0\b/.test(proof.replace(/"[^"]*"/g, '')) ? `\nIt changed no file. Remove its worktree: ${script} --drop ${p.id}`
     : `\nIts changes are in a worktree, not here yet. Read them: git -C "${tree[1]}" add -A && git -C "${tree[1]}" diff --cached ${tree[2]}\nTake them over: ${script} --take ${p.id}   ·   throw them away: ${script} --drop ${p.id}`
   const moved = p.spec?.moves.length ? `\nHanded over: ${p.spec.moves.map(m => `${m.who}: ${m.why}`).join(' → ')} → ${p.who} ran it (first id ${p.spec.moves[0]?.id}).` : ''
   void $.prompt.submit({
@@ -189,13 +195,13 @@ export function pump($: EngineInterface) {
   try {
     while (queue.length && running.size - run.shadowLive < MAX_RUNNING) {
       const p = queue.shift()!
-      running.set(p.id, { stop: () => undefined })   // reserve the slot until spawn registers the real stop
+      running.set(p.id, { stop: () => { p.cancelled = true } })   // holds the slot until the runner is started
       void runJob($, p)
     }
     while (shadowQueue.length && run.shadowLive < shadowParallel()) {
       const p = shadowQueue.shift()!
       run.shadowLive++
-      running.set(p.id, { stop: () => undefined })
+      running.set(p.id, { stop: () => { p.cancelled = true } })
       void runJob($, p).catch(() => undefined).then(() => { run.shadowLive = Math.max(0, run.shadowLive - 1) })
     }
   } finally { run.pumping = false }
@@ -218,7 +224,8 @@ export async function scanRunnerJobs($: EngineInterface) {
       if (own.has(id)) continue   // the tool's own jobs are tracked live
       try {
         const m = JSON.parse(await $.fs.read(`${run.jobsDir}/${e.name}`)) as RunnerMeta
-        if (m && m.session && run.mySession && m.session !== run.mySession) continue   // another chat's job
+        if (m && m.session && run.mySession && !run.myChats.has(m.session)) continue   // another chat's job
+        if (m?.background) continue
         metas.push(m)
       } catch { /* partial write */ }
     }

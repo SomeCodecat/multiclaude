@@ -187,3 +187,16 @@ test('--from-tree outside a repository works in the folder itself and says so', 
   assert.equal(w.seen().cwd, w.work);
   assert.match(r.stderr, /no git repository/);
 });
+
+test('refused before the provider was started: the job is closed, its worktree and branch are gone', { skip }, (t) => {
+  const w = world(t);
+  for (const [args, status] of [[['--model', 'no-such-model'], 2], [[], 127]]) {
+    if (status === 127) rmSync(w.dir + '/bin/codex');
+    const r = w.run(['--worktree', '--from-tree', ...args]);
+    assert.equal(r.status, status, r.stderr);
+    assert.notEqual(w.job().status, 'running');
+    assert.ok(w.job().endedAt);
+    assert.equal(existsSync(w.work + '/.claude/worktrees/mc-j1'), false);
+    assert.doesNotMatch(w.git('branch', '--list', 'mc/*'), /mc\/j1/);
+  }
+});

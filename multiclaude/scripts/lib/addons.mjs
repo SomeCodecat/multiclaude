@@ -14,10 +14,12 @@ const drop = (p) => { try { unlinkSync(p); } catch { /* not there */ } };
 
 export const piOn = (env = process.env) => existsSync(file(env, 'pi.on'));
 
+// The kept wallet line still says it the old way.
+const settled = (env) => { mark(file(env, 'pi.asked')); drop(path.join(cacheDir(env), 'usage.txt')); };
+
 export function setPi(on, env = process.env) {
   if (on) mark(file(env, 'pi.on')); else drop(file(env, 'pi.on'));
-  mark(file(env, 'pi.asked'));   // a choice was made: no later start changes it
-  drop(path.join(cacheDir(env), 'usage.txt'));   // the kept wallet line still says it the old way
+  settled(env);   // a choice was made: no later start changes it
 }
 
 const USED_DAYS = 90;
@@ -29,6 +31,6 @@ export function migratePi(env = process.env, { shadowsOn = false, now = Date.now
   const used = shadowsOn || ['pi.json', 'pi-rules.md'].some((f) => existsSync(file(env, f)))
     || readJsonl(path.join(cacheDir(env), 'runs.jsonl'), (r) => r.delegate === 'pi' && Date.parse(r.ts) >= since).length > 0;
   if (used) { setPi(true, env); return 'switched-on'; }
-  mark(file(env, 'pi.asked'));
+  settled(env);
   return 'none';
 }

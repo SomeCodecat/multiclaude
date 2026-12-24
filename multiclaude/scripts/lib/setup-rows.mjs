@@ -123,8 +123,9 @@ async function statuslineRow(settings, notes) {
 async function claudeRows(fine, notes, full) {
   const settings = claudeFile('settings.json') || {};
   const rows = [await statuslineRow(settings, notes)];
-  if (pluginState('multiclaude@multiclaude', settings).installed) fine.push('Claude Code knows the plugin');
-  else if (settings.enabledPlugins?.['multiclaude@multiclaude'] === false) rows.push(row(CLAUDE, 'settings', 'Plugin entry', 'needs-you', 'switched off in settings.json: a new Claude Code starts without the plugin', paste('switch on', 'claude plugin enable multiclaude@multiclaude')));
+  const mc = pluginState('multiclaude@multiclaude', settings), off = Object.keys(settings.enabledPlugins || {}).find((k) => k.startsWith('multiclaude@') && settings.enabledPlugins[k] === false);
+  if (!mc.enabled && off) rows.push(row(CLAUDE, 'settings', 'Plugin entry', 'needs-you', 'switched off in settings.json: a new Claude Code starts without the plugin', paste('switch on', `claude plugin enable ${off}`)));
+  else if (mc.installed) fine.push('Claude Code knows the plugin');
   else rows.push(row(CLAUDE, 'settings', 'Plugin entry', 'needs-you', 'settings.json does not name the plugin: Claude Code will not load or update it by itself', press('settings', 'add it')));
   const runner = which('bunx') ? 'bunx' : which('npx') ? 'npx' : null;
   if (!runner) rows.push(row(CLAUDE, 'node-tools', 'Node tools', 'needs-you', 'bunx or npx is missing: part of the Claude usage cannot be read', paste('install Node.js', `${pkg()} ${isWin ? 'OpenJS.NodeJS' : /^brew/.test(pkg()) ? 'node' : 'nodejs npm'}`)));

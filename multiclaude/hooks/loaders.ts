@@ -2,8 +2,8 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 import type { Job, Wallets, PiSpend, Usage, UsageRow, UsagePeriod, UsageView, Routing, Setup } from '../types'
 import { isAgentRow } from './agents'
-import { readAddons } from './shadows'
-import { later, run } from './state'
+import { checkPi, readAddons, shadowsOn } from './shadows'
+import { chatEnv, later, run } from './state'
 import { usd } from '../scripts/lib/format.mjs'
 
 // ── Script-backed data of the window. A tab asks while it draws and never waits: it gets what is there
@@ -161,7 +161,11 @@ export async function askSetup($: EngineInterface, id: string, args: string[]) {
 }
 /** An add-on switched on or off counts in this session right away, from a key press or a typed command. */
 export async function syncAddons($: EngineInterface, args: string[]) {
-  if (args.includes('pi') || args.includes('all')) await readAddons($)
+  if (!args.includes('pi') && !args.includes('all')) return
+  await readAddons($)
+  if (shadowsOn() && run.piReady === null) void checkPi($)
+  for (const s of ['scorecard.mjs', 'failures.mjs']) forget($, s)   // their pi rows come or go
+  run.walletsNextAt = run.usageNextAt = 0
 }
 export async function runSetupAsked($: EngineInterface, id: string, args: string[]) {
   let note: string
@@ -183,8 +187,7 @@ export function readRouting($: EngineInterface): Promise<Routing | null> {
 }
 /** routing.mjs, told which chat and project it is for. */
 export async function runRouting($: EngineInterface, args: string[], timeoutMs = 15_000) {
-  const env = { ...(run.mySession ? { MC_SESSION_ID: run.mySession } : {}), ...(run.myProject ? { MC_PROJECT_DIR: run.myProject } : {}) }
-  return $.process.run(['node', `${$.plugin.root}/scripts/routing.mjs`, ...args], { timeoutMs, ...(Object.keys(env).length ? { env } : {}) })
+  return $.process.run(['node', `${$.plugin.root}/scripts/routing.mjs`, ...args], { timeoutMs, env: chatEnv() })
 }
 export async function refreshRouting($: EngineInterface) {
   try {
@@ -271,7 +274,7 @@ export const splitArgs = (args: string | undefined) =>
 export async function runScript($: EngineInterface, script: string, args: string[], busy: string, timeoutMs: number): Promise<{ text: string; ok: boolean }> {
   $.ui.status(busy)
   try {
-    const r = await $.process.run(['node', `${$.plugin.root}/scripts/${script}`, ...args], { timeoutMs })
+    const r = await $.process.run(['node', `${$.plugin.root}/scripts/${script}`, ...args], { timeoutMs, env: chatEnv() })
     const out = r.stdout.trimEnd(), err = r.stderr.trim().split('\n').pop() ?? ''
     if (r.exitCode !== 0 && (err || !out)) return { ok: false, text: `${out ? out + '\n\n' : ''}multiclaude: ${script} failed: ${err || `exit ${r.exitCode}`}` }
     // A multi-line block starts on its own line: the host draws the first line after a `⎿ ` prefix.
@@ -286,7 +289,7 @@ export async function runScript($: EngineInterface, script: string, args: string
 // The card is optional. Older probes ignore --card and print the model's full block.
 export async function probeCard($: EngineInterface) {
   try {
-    const r = await $.process.run(['node', `${$.plugin.root}/scripts/probe.mjs`, '--card'], { timeoutMs: 120_000 })
+    const r = await $.process.run(['node', `${$.plugin.root}/scripts/probe.mjs`, '--card'], { timeoutMs: 120_000, env: chatEnv() })
     if (r.exitCode !== 0 || /^\[multiclaude probe @ [^\]]+\]\s+orchestrate: (ON|OFF)\b/.test(r.stdout)) return ''
     return r.stdout.trimEnd()
   } catch { return '' }

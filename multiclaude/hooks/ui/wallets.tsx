@@ -66,7 +66,7 @@ export async function walletsTab($: EngineInterface, e: PaneRender, ui: Ui) {
               : <Box flexDirection="row"><Text>{cell(' all models', NAME)}</Text>{meter(ui, w.vibe.pct, BAR, 'used')}<Text dimColor>{w.vibe.used != null && w.vibe.amount ? `  ${coin(w.vibe.currency)}${Math.round(w.vibe.used)} of ${coin(w.vibe.currency)}${Math.round(w.vibe.amount)}` : ''}</Text></Box>}
           </Box>
         ) : null}
-        {w.pi ? (
+        {w.pi && run.piOn ? (
           <Box flexDirection="column">
             {gap(ui)}
             {section(ui, 'pi', `no quota${w.pi.installed ? '' : ' · not found on this machine'}`)}

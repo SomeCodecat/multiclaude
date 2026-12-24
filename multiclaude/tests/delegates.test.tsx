@@ -216,7 +216,7 @@ test('a job row opens its detail view; a failed job shows its transcript tail', 
 test('the Wallets tab draws the Claude pool, each account and the AGY pools', async ($, on) => {
   ENGINE(on, [], {}, true)
   on('process.run', (_, e) => {
-    const out = e.argv.some(a => /usage-snapshot/.test(a))
+    const out = e.argv.some(a => /addons\.mjs/.test(a)) ? '{"pi":true}' : e.argv.some(a => /usage-snapshot/.test(a))
       ? JSON.stringify({ ageSec: 12, claude: { pool: 2, fiveHour: 20, sevenDay: 40, active: '2', auto: true }, codex: { windows: [{ label: '5h', pct: 7, reset: Date.now() + 65 * 60_000 }, { label: 'wk', pct: 63, reset: Date.now() + 9000_000 }] }, agy: { gemini: { fiveHour: 5, weekly: 18, fiveHourReset: Date.now() + 125 * 60_000, exhausted: false } }, vibe: { name: 'Mistral Vibe', pct: 36, reset: Date.parse('2099-01-03T00:00:00Z'), payg: true }, pi: { installed: true, unlimited: true, today: { usd: 0.2, runs: 1, tokens: 38054, approx: false }, d7: { usd: 1.354, runs: 6, tokens: 250000, approx: true } } })
       : e.argv.some(a => /accounts\.mjs/.test(a))
         ? JSON.stringify({ accounts: [{ slot: '1', email: 'a@x', active: false, disabled: false, usage: { fiveHour: { pct: 0 }, sevenDay: { pct: 73 } } }, { slot: '2', email: 'b@x', active: true, disabled: false, usage: { fiveHour: { pct: 39 }, sevenDay: { pct: 6 } } }] })
@@ -322,6 +322,23 @@ test('dispatch_status by id finds another chat\'s job from its file; no id lists
   expect(one).toMatch(/THE ANSWER/)
   expect(await status({ id: '../etc/passwd' })).toBe('no job ../etc/passwd')
   expect(await status({ all: true })).toMatch(/oth1 .* their review/)
+})
+
+test('a job started before a /clear is still this window\'s: its row goes on', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000 })
+  ENGINE(on, [], {}, true, [], true)
+  let id = 'before'
+  on('session.id', () => ({ value: id }))
+  on('session.end', (_, e) => ({ sessionId: e.sessionId }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '/jobs\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  const t0 = Date.now()
+  on('fs.list', () => ({ value: [{ name: 'b1.json', kind: 'file', size: 1, mtimeMs: t0 }] }))
+  on('fs.read', (_, e) => ({ value: e.path.endsWith('.json') ? JSON.stringify({ id: 'b1', delegate: 'agy', model: 'g', label: 'long review', status: 'running', startedAt: t0, updatedAt: t0, session: 'before' }) : '' }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.session.end({ reason: 'clear', sessionId: 'before' } as never)
+  id = 'after'
+  await clock.advance(2_000)
+  expect(String((await $.tool.call({ tool: 'mcp__multiclaude__dispatch_status' } as never) as { result?: unknown }).result)).toMatch(/long review/)
 })
 
 test('clear finished keeps a runner job file from folding the row back in', async ($, on) => {
@@ -1047,7 +1064,7 @@ test('the Results tab shows each model from scorecard.mjs --json; p changes the 
 })
 
 // ── shadows (setting 8): a pi run beside every agent, for the record only ──
-const SHADOW_ENGINE = (on: Parameters<Parameters<typeof test>[1]>[1], o: { stored?: Record<string, unknown>; ready?: boolean; review?: string; clock?: boolean; pi?: boolean; switchedOn?: boolean; delegation?: boolean } = {}) => {
+const SHADOW_ENGINE = (on: Parameters<Parameters<typeof test>[1]>[1], o: { stored?: Record<string, unknown>; ready?: boolean; review?: string; clock?: boolean; pi?: boolean; switchedOn?: boolean; delegation?: boolean; pick?: string } = {}) => {
   const ran: { argv: string[]; stdin?: string }[] = []
   const spawned: string[][] = []
   const submitted: string[] = []
@@ -1061,6 +1078,7 @@ const SHADOW_ENGINE = (on: Parameters<Parameters<typeof test>[1]>[1], o: { store
     const isReady = /shadow\.mjs ready$/.test(a)
     const stdout = /addons\.mjs start/.test(a) ? JSON.stringify({ pi: o.pi !== false, switchedOn: !!o.switchedOn })
       : isReady ? 'pi: ready — lo l · med m · hi h\n'
+      : /routing\.mjs pick/.test(a) ? o.pick ?? ''
       : /routing\.mjs delegation/.test(a) ? JSON.stringify({ on: o.delegation !== false, by: 'default' })
       : a === 'git rev-parse HEAD' ? '0123456789abcdef0123456789abcdef01234567\n'
       : / snap( |$)/.test(a) && /shadow\.mjs/.test(a) ? '{"commit":"0123456789abcdef0123456789abcdef01234567","head":"fedcba9876543210fedcba9876543210fedcba98","snapshot":true}\n'
@@ -1178,7 +1196,7 @@ test('with the pi add-on off nothing the module shows or offers names pi or shad
   await $.tool.call({ tool: 'mcp__multiclaude__dispatch', delegate: 'codex', prompt: 'task', label: 'one' } as never)
   await until(() => spawned.length > 0)
   const shown = [...tools, ...toasts]
-  for (const tab of ['jobs', 'wallets', 'usage', 'results', 'settings', 'setup', 'help']) {
+  for (const tab of ['models', 'jobs', 'wallets', 'usage', 'results', 'settings', 'setup', 'help']) {
     await $.command.run({ command: 'multiclaude', args: tab })
     const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
     for (const t of await ui.findAll({ type: 'Text' })) shown.push(t.text ?? '')
@@ -1191,6 +1209,59 @@ test('with the pi add-on off nothing the module shows or offers names pi or shad
   expect(shown.filter(t => /\bpi\b|shadow/i.test(t))).toEqual([])
   expect(spawned.length).toBe(1)   // shadows are switched on in the settings, the add-on is not: no shadow run
   expect((await $.command.run({ command: 'multiclaude', args: 'shadow' })).text).toMatch(/add-on, and it is off/)
+})
+
+test('the automatic review and the judge are no jobs of the chat: no row', async ($, on) => {
+  ENGINE(on, [], {}, true)
+  on('session.id', () => ({ value: 's1' }))
+  on('process.run', (_, e) => ({ value: { exitCode: 0, stdout: e.argv.includes('--jobs-dir') ? '/jobs' : '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  const meta = (id: string, more = {}) => ({ id, delegate: 'agy', model: 'm', label: `label ${id}`, status: 'running', session: 's1', startedAt: Date.now(), updatedAt: Date.now(), ...more })
+  const files: Record<string, unknown> = { 'back1.json': meta('back1', { background: 'shadow-judge' }), 'mine1.json': meta('mine1') }
+  on('fs.list', () => ({ value: Object.keys(files).map(name => ({ name, kind: 'file' as const, size: 1, mtimeMs: Date.now() })) }))
+  on('fs.read', (_, e) => ({ value: JSON.stringify(files[e.path.split('/').pop() ?? '']) }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.command.run({ command: 'multiclaude', args: 'jobs' })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  let mine: unknown
+  for (let i = 0; i < 60 && !mine; i++) { mine = await ui.find({ type: 'Button', text: /label mine1/ }); await new Promise(r => setTimeout(r, 5)) }
+  expect(mine).toBeDefined()
+  expect(await ui.find({ type: 'Button', text: /label back1/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('pi switched on during a session: it is asked for a model at once, so shadows start', async ($, on) => {
+  let pi = false
+  const ran: string[] = []
+  ENGINE(on, [], { settings: { shadow: true } }, true)
+  on('process.run', (_, e) => {
+    const a = e.argv.join(' ')
+    ran.push(a)
+    if (/setup\.mjs addons add pi/.test(a)) pi = true
+    return { value: { exitCode: 0, stdout: /addons\.mjs start/.test(a) ? JSON.stringify({ pi }) : 'ok', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  expect(ran.some(a => /shadow\.mjs ready$/.test(a))).toBe(false)
+  await $.command.run({ command: 'multiclaude:setup', args: 'addons add pi' })
+  await until(() => ran.some(a => /shadow\.mjs ready$/.test(a)))
+  expect(ran.some(a => /shadow\.mjs ready$/.test(a))).toBe(true)
+})
+
+test('a shadowed job that moves on: whoever does it is the one the shadow is compared with', async ($, on) => {
+  const order = [{ provider: 'agy', pool: 'gemini', model: 'gem-x', name: 'Gem X', effort: 'high', rating: 80, why: '80 of 100' }]
+  const { spawned, ran } = SHADOW_ENGINE(on, { stored: { settings: { shadow: true } }, pick: JSON.stringify({ order, left: [], delegation: { on: true, by: 'default' } }) })
+  on('process.spawn', async function* (_, e) {
+    spawned.push([...e.argv])
+    const refused = e.argv[2] === 'codex'
+    yield { stream: 'stderr' as const, text: `[dispatch ${e.argv[2]} model=m status=${refused ? 'CAPACITY' : 'SUCCESS'} tokens=1 dur=1.0s]\n` }
+    return { value: { code: refused ? 1 : 0, signal: null } }
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await until(() => ran.some(x => /shadow\.mjs ready$/.test(x.argv.join(' '))))
+  await $.tool.call({ tool: 'mcp__multiclaude__dispatch', delegate: 'codex', model: 'gpt-test', sandbox: 'read-only', prompt: 'task', label: 'one' } as never)
+  await until(() => spawned.some(a => a[2] === 'agy'))
+  const first = spawned.find(a => a[2] === 'codex')!, next = spawned.find(a => a[2] === 'agy') ?? []
+  expect(first).toContain('--reference')
+  expect(flag(next, '--reference-of')).toBe(flag(first, '--job'))
 })
 
 test('the first start after an update says once that pi stays on, and offers it', async ($, on) => {

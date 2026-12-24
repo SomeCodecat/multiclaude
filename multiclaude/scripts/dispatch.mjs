@@ -297,6 +297,7 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === '--auto') o.auto = true;            // chosen by the plugin, not named: counts for the provider's share
   else if (a === '--shadow-of') o.shadowOf = String(argv[++i] || '').replace(/[^A-Za-z0-9_.:-]+/g, '_');
   else if (a === '--reference') o.reference = true;
+  else if (a === '--reference-of') { o.reference = true; o.referenceOf = String(argv[++i] || '').replace(/[^A-Za-z0-9_.:-]+/g, '_'); }   // took over a job that has a shadow
   else if (a === '--no-shell') o.noShell = true;
   else if (a === '--base') o.base = argv[++i];   // a shadow's worktree starts at this commit (the tree as it was when the real agent started)
   else if (a === '--as-of') o.asOf = Math.round(+argv[++i]) || null;   // ms: when the real agent started (its scratchpad files as of then)
@@ -487,6 +488,16 @@ if (o.job) {
   jobWrite();
   if (o.job === 'auto') process.stderr.write(`dispatch: job id ${id} (files under ${JOBS_DIR})\n`);
 }
+// An exit before the delegate ran (no CLI, unknown model, a crash here): the job is over, and a worktree
+// nobody worked in goes with it. Without --force, so one that holds changes stays.
+process.on('exit', (code) => {
+  if (live.finished) return;
+  jobWrite({ status: code === 2 ? 'usage' : 'failed', endedAt: Date.now(), exitCode: code });   // `step` keeps the last line said
+  if (jobFiles) try { unlinkSync(path.join(JOBS_DIR, `${jobFiles.id}.shadow-request`)); } catch { /* none */ }
+  const home = worktreeRoot || worktreeRepo;
+  if (!worktreePath || !home || (live.liveChild && code !== 127)) return;
+  if (git(['worktree', 'remove', worktreePath], home).status === 0 && !o.shadowOf) git(['branch', '-D', `mc/${runId}`], home);
+});
 if (worktreePath) err(`dispatch: running in worktree ${worktreePath}${o.shadowOf ? ' (detached, removed after the run)' : ` (branch mc/${runId})`}`);
 // ── shadow pairs (addons/pi/shadow.mjs): a shadow run and the real agent it shadows each write one record.
 // Standalone graded runs share the 'trial' record format. Only pi is on trial.
@@ -509,13 +520,14 @@ if (shadowReq) {
   } catch { /* no shadow, the run is unaffected */ }
 }
 const claimed = () => { try { return !!shadowReq && existsSync(shadowReq.claim); } catch { return false; } };
-const pairId = o.shadowOf || (o.reference || trialRecord || shadowReq ? runId : null);
+const pairId = o.shadowOf || o.referenceOf || (o.reference || trialRecord || shadowReq ? runId : null);
 const records = pairId ? await import('../addons/pi/shadow.mjs') : null;
 const judgeLog = [];   // a shadow's judge verdicts (runChild)
 // The real agent's patch = the tree at the end against the tree at the start (uncommitted work of others left out).
 const treeBefore = o.reference || shadowReq || (trialRecord && o.edit) ? treeSnap(cwd) : null;
 function shadowRecord({ answer, status, code, tokens, dur, steps, calls, usage, cost, costKind }) {
   if (!pairId || code === 2) return;
+  if (o.reference && /^(QUOTA|CAPACITY|AUTH)$/.test(status)) return;   // nothing to hold a shadow against; who takes the job over writes it
   if (shadowReq) {   // a request nobody claimed has no shadow to pair with: no record (a later claim gets a one-sided pair)
     const took = claimed();
     try { if (took) unlinkSync(shadowReq.claim); } catch { /* ignore */ }
@@ -619,6 +631,7 @@ function saveNarration(full) {
   try { writeFileSync(jobFiles.md.replace(/\.md$/, '.narration.md'), full + '\n'); } catch { /* ignore */ }
 }
 function finish({ answer, status, tokens, dur, steps, calls, usage, cost, extra = '', code, infra = false }) {
+  live.finished = true;
   if (live.cancelled && code !== 2) { status = 'CANCELLED'; code = 130; }
   if (code !== 2 && !o.shadowOf && (code !== 0 || worktreeBase)) {
     const left = leftBehind();

@@ -154,10 +154,11 @@ if (piOk) {
 
 // The names the ratings know a provider's models by, the most used first.
 const names = (who) => [...new Set(rows.flatMap(([, k]) => k.order.filter((o) => o.provider === who).map((o) => o.name)))].join(', ');
+const ready = (who) => (names(who) ? `ready · ${names(who)}` : `no work now: ${rows.flatMap(([, k]) => k.left).find((l) => l.provider === who)?.why ?? 'not in the list'}`);
 seen.codex = !codexOk ? 'not installed — /multiclaude setup shows how'
   : codexOut ? `out of quota${untilTxt(codexOut.until)} — the others take its work`
-    : ids.codex.length ? `ready · ${names('codex')}` : 'installed, but its model list could not be read';
-seen.agy = !agyOk ? 'not installed — /multiclaude setup shows how' : !agyRows.length ? agyDownText() : `ready · ${names('agy')}`;
+    : ids.codex.length ? ready('codex') : 'installed, but its model list could not be read';
+seen.agy = !agyOk ? 'not installed — /multiclaude setup shows how' : !agyRows.length ? agyDownText() : ready('agy');
 if (piOk) seen.pi = pb.ok ? `trial · ${pb.med}` : 'installed, but it lists no model';
 if (card) done();
 

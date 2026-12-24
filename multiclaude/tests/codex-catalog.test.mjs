@@ -12,6 +12,7 @@ const FAKE = `#!/usr/bin/env node
 const fs = require('node:fs'), a = process.argv.slice(2).join(' ');
 fs.appendFileSync(process.env.HOME + '/calls', a + '\\n');
 if (a === '--version') console.log('codex-cli 0.177.4');
+else if (a === 'login status') process.exit(process.env.FAKE === 'signed-out' ? 1 : 0);
 else if (a === 'debug models' && process.env.FAKE !== 'broken') fs.writeFileSync(process.env.HOME + '/.codex/models_cache.json', JSON.stringify({ client_version: '0.177.4', models: [{ slug: 'new' }] }));
 else process.exit(1);
 `;
@@ -52,4 +53,11 @@ test('a failed repair is tried once per version pair, and again when the person 
   assert.equal(s.asked(), 1);
   assert.equal(s.repair({ again: true }), 'failed');
   assert.equal(s.asked(), 2);
+});
+
+test('signed out it can only fail: not tried, and not counted as tried', { skip }, (t) => {
+  const s = setup(t, '0.164.0', 'signed-out');
+  assert.equal(s.repair(), 'signed-out');
+  assert.equal(s.asked(), 0);
+  assert.equal(existsSync(path.join(s.home, 'cache', 'multiclaude', 'codex-catalog.json')), false);
 });

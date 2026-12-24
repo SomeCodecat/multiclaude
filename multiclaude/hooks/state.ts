@@ -91,6 +91,8 @@ export type Pending = {
   /** It works in a worktree, so a refused edit job may move on whatever it had changed; `dropAfter`: ours to remove. */
   ownWorktree?: boolean
   dropAfter?: boolean
+  /** Cancelled between leaving the queue and the start of its runner. */
+  cancelled?: boolean
 }
 /** One dispatch call, kept through every hand-over (hooks/dispatch.ts). */
 export type Spec = {
@@ -107,6 +109,8 @@ export type Spec = {
   not: Map<string, string>
   full: Map<string, number>
   moves: { id: string; who: string; why: string }[]
+  /** A pi shadow runs beside it. */
+  shadowed?: boolean
 }
 /** The external delegates the runner knows. pi is the TRIAL one: checkpoints wake the chat and every run is graded. */
 export type Delegate = 'agy' | 'codex' | 'pi' | 'vibe'
@@ -180,7 +184,11 @@ export type RunnerMeta = {
   /** The project directory of the session that started it, and where the delegate works (may be anywhere). */
   project?: string | null
   cwd?: string | null
+  /** The plugin's own work (a shadow review, a judge call), not a job of the chat. */
+  background?: string
 }
+/** Which chat and project a script works for. */
+export const chatEnv = () => ({ ...(run.mySession ? { MC_SESSION_ID: run.mySession } : {}), ...(run.myProject ? { MC_PROJECT_DIR: run.myProject } : {}) })
 const dirKey = (d: string) => d.replace(/[\\/]+$/, '')
 export const otherDir = (cwd?: string | null, project: string | null | undefined = run.myProject) =>
   cwd && dirKey(String(cwd)) !== dirKey(project || '') ? String(cwd) : undefined
@@ -261,7 +269,8 @@ export const run = {
   pumping: false,
   scanning: false,
   // This chat's session id: the pane shows only jobs this chat started.
-  mySession: '',
+  mySession: '',   // read with knowChat(): a /clear or a resume goes on under a new id, with no session.start
+  myChats: new Set<string>(),   // every id this window had: a job started before the /clear is still ours
   // This chat's project directory. A job belongs to the chat that started it wherever its delegate
   // works: the working directory is a detail of the job (`cwd`), shown when it is another one.
   myProject: '',
@@ -289,4 +298,9 @@ export const run = {
   // usable or auto-switch is off; then the tick backs off to every 10 min.
   autoNextAt: Date.now() + 20_000,
   autoBusy: false,
+}
+
+export async function knowChat($: EngineInterface) {
+  const id = await $.session.id().catch(() => '')
+  if (id) { run.mySession = id; run.myChats.add(id) }
 }

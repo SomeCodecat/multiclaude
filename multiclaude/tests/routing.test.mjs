@@ -188,3 +188,16 @@ test('a fresh week, 12 jobs a day: some of each kind for everybody, and Codex is
   everybodyWorked(busy);
   assert.deepEqual(busy.dry, [], `twice the load: ${JSON.stringify(busy.used)}`);
 });
+
+test('three fails take out the models that failed, not one that did its work or was never tried', () => {
+  const luna = [1, 2, 3].map((d) => grade('gpt-6-luna', 'small', 'fail', d));
+  const codex = (grades) => choose({ kind: 'small', models: LIVE, wallets: EVEN, runs: [], grades, now: NOW }).order.find((x) => x.provider === 'codex');
+  assert.notEqual(codex(luna)?.model, 'gpt-6-luna');
+  assert.ok(codex(luna), 'another Codex model gets its try');
+  assert.ok(codex([...luna, grade('gpt-6.3-astra', 'small', 'pass', 9), grade('gpt-6.2-sol', 'small', 'fail', 10), grade('gpt-6.1-terra', 'small', 'fail', 11)])?.model === 'gpt-6.3-astra');
+});
+
+test('a newer version listed beside the old one starts with the old one\'s rating', () => {
+  const r = ratingOf(m('vibe', 'mistral-6-0-flash', ['high'], { stem: 'mistral-6-0-flash' }), 'feature', [], NOW);
+  assert.equal(r.study, table.models.find((x) => x.id === 'mistral-flash-5').ratings.feature);
+});

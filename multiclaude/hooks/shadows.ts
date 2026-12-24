@@ -2,7 +2,7 @@ import type { EngineInterface } from 'claude-code'
 import type { Job } from '../types'
 import { pump } from './jobs'
 import { runRouting } from './loaders'
-import { briefOf, run, shortId, updateJobs } from './state'
+import { briefOf, chatEnv, run, shortId, updateJobs } from './state'
 import type { Pending } from './state'
 
 // ── shadows: a pi run of a task another agent is doing for real, recorded and never used
@@ -16,7 +16,7 @@ export async function autoReview($: EngineInterface, args: string[] = ['auto']) 
   if (run.autoReviewBusy) return
   run.autoReviewBusy = true
   try {
-    const env = { ...(run.mySession ? { MC_SESSION_ID: run.mySession } : {}), ...(run.myProject ? { MC_PROJECT_DIR: run.myProject } : {}) }
+    const env = chatEnv()
     // A spawn, not process.run: a review takes up to ~20 min (one AGY job, then headless Claude) and
     // process.run takes no limit above 10 min — it refused the call, so no review ever started.
     const child = $.process.spawn({ argv: ['node', `${$.plugin.root}/scripts/shadow.mjs`, ...args], ...(Object.keys(env).length ? { env } : {}) })

@@ -237,18 +237,19 @@ const empty = { codex: (v) => !v, agy: (v) => !v, claude: (v) => !v, vibe: (v) =
 async function saveFacts(mine, only) {
   let unlock = null;
   try { unlock = dirLock(factsFile + '.lock', { staleMs: 5000, waitMs: only ? 500 : 2000 }); } catch { /* no cache folder */ }
-  const disk = readJson(factsFile);
-  const out = only ? { ...disk, readAt: { ...disk?.readAt } } : { ...mine, readAt: { ...mine.readAt }, at: Date.now() };
-  for (const k of only ? [only] : ['codex', 'agy', 'vibe', 'claude']) {
-    const theirs = disk?.readAt?.[k] ?? 0;
-    const old = theirs > (mine.readAt[k] ?? 0) || (empty[k](mine[k]) && !empty[k](disk?.[k]) && Date.now() - (disk[k].budgetAt ?? theirs) < HOLD_MS);
-    const from = old ? disk : mine;
-    out[k] = from[k]; out.readAt[k] = from.readAt[k];
-    if (k === 'agy') out.agyStale = from.agyStale;
-  }
-  publish(factsFile, JSON.stringify(out) + '\n');
-  unlock?.();
-  return out;
+  try {
+    const disk = readJson(factsFile);
+    const out = only ? { ...disk, readAt: { ...disk?.readAt } } : { ...mine, readAt: { ...mine.readAt }, at: Date.now() };
+    for (const k of only ? [only] : ['codex', 'agy', 'vibe', 'claude']) {
+      const theirs = disk?.readAt?.[k] ?? 0;
+      const old = theirs > (mine.readAt[k] ?? 0) || (empty[k](mine[k]) && !empty[k](disk?.[k]) && Date.now() - (disk[k].budgetAt ?? theirs) < HOLD_MS);
+      const from = old ? disk : mine;
+      out[k] = from[k]; out.readAt[k] = from.readAt?.[k];
+      if (k === 'agy') out.agyStale = from.agyStale;
+    }
+    publish(factsFile, JSON.stringify(out) + '\n');
+    return out;
+  } finally { unlock?.(); }
 }
 async function writeSnapshot() {
   try { publish(cacheFile, await generate('full') + '\n'); } catch { /* ignore */ }

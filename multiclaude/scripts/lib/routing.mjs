@@ -47,7 +47,7 @@ function gradesOf(kind, grades, now, days) {
 
 export function ratingOf(model, kind, grades, now = Date.now()) {
   const entry = entryOf(model.id);
-  const before = modelTable().models.filter((e) => stemOf(e.id) === (model.stem || stemOf(base(model.id))) && e.ratings?.[kind] != null).sort(newer)[0];
+  const before = modelTable().models.filter((e) => stemOf(e.id) === stemOf(model.stem || base(model.id)) && e.ratings?.[kind] != null).sort(newer)[0];
   const study = entry?.ratings?.[kind] ?? before?.ratings[kind] ?? 60;
   const mine = gradesOf(kind, grades, now, 90).filter((g) => same(model, g.model));
   return {
@@ -105,12 +105,13 @@ function modelFor(kind, models, grades, now) {
   return rated.filter((r) => r.m.pool === top.m.pool && r.guess === top.guess && top.rating - r.rating <= VALUE_GAP).sort((a, b) => b.value - a.value || b.rating - a.rating)[0];
 }
 
-// Out of a kind after 3 fails in the last 5 graded jobs; 14 days later, or with a model not graded yet, one try.
-function failing(kind, provider, pick, grades, now) {
+// After 3 fails in a provider's last 5 graded jobs of a kind, its models whose own newest grade is a fail are out of
+// that kind; one that did its work, or has no grade yet, goes on. 14 days later all get a try again.
+function failing(kind, provider, models, grades, now) {
   const last = gradesOf(kind, grades, now, 90).filter((g) => g.delegate === provider);
   const fails = last.slice(0, 5).filter((g) => g.grade === 'fail');
-  if (fails.length < 3 || now - last[0].at > 14 * DAY || !last.some((g) => same(pick.m, g.model))) return null;
-  return `${fails.length} of its last ${Math.min(5, last.length)} ${kind} jobs failed`;
+  if (fails.length < 3 || now - last[0].at > 14 * DAY) return { fit: models };
+  return { fit: models.filter((m) => last.find((g) => same(m, g.model))?.grade !== 'fail'), why: `${fails.length} of its last ${Math.min(5, last.length)} ${kind} jobs failed` };
 }
 
 /**
@@ -132,8 +133,9 @@ export function choose({ kind, models, wallets = {}, runs = [], grades = [], dow
       const w = fullest(wallets[all[0].pool]);
       out(`${percent(w.used)} used${untilUtc(w.reset)}`); continue;
     }
-    const pick = modelFor(kind, open, grades, now), bad = failing(kind, provider, pick, grades, now);
-    if (bad) { out(bad); continue; }
+    const { fit, why } = failing(kind, provider, open, grades, now);
+    if (!fit.length) { out(why); continue; }
+    const pick = modelFor(kind, fit, grades, now);
     const r = room(wallets[pick.m.pool], now);
     const done = runs.filter((x) => x.auto && x.delegate === provider && x.work === kind && now - Date.parse(x.ts) <= 7 * DAY).length;
     play.push({ provider, pick, known: r.known, ahead: saving(wallets[pick.m.pool], now), turn: (done + 0.5) / (Math.max(0.05, r.room) * Math.max(5, pick.rating - 40)) });

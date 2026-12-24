@@ -216,3 +216,13 @@ test('the probe renews an outdated Codex model list, and calls a switched-off pl
   assert.match(out, /superpowers=off · claude-mem=enabled/);
   assert.equal(JSON.parse(readFileSync(h.dir + '/.codex/models_cache.json', 'utf8')).client_version, '0.177.4');
 });
+
+test('switched off by the person, but still installed: the row says so, with the line for the marketplace it is from', { skip }, (t) => {
+  const h = home(t, ['codex']);
+  h.settings({ enabledPlugins: { 'multiclaude@mine': false } });
+  mkdirSync(h.dir + '/.claude/plugins', { recursive: true });
+  writeFileSync(h.dir + '/.claude/plugins/installed_plugins.json', JSON.stringify({ plugins: { 'multiclaude@mine': [{}] } }));
+  const r = h.row('settings');
+  assert.match(r?.why ?? '', /switched off/);
+  assert.equal(r.fix.text, 'claude plugin enable multiclaude@mine');
+});

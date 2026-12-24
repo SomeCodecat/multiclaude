@@ -532,7 +532,9 @@ let stdin = '';
 process.stdin.on('data', (d) => { stdin += d; });
 process.stdin.on('end', async () => {
   if (process.env.FAKE_PI_STDIN) fs.writeFileSync(process.env.FAKE_PI_STDIN, stdin);
-  if (mode === 'edit') {
+  if (mode === 'quota') {
+    out({ type: 'message_end', message: { role: 'assistant', stopReason: 'error', errorMessage: '429 quota exceeded', content: [] } });
+  } else if (mode === 'edit') {
     say('', 'toolUse'); tool('read', { path: 'a.txt' });
     fs.writeFileSync('a.txt', 'hello\\n'); tool('edit', { path: 'a.txt' });
     say('Done: a.txt now says hello.', 'stop');
@@ -705,6 +707,18 @@ test('a write outside the shadow worktree stops the run as OUTSIDE and names the
   const tmp = s.run('escape', ['--shadow-of', 'jprimary4', '--edit', '--worktree'], { FAKE_PI_TARGET: path.join(os.tmpdir(), 'scratch.yml'), MULTICLAUDE_SHADOW_SHELL: 'guard', ...keep });
   assert.match(proofOf(tmp), /status=SUCCESS /);
   assert.ok(!tmp.stderr.includes('refused by the guard'), tmp.stderr);
+});
+
+test('--reference-of: who took the job over is the reference of the first one\'s shadow; a refused run is none', { skip: !unix }, (t) => {
+  const s = sandbox(t);
+  repo(s.work);
+  const r = s.run('edit', ['--model', 'fake-coder-low', '--reference-of', 'jfirst', '--edit']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(s.records().map((x) => [x.role, x.pair]), [['reference', 'jfirst']]);
+  const n = s.records().length;
+  const no = s.run('quota', ['--model', 'fake-coder-low', '--reference']);
+  assert.match(proofOf(no), /status=(QUOTA|CAPACITY) /);
+  assert.equal(s.records().length, n);
 });
 
 test('--reference records the real run with the patch it made; --shadow-of is refused for other delegates', { skip: !unix }, (t) => {

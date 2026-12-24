@@ -2,7 +2,7 @@
 // Who does what: the ratings, the choice right now and why, and the project's delegation switch.
 //   routing.mjs [--json]                                  every kind of work: its models, who is left out
 //   routing.mjs pick <feature|hard|review|research|small|ui> [--edit] [--sensitive] [--review-of <job>]
-//               [--not <provider>[:why]]… [--full <pool>[:<until ms>]]… [--pending <id>:<provider>:<kind>,…]       the choice for one job, as JSON
+//               [--not <provider>[:why]]… [--full <pool>[:<until ms>]]… [--pending <id>:<provider>:<kind>,…] [--cwd <where it works>]       the choice for one job, as JSON
 //   routing.mjs pick <kind> --only <provider>             the best model of one provider, whatever its quota
 //   routing.mjs delegation [status|on|off] [--cwd D] [--session ID] [--json]
 import { readdirSync } from 'node:fs';
@@ -12,7 +12,7 @@ import { delegation, delegationText, setDelegation } from './lib/delegation.mjs'
 import { mtimeMs, readJson, readJsonl } from './lib/files.mjs';
 import { pad } from './lib/format.mjs';
 import { which } from './lib/mc.mjs';
-import { agyCurrent, agyModels, codexCatalog, codexCurrent } from './lib/models.mjs';
+import { agyCurrent, agyModels, agySignedOut, codexCatalog, codexCurrent } from './lib/models.mjs';
 import { readRatings } from './lib/ratings.mjs';
 import { PROVIDERS, PROVIDER_NAME, WORK, choose, entryOf, modelTable, walletsOf } from './lib/routing.mjs';
 import { resolveVibeTiers } from './lib/vibe.mjs';
@@ -30,7 +30,7 @@ const HOUR = 3_600_000;
 function currentModels(have) {
   const out = [];
   if (have.codex) for (const m of codexCurrent(codexCatalog())) out.push({ provider: 'codex', pool: 'codex', id: m.slug, efforts: m.efforts, stem: m.slug.replace(/-\d+(\.\d+)*/, '') });
-  if (have.agy) for (const f of agyCurrent(agyModels({ ttlSec: Infinity, timeout: 3_000 }))) out.push({ provider: 'agy', ...f });
+  if (have.agy && !agySignedOut()) for (const f of agyCurrent(agyModels({ ttlSec: Infinity, timeout: 3_000 }))) out.push({ provider: 'agy', ...f });
   if (have.vibe) for (const m of resolveVibeTiers()) if (m.role !== 'legacy') out.push({ provider: 'vibe', pool: 'vibe', id: m.id, efforts: m.efforts, stem: m.tier });
   return out;
 }
@@ -55,9 +55,11 @@ function state(skip = []) {
   const grades = [...readJsonl(path.join(CACHE, 'grades.jsonl')).map((g) => ({ ...g, ts: g.gradedAt || g.ts })), ...readRatings()];
   const facts = settleFacts(readJson(path.join(CACHE, 'usage.json')) || {});
   if (facts.vibe?.signedIn === false) down.vibe ??= 'signed out';
+  const models = currentModels(have);
+  if (agySignedOut()) down.agy ??= 'signed out';
   const wallets = walletsOf(facts);
   for (const x of all('--full')) { const [pool, until] = x.split(':'); wallets[pool] = [...(wallets[pool] || []), { used: 100, reset: +until || null, len: 86_400_000 }]; }
-  return { models: currentModels(have), down, wallets, runs: [...logged, ...live, ...pending.filter((r) => !seen.has(r.job))], grades };
+  return { models, down, wallets, runs: [...logged, ...live, ...pending.filter((r) => !seen.has(r.job))], grades };
 }
 
 if (args[0] === 'delegation') {
@@ -74,7 +76,9 @@ if (args[0] === 'delegation') {
   let r = choose({ kind: args[1], ...s, exclude, sensitive: args.includes('--sensitive'), edit: args.includes('--edit') });
   // One provider asked for by name: its best model, also when it is full or its last jobs failed.
   if (only && !r.order.length) r = choose({ kind: args[1], models: s.models, down: s.down });
-  process.stdout.write(JSON.stringify({ ...r, delegation: delegation() }) + '\n');
+  // Off for this chat's project, or for the folder the job works in.
+  const here = delegation(), there = one('--cwd') && here.on ? delegation({ cwd: one('--cwd') }) : here;
+  process.stdout.write(JSON.stringify({ ...r, delegation: there }) + '\n');
 } else if (!args.length || args[0] === '--json') {
   const s = state(), table = modelTable(), live = s.models.map((m) => entryOf(m.id)?.id);
   const kinds = Object.fromEntries(WORK.map((kind) => [kind, { what: table.kinds[kind], ...choose({ kind, ...s }) }]));

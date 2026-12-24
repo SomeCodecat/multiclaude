@@ -11,7 +11,7 @@ const ok = (d: string, more = '') => [`[dispatch ${d} model=m status=SUCCESS tok
 const no = (d: string, status: string, more = '') => [`[dispatch ${d} model=m status=${status} tokens=0 dur=0.1s ${more}]`, 1] as const
 
 const world = (on: On, o: { runs: Record<string, readonly [string, number] | (() => readonly [string, number])>; order?: Choice[]; delegation?: { on: boolean; by: string }; facts?: Record<string, unknown>; beforePick?: (n: number) => Promise<void> | undefined }) => {
-  const seen = { spawned: [] as string[][], submitted: [] as string[], picks: [] as string[], ran: [] as string[], prompts: [] as string[] }
+  const seen = { spawned: [] as string[][], submitted: [] as string[], picks: [] as string[], ran: [] as string[], prompts: [] as string[], sessions: [] as unknown[], envs: [] as string[] }
   on('tool.register', (_, e) => ({ value: { tool: `mcp__multiclaude__${e.name}` } }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -25,6 +25,7 @@ const world = (on: On, o: { runs: Record<string, readonly [string, number] | (()
   on('process.run', async (_, e) => {
     const a = [...e.argv], s = a.join(' ')
     let stdout = ''
+    seen.envs.push(`${s.replace(/^node \S*\//, '')} | ${(e as { init?: { env?: Record<string, string> } }).init?.env?.MC_SESSION_ID ?? ''}`)
     if (/routing\.mjs pick/.test(s)) await o.beforePick?.(seen.picks.length)
     if (/usage-snapshot\.mjs/.test(s) && a.includes('--json')) stdout = JSON.stringify(o.facts ?? {})
     else if (/routing\.mjs pick/.test(s)) {
@@ -40,6 +41,7 @@ const world = (on: On, o: { runs: Record<string, readonly [string, number] | (()
   on('process.spawn', async function* (_, e) {
     const argv = [...e.argv]
     seen.spawned.push(argv)
+    seen.sessions.push((e as { env?: Record<string, string> }).env?.MC_SESSION_ID)
     seen.prompts.push(String((e as unknown as { init?: { stdin?: unknown }; input?: unknown }).init?.stdin ?? (e as unknown as { input?: unknown }).input ?? ''))
     const r = o.runs[argv[2] ?? ''] ?? no(argv[2] ?? '', 'FAILED')
     const [proof, code] = typeof r === 'function' ? r() : r
@@ -240,6 +242,88 @@ test('a worktree in a folder with a space: the wake still says how to take the c
   await until(() => s.submitted.length > 0)
   expect(s.submitted[0]).toContain('git -C "/Users/Some Name/proj/.claude/worktrees/mc-j"')
   expect(s.submitted[0]).toMatch(/--take/)
+})
+
+test('after a /clear the chat has a new id: delegation is switched on for that one, and jobs start under it', async ($, on) => {
+  let id = 'before'
+  const s = world(on, { runs: { codex: ok('codex') } })
+  on('session.id', () => ({ value: id }))
+  on('session.end', (_, e) => ({ sessionId: e.sessionId }))
+  await $.session.start(start)
+  await $.session.end({ reason: 'clear', sessionId: 'before' } as never)
+  id = 'after'
+  await $.command.run({ command: 'multiclaude:orchestrate' } as never)
+  expect(s.ran.find(x => x.includes('--session'))).toContain('--session after')
+  await call($, { delegate: 'codex', model: 'gpt-x' })
+  await until(() => s.sessions.length > 0)
+  expect(s.sessions).toEqual(['after'])
+})
+
+test('delegation switched off: a refused job the person named goes to nobody else', async ($, on) => {
+  const s = world(on, { runs: { codex: no('codex', 'CAPACITY'), agy: ok('agy') }, delegation: { on: false, by: 'flag' } })
+  await $.session.start(start)
+  await call($, { delegate: 'codex', model: 'gpt-x', sandbox: 'read-only', cwd: '/other' })
+  await until(() => s.submitted.length > 0)
+  expect(providers(s)).toEqual(['codex'])
+  expect(s.submitted[0]).toMatch(/delegation is switched off for this project/)
+  expect(s.picks[0]).toContain('--cwd /other')   // the folder the job works in has a say too
+})
+
+test('orchestrate with a task switches delegation on for the chat too, and the scripts know which chat it is', async ($, on) => {
+  const s = world(on, { runs: {} })
+  on('session.id', () => ({ value: 'me' }))
+  on('command.run', () => ({ text: 'the skill runs' }))
+  await $.session.start(start)
+  await $.command.run({ command: 'multiclaude:orchestrate', args: 'fix it' } as never)
+  expect(s.ran.some(x => x.includes('delegation on --session me'))).toBe(true)
+  await $.command.run({ command: 'multiclaude:orchestrate' } as never)
+  const probes = s.envs.filter(x => x.startsWith('probe.mjs'))
+  expect(probes.length).toBe(2)
+  for (const p of probes) expect(p).toMatch(/ \| me$/)
+})
+
+test('cancelled before the runner was started: it never starts', async ($, on) => {
+  const s = world(on, { runs: { codex: ok('codex') } })
+  on('state.set', async (_, e, next) => { if (JSON.stringify(e).includes('starting…')) await new Promise(r => setTimeout(r, 60)); return next(e) })
+  await $.session.start(start)
+  const id = /job (\S+?):/.exec(String((await call($, { work: 'review' })).result))?.[1]
+  expect(s.spawned).toEqual([])   // out of the queue, its runner not started yet
+  await ($ as unknown as Dollar).tool.call({ tool: 'mcp__multiclaude__dispatch_cancel', id } as never)
+  await until(() => s.submitted.length > 0)
+  expect(s.spawned).toEqual([])
+  expect(s.submitted[0]).toMatch(/CANCELLED/)
+})
+
+test('a run cancelled from a shell reads as cancelled, not as failed', async ($, on) => {
+  const s = world(on, { runs: { codex: ['[dispatch codex model=m status=CANCELLED tokens=5 dur=1.0s]', 130] } })
+  await $.session.start(start)
+  await call($, { work: 'review' })
+  await until(() => s.submitted.length > 0)
+  expect(s.submitted[0]).toMatch(/CANCELLED/)
+  expect(s.submitted[0]).not.toMatch(/failure log/)
+})
+
+test('a moved job is graded and compared under the id it runs under now', async ($, on) => {
+  const s = world(on, { runs: { codex: no('codex', 'CAPACITY'), agy: ok('agy') } })
+  await $.session.start(start)
+  const id = /job (\S+?):/.exec(String((await call($, { work: 'review' })).result))?.[1]
+  await until(() => s.submitted.length > 0)
+  await ($ as unknown as Dollar).tool.call({ tool: 'mcp__multiclaude__dispatch_grade', id: 'jx', grade: 'pass', vs: id } as never)
+  expect(s.ran.find(x => x.includes('grade jx pass'))).toContain(`--vs ${id}-2`)
+})
+
+test('a job between two providers has not finished: it cannot be graded', async ($, on) => {
+  let go: () => void = () => undefined
+  const gate = new Promise<void>(r => { go = r })
+  const s = world(on, { runs: { codex: no('codex', 'CAPACITY'), agy: ok('agy') }, beforePick: n => (n ? gate : undefined) })
+  await $.session.start(start)
+  const id = /job (\S+?):/.exec(String((await call($, { work: 'review' })).result))?.[1]
+  await until(() => s.spawned.length > 0)
+  await new Promise(r => setTimeout(r, 30))
+  const r = await ($ as unknown as Dollar).tool.call({ tool: 'mcp__multiclaude__dispatch_grade', id, grade: 'pass' } as never) as { result?: string }
+  expect(String(r.result)).toMatch(/has not finished/)
+  go()
+  await until(() => s.submitted.length > 0)
 })
 
 test('a failed run, a timeout and a bad answer stay where they are', async ($, on) => {

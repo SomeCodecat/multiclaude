@@ -37,7 +37,8 @@ export function codexCatalog() {
 
 // The model list on disk is written by whichever Codex ran last. One from an older version hides newer
 // models, so when its version is not the installed one's, `codex debug models` has the CLI write it anew:
-// once per pair of versions (`again`: also after a failure). 'fine' | 'repaired' | 'failed'.
+// once per pair of versions (`again`: also after a failure). 'fine' | 'repaired' | 'failed' | 'signed-out' (it can only
+// fail then, so that is no try).
 export async function repairCodexCatalog({ timeout = 15_000, again = false } = {}) {
   const semver = (t) => /\d+\.\d+\.\d+/.exec(t || '')?.[0] ?? null;
   const have = semver((await runAsync('codex', ['--version'], { timeout })).stdout);
@@ -46,6 +47,7 @@ export async function repairCodexCatalog({ timeout = 15_000, again = false } = {
   if (!have || was === have) return 'fine';
   const marker = path.join(cacheDir(), 'codex-catalog.json'), pair = `${was || 'none'}>${have}`;
   if (!again && readJson(marker)?.failed === pair) return 'failed';
+  if (!(await runAsync('codex', ['login', 'status'], { timeout })).ok) return 'signed-out';
   await runAsync('codex', ['debug', 'models'], { timeout });
   const ok = listed() === have;
   publish(marker, JSON.stringify(ok ? { repaired: pair } : { failed: pair }));
@@ -86,8 +88,13 @@ export function cachedList(name, { cache, ttlSec }, read) {
 }
 export function agyModels({ cache = true, ttlSec = 3600, timeout = 30_000 } = {}) {
   agyFail = null;
-  return cachedList('agy-models.json', { cache, ttlSec }, () => askAgy(timeout));
+  const rows = cachedList(AGY_LIST, { cache, ttlSec }, () => askAgy(timeout));
+  if (agyFail?.auth) publish(path.join(cacheDir(), AGY_LIST), JSON.stringify({ signedOut: Date.now() }));   // the kept list is no offer any more
+  return rows;
 }
+const AGY_LIST = 'agy-models.json';
+// Said so in the last 10 minutes: not asked again before every job.
+export const agySignedOut = () => Date.now() - (readJson(path.join(cacheDir(), AGY_LIST))?.signedOut ?? 0) < 600_000;
 function askAgy(timeout) {
   const r = run('agy', ['models'], { timeout });
   if (!r.ok || !r.stdout.trim()) {

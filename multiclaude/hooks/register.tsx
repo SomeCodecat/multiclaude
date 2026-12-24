@@ -27,12 +27,12 @@ import type { Register } from 'claude-code'
 import type { Job, Settings, UsagePeriod, UsageView } from '../types'
 import { FORWARDER, agentRows, agentStepAt, agentUsd, isAgentRow, orchestrateAsked, priceAgent, reconcileAgents, steerModel, stepOf, topFamily } from './agents'
 import { MASCOT_HOLD_MS, actorOf, actors, endHerdr, inboxCallEnd, inboxCallStart, inboxCheck, inboxTurnEnd, inboxTurnStart, publishHerdr, setActor, startHerdr, thinkLater, toolState } from './herdr'
-import { enqueueDispatch, latestId } from './dispatch'
+import { enqueueDispatch, handing, latestId } from './dispatch'
 import { answerOf, cancelJob, extendJob, jobFileStatus, listAllJobs, maybeAutoClose, pump, resultLines, scanRunnerJobs, transcriptOf } from './jobs'
 import type { DispatchInput } from './dispatch'
 import { ONBOARDED, ONBOARD_TEXT, PERIOD_ORDER, USAGE_VIEW_KEY, autoSwitchTick, noteModel, probeCard, runRouting, runScript, forget, updateUsageView, readAsked } from './loaders'
 import { NO_SHADOW, READ_ONLY_AGENT, autoReview, checkPi, enqueueShadow, recordReference, readAddons, shadowed, shadowedOnce, shadowsOn, structuredOut } from './shadows'
-import { DEFAULT_SETTINGS, SETTINGS_KEY, TAIL_LINES, answers, briefOf, costText, fmtDur, hardKill, isLive, logPush, patchJob, queue, readJobs, run, running, summary, syncSettings, syncSteer, syncWalletRows, updateJobs, updateSettings, withCost } from './state'
+import { DEFAULT_SETTINGS, SETTINGS_KEY, TAIL_LINES, answers, briefOf, costText, fmtDur, hardKill, isLive, knowChat, logPush, patchJob, queue, readJobs, run, running, summary, syncSettings, syncSteer, syncWalletRows, updateJobs, updateSettings, withCost } from './state'
 import { CANCEL_DESCRIPTION, EXTEND_DESCRIPTION, STATUS_DESCRIPTION, dispatchDescription, gradeDescription, inputSchema } from './tools'
 import { CAUSES, KINDS } from '../scripts/lib/words.mjs'
 import { COMMANDS, COMMAND_FAILED, setupCommand, windowCommand } from './commands'
@@ -43,7 +43,7 @@ import { refreshShown } from './window'
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     run.sessionStartedAt = Date.now()
-    try { run.mySession = await $.session.id() } catch { run.mySession = '' }
+    await knowChat($)
     run.myProject = typeof e.cwd === 'string' ? e.cwd : ''
     // Settings saved in an earlier session, then which add-ons are on: the tool texts depend on it.
     try {
@@ -127,6 +127,7 @@ export const register: Register = on => {
     // The runner tick: start queued jobs, fold in runner-launched jobs, redraw timers while any runs.
     let tick = 0
     $.clock.every(1000, () => {
+      void knowChat($)
       pump($)
       for (const [id, k] of hardKill) if (Date.now() >= k.at) { hardKill.delete(id); k.kill() }
       if (tick++ % 3 === 0) void scanRunnerJobs($)
@@ -157,10 +158,11 @@ export const register: Register = on => {
   // gets the full probe and the rules. With a task the skill runs as usual.
   on('command.run', { command: 'multiclaude:orchestrate' }, async ($, e, next) => {
     orchestrateAsked($)
-    if ((e.args ?? '').trim()) return next(e)
-    const root = $.plugin.root
+    await knowChat($)
     // Asked for by name: on for this chat, whatever the project's switch says.
     const d = run.mySession ? await runRouting($, ['delegation', 'on', '--session', run.mySession, '--json', ...(run.myProject ? ['--cwd', run.myProject] : [])]).then(r => JSON.parse(r.stdout) as { by?: string }, () => null).catch(() => null) : null
+    if ((e.args ?? '').trim()) return next(e)
+    const root = $.plugin.root
     const [full, card] = await Promise.all([
       runScript($, 'probe.mjs', [], 'probing delegates…', 120_000),
       probeCard($),
@@ -381,13 +383,14 @@ export const register: Register = on => {
   ).catch(($, e, next) => (next.called ? next(e) : { deny: `${$.plugin.name}: cancel failed` }))
 
   on('tool.call', { tool: 'mcp__multiclaude__dispatch_grade' }, async ($, e) => {
-    const g = e as unknown as { id?: string; grade?: string; gates?: string; note?: string; vs?: string; kind?: string; cause?: string }
+    const g = { ...e } as unknown as { id?: string; grade?: string; gates?: string; note?: string; vs?: string; kind?: string; cause?: string }
     const id = (await latestId($, String(g.id ?? ''))).replace(/[^A-Za-z0-9_.-]+/g, '_')
     const grade = String(g.grade ?? '')
     if (!id || !['pass', 'rework', 'fail'].includes(grade)) return { result: 'dispatch_grade needs id and grade: pass | rework | fail' }
-    if (running.has(id) || queue.some(p => p.id === id)) return { result: `job ${id} has not finished — grade it once its result is in (or dispatch_cancel it first)` }
+    if (running.has(id) || handing.has(id) || queue.some(p => p.id === id)) return { result: `job ${id} has not finished — grade it once its result is in (or dispatch_cancel it first)` }
     const argv = ['node', `${$.plugin.root}/scripts/scorecard.mjs`, 'grade', id, grade]
     if (g.cause && !Object.hasOwn(CAUSES, g.cause)) return { result: `dispatch_grade: cause is one of ${Object.keys(CAUSES).join(', ')}` }
+    if (g.vs) g.vs = await latestId($, String(g.vs))
     for (const k of ['gates', 'note', 'vs', 'kind', 'cause'] as const) if (g[k]) argv.push(`--${k}`, String(g[k]).slice(0, 600))
     const r = await $.process.run(argv, { timeoutMs: 20_000 })
     forget($, 'scorecard.mjs')
