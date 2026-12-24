@@ -90,14 +90,14 @@ export async function jobsTab($: EngineInterface, e: PaneRender, ui: Ui) {
         {shown.map((j, i) => (
           <Box flexDirection="column">
             {row(ui, {
-              key: `open-${j.id}`, at: i, name: cut(`${statusMark(j.status)} ${j.label}${rowTag(j)}`, Math.max(20, C - 14)), value: `  ${fmtDur(elapsed(j, now))}`, tone: statusTone(j.status),
+              key: `open-${j.id}`, at: i, name: cut(`${j.movedTo ? '→' : statusMark(j.status)} ${j.label}${rowTag(j)}`, Math.max(20, C - 14)), value: `  ${fmtDur(elapsed(j, now))}`, tone: j.movedTo ? 'neutral' : statusTone(j.status),
               onPress: () => { void showTab($, { tab: 'jobs', id: j.id }) },
             })}
             <Text dimColor wrap="truncate-end">{`${IND}${who(j)}${j.parent && drivers.has(j.parent) ? ` · via ${drivers.get(j.parent)!.agentType ?? 'subagent'} “${drivers.get(j.parent)!.label}”` : ''}${j.cwd ? ` · cwd: ${dirShort(j.cwd)}` : ''}`}</Text>
             {j.brief && j.brief !== j.label && <Text dimColor wrap="truncate-end">{IND + j.brief}</Text>}
             {isLive(j) && <Text color={TONES.warn} wrap="truncate-end">{`${IND}▸ ${j.step || j.status}`}</Text>}
             {isLive(j) && (tails.get(j.id) ?? []).map(l => <Text dimColor wrap="truncate-end">{`${IND}┊ ${l}`}</Text>)}
-            {!isLive(j) && <Text color={TONES[statusTone(j.status)]} wrap="truncate-end">{`${IND}${proofShort(j.proof || j.step || j.status)}`}</Text>}
+            {!isLive(j) && <Text color={TONES[j.movedTo ? 'neutral' : statusTone(j.status)]} wrap="truncate-end">{`${IND}${j.movedTo ? j.step : proofShort(j.proof || j.step || j.status)}`}</Text>}
             {results.get(j.id) && <Text wrap="truncate-end">{`${IND}→ ${results.get(j.id)}`}</Text>}
             {(shadows.get(j.id) ?? []).map(sh => (
               <Text dimColor wrap="truncate-end">{`${IND}◌ shadow · pi ${sh.model} · ${isLive(sh) ? sh.step || sh.status : proofShort(sh.proof || sh.step || sh.status)}`}</Text>

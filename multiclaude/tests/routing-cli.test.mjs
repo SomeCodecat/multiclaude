@@ -34,8 +34,8 @@ test('pick: the live model for the work, then who takes over; a missing CLI is n
 
 test('pick counts the automatic jobs of this kind: finished, running and just queued ones', { skip }, (t) => {
   const h = home(t);
-  assert.equal(h.json('pick', 'review', '--pending', 'codex:review').order[0].provider, 'agy');
-  assert.equal(h.json('pick', 'review', '--pending', 'codex:ui').order[0].provider, 'codex');
+  assert.equal(h.json('pick', 'review', '--pending', 'x1:codex:review').order[0].provider, 'agy');
+  assert.equal(h.json('pick', 'review', '--pending', 'x1:codex:ui').order[0].provider, 'codex');
   writeFileSync(h.cache + '/jobs/jx.json', JSON.stringify({ id: 'jx', status: 'running', delegate: 'codex', work: 'review', auto: true, startedAt: Date.now(), updatedAt: Date.now() }));
   assert.equal(h.json('pick', 'review').order[0].provider, 'agy');
   h.runs({ job: 'a', delegate: 'agy', work: 'review', auto: true, status: 'SUCCESS' });

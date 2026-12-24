@@ -3,6 +3,7 @@ import type { EngineInterface, MatchedEvent } from 'claude-code'
 import type { Job, Settings, Tab, View, UsagePeriod } from '../types'
 import { checkPi, readAddons } from './shadows'
 import { usd as dollars } from '../scripts/lib/format.mjs'
+import type { DispatchInput } from './dispatch'
 
 /** What a pane's drawing gets. */
 export type PaneRender = MatchedEvent<'ui.render', { component: 'Pane'; requestId: string }>
@@ -76,6 +77,29 @@ export type Pending = {
   label: string
   /** A shadow run (addons/pi/shadow.mjs): for the record only — no wake, no toast, no status line. */
   shadow?: boolean
+  /** What was asked, so a refused job can go to the next provider. */
+  spec?: Spec
+  /** "Codex GPT-6 Luna": who does it, for texts. */
+  who?: string
+  /** It works in a worktree, so a refused edit job may move on whatever it had changed; `dropAfter`: ours to remove. */
+  ownWorktree?: boolean
+  dropAfter?: boolean
+}
+/** One dispatch call, kept through every hand-over (hooks/dispatch.ts). */
+export type Spec = {
+  input: DispatchInput
+  label: string
+  /** The call named the provider. */
+  named: boolean
+  edits: boolean
+  sensitive: boolean
+  kind: string
+  reviewOf: string
+  /** Counts for its provider's share of this kind of work. */
+  auto: boolean
+  not: Map<string, string>
+  full: Map<string, number>
+  moves: { id: string; who: string; why: string }[]
 }
 /** The external delegates the runner knows. pi is the TRIAL one: checkpoints wake the chat and every run is graded. */
 export type Delegate = 'agy' | 'codex' | 'pi' | 'vibe'
@@ -83,6 +107,8 @@ export const delegateOf = (d: unknown): Delegate => (d === 'codex' || d === 'pi'
 // Module-level: lives as long as the loaded module (a reload drops queued work;
 // `$.state` keeps the rows, so the pane still shows them as failed).
 export const queue: Pending[] = []
+// Jobs whose runner is up, until their wake is written.
+export const started = new Map<string, Pending>()
 export const running = new Map<string, { stop: () => void }>()
 // A cancel asks the runner first (an <id>.cancel request it polls for every 2 s): it stops the delegate,
 // records CANCELLED in the job file and the run log, and prints a proof line. Killing the runner outright

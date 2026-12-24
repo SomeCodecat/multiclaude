@@ -831,7 +831,7 @@ test('a pi job wakes the chat at every checkpoint and its result asks for the ga
   expect(done).toMatch(/dispatch_grade\(\{ id: "/)
 })
 
-test('a pi run the loop guard stopped says so; a Codex result asks for no grade', async ($, on) => {
+test('a pi run the loop guard stopped says so; a Codex result asks for its grade without the trial words', async ($, on) => {
   ENGINE(on)
   const submitted: string[] = []
   let n = 0
@@ -853,7 +853,8 @@ test('a pi run the loop guard stopped says so; a Codex result asks for no grade'
 
   await $.tool.call({ tool: 'mcp__multiclaude__dispatch', delegate: 'codex', model: 'gpt-test', prompt: 'do it', label: 'plain' } as never)
   for (let i = 0; i < 100 && !submitted.some(t => /plain\) DONE/.test(t)); i++) await new Promise(r => setTimeout(r, 5))
-  expect(submitted.at(-1)).not.toMatch(/dispatch_grade|TRIAL/)
+  expect(submitted.at(-1)).toMatch(/dispatch_grade/)
+  expect(submitted.at(-1)).not.toMatch(/TRIAL/)
 })
 
 test('dispatch_grade records the verdict through the scorecard script', async ($, on) => {
@@ -956,7 +957,7 @@ test('Vibe has no shadow or checkpoints, asks for a grade on delivery only, and 
   expect(flag(args, '--max-tokens')).toBe('7000')
   expect(args).not.toContain('--reference')
   expect(submitted.length).toBe(1)
-  expect(submitted[0]).toMatch(/§3 gates.*dispatch_grade/)
+  expect(submitted[0]).toMatch(/Check it yourself.*dispatch_grade/)
   expect(submitted[0]).toMatch(/vibe pine \(pine-5\)/)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: /pine · vibe|pine @/ })).toBeDefined()
@@ -1140,7 +1141,7 @@ test('/multiclaude shadow on: a dispatch gets --reference and a silent pi shadow
   await new Promise(r => setTimeout(r, 30))
   expect(submitted.length).toBe(1)
   expect(submitted[0]).toMatch(/off-by-one\) DONE/)
-  expect(submitted[0]).not.toMatch(/dispatch_grade|shadow/i)
+  expect(submitted[0]).not.toMatch(/shadow/i)
 
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: /◌ shadow · pi / })).toBeDefined()
@@ -1525,7 +1526,7 @@ test('a dispatch to a wallet that is out of quota is refused at the tool, with t
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const call = (x: Record<string, unknown>) => $.tool.call({ tool: 'mcp__multiclaude__dispatch', prompt: 'do it', ...x } as never) as Promise<{ result?: string; deny?: string }>
 
-  const codex = await call({ delegate: 'codex', model: 'gpt-test' })
+  const codex = await call({ delegate: 'codex', model: 'gpt-test', fallback: 'none' })
   expect(codex.result).toBeUndefined()
   expect(String(codex.deny)).toMatch(/refused — nothing was started: the Codex wallet is out of quota until \d\d:\d\d UTC \(in (39|40) min\)\. Every Codex model shares it/)
   expect(String(codex.deny)).toMatch(/Wallets with room \(% used\): AGY gemini 5h 31% \/ wk 30% · AGY claude 5h 96% \/ wk 20% · Vibe mo 1%/)
@@ -1539,7 +1540,7 @@ test('a dispatch to a wallet that is out of quota is refused at the tool, with t
   facts = { ...facts, codex: { windows: [], exhausted: false } }
   expect(String((await call({ delegate: 'agy', model: 'gemini-x-high' })).result)).toMatch(/dispatched job/)
   await until(() => submitted.some(t => /status=QUOTA/.test(t)))
-  const again = await call({ delegate: 'agy', model: 'gemini-x-low' })
+  const again = await call({ delegate: 'agy', model: 'gemini-x-low', fallback: 'none' })
   expect(String(again.deny)).toMatch(/the AGY gemini wallet is out of quota until 2999-01-01/)
   expect(String((await call({ delegate: 'agy', model: 'gemini-x-low', fallback: 'claude-test-high' })).result)).toMatch(/dispatched job/)   // the runner falls back itself
 })

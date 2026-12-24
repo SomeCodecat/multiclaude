@@ -35,6 +35,8 @@ export type Job = {
   cwd?: string
   /** On a shadow run (a pi run of a task another agent is doing for real; recorded, never used): the id of the job or Claude subagent it runs beside. The pane folds it under that row. */
   shadowOf?: string
+  /** A job its provider refused (quota, overload, sign-in): the id it went on under. */
+  movedTo?: string
 }
 
 /** The settings, kept in `$.store` ('settings') across sessions and edited on the Settings tab. */

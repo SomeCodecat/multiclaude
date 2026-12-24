@@ -261,6 +261,11 @@ if (argv[0] === '--cancel') {   // --cancel <job id>: the running runner picks i
   catch (e) { process.stderr.write(`dispatch: ${e.message}\n`); process.exit(1); }
   process.stdout.write(`job ${id}: cancel requested — the runner stops the delegate within 2 s\n`); process.exit(0);
 }
+if (argv[0] === '--take' || argv[0] === '--drop') {   // an automatic edit job's worktree: bring its changes into the checkout, or throw them away
+  const { closeWorktree } = await import('./lib/worktree.mjs');
+  const r = closeWorktree(path.join(JOBS_DIR, `${String(argv[1] || '').replace(/[^A-Za-z0-9_.-]+/g, '_')}.json`), argv[0] === '--take');
+  (r.ok ? process.stdout : process.stderr).write(r.text + '\n'); process.exit(r.ok ? 0 : 1);
+}
 const which_ = argv.shift();
 if (!['agy', 'codex', 'pi', 'vibe'].includes(which_)) {
   err('usage: dispatch.mjs <agy|codex|pi|vibe> --model <id> [--effort e] [--edit] [--sandbox M] [--timeout S] [--out F] [--cd D] [--quiet] [--prompt-file F | -- prompt…]');
@@ -287,6 +292,9 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === '--no-shadow-request') o.shadowRequest = false;
   else if (a === '--background') o.background = String(argv[++i] || '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').slice(0, 40) || 'background';
   else if (a === '--worktree') o.worktree = true;
+  else if (a === '--from-tree') o.fromTree = true;   // with --worktree: start from the files as they are now, not from HEAD
+  else if (a === '--work') o.work = argv[++i];       // the kind of work (lib/routing.mjs WORK): which rating its grade moves
+  else if (a === '--auto') o.auto = true;            // chosen by the plugin, not named: counts for the provider's share
   else if (a === '--shadow-of') o.shadowOf = String(argv[++i] || '').replace(/[^A-Za-z0-9_.:-]+/g, '_');
   else if (a === '--reference') o.reference = true;
   else if (a === '--no-shell') o.noShell = true;
@@ -378,6 +386,7 @@ const timeoutSec = o.timeout || (which_ === 'codex' ? 900 : 600);
 const git = (args, dir = cwd) => spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', windowsHide: true, timeout: 30000 });
 const runId = (o.job && o.job !== 'auto' ? String(o.job) : `j${Date.now().toString(36).slice(-5)}${Math.random().toString(36).slice(2, 5)}`).replace(/[^A-Za-z0-9_.-]+/g, '_');
 let worktreePath = null, worktreeRoot = null;
+let worktreeBase = null, worktreeRepo = null;   // --from-tree: the commit it starts at, and the checkout --take brings the result to
 // A shadow under bwrap sees its worktree AT the real checkout's path (`viewRoot` / `viewCwd`; the live
 // checkout hidden behind it); in the other tiers it works at the worktree's own path.
 let viewRoot = null, viewCwd = null, masked = false, shadowBase = null, snapError = null;
@@ -431,6 +440,9 @@ if (o.worktree && o.shadowOf) {
       if (root.length > 3) live.prompt = live.prompt.split(root).join(worktreePath);
     }
   }
+} else if (o.worktree && o.fromTree && git(['rev-parse', '--show-toplevel']).status !== 0) {
+  o.worktree = false;
+  err('dispatch: no git repository here, so there is no worktree — working in the folder itself');
 } else if (o.worktree) {
   const top = git(['rev-parse', '--show-toplevel']);
   if (top.status !== 0) { err(`dispatch: --worktree needs a git repository at ${cwd}`); process.exit(2); }
@@ -442,7 +454,10 @@ if (o.worktree && o.shadowOf) {
     const gd = git(['rev-parse', '--git-common-dir'], root);
     if (gd.status === 0) { try { appendFileSync(path.resolve(root, gd.stdout.trim(), 'info', 'exclude'), '\n/.claude/worktrees/\n'); } catch { /* ignore */ } }
   }
-  const add = git(['worktree', 'add', '-b', `mc/${runId}`, worktreePath, 'HEAD'], root);
+  const snap = o.fromTree ? snapCommit(root) : null;
+  if (snap?.error) { snapError = snap.error; err(`dispatch: ${snap.error}`); }
+  worktreeBase = snap?.commit || null; worktreeRepo = root;
+  const add = git(['worktree', 'add', '-b', `mc/${runId}`, worktreePath, worktreeBase || 'HEAD'], root);
   if (add.status !== 0) { err(`dispatch: git worktree add failed: ${(add.stderr || '').trim()}`); process.exit(2); }
   cwd = path.join(worktreePath, path.relative(root, cwd));
 }
@@ -462,7 +477,7 @@ if (o.job) {
   pruneJobs();
   jobFiles = { id, json: path.join(JOBS_DIR, `${id}.json`), log: path.join(JOBS_DIR, `${id}.log`), md: path.join(JOBS_DIR, `${id}.md`) };
   try { writeFileSync(jobFiles.log, ''); } catch { /* ignore */ }
-  jobMeta = { id, delegate: which_, model: o.model, ...vibeFields, effort: o.effort, label: (o.label || live.prompt.replace(/\s+/g, ' ').slice(0, 60)).slice(0, 60), status: 'running', startedAt: start, pid: process.pid, session: process.env.MC_SESSION_ID || process.env.CLAUDE_CODE_SESSION_ID || null, project, cwd, timeout: timeoutSec, step: 'starting…', proof: '', ...(o.shadowOf ? { shadowOf: o.shadowOf } : {}), ...(o.reference ? { reference: true } : {}), ...(o.background ? { background: o.background } : {}), ...(snapError ? { snapError } : {}), ...(o.asOf ? { asOf: o.asOf } : {}) };
+  jobMeta = { id, delegate: which_, model: o.model, ...vibeFields, effort: o.effort, label: (o.label || live.prompt.replace(/\s+/g, ' ').slice(0, 60)).slice(0, 60), status: 'running', startedAt: start, pid: process.pid, session: process.env.MC_SESSION_ID || process.env.CLAUDE_CODE_SESSION_ID || null, project, cwd, timeout: timeoutSec, step: 'starting…', proof: '', ...(o.shadowOf ? { shadowOf: o.shadowOf } : {}), ...(o.reference ? { reference: true } : {}), ...(o.work ? { work: o.work } : {}), ...(o.auto ? { auto: true } : {}), ...(worktreeBase ? { worktree: worktreePath, base: worktreeBase, repo: worktreeRepo } : {}), ...(o.background ? { background: o.background } : {}), ...(snapError ? { snapError } : {}), ...(o.asOf ? { asOf: o.asOf } : {}) };
   jobWrite();
   if (o.job === 'auto') process.stderr.write(`dispatch: job id ${id} (files under ${JOBS_DIR})\n`);
 }
@@ -524,13 +539,19 @@ function shadowRecord({ answer, status, code, tokens, dur, steps, calls, usage, 
 // What a run left in the tree, for the answer of a failed / partial run.
 // Only what the run changed: lines already in `git status` at start (e.g. an
 // untracked .claude/ dir) are not the delegate's doing.
-const statusLines = () => { const r = git(['status', '--short']); return r.status === 0 ? r.stdout.split('\n').filter(Boolean) : null; };
+const statusLines = () => { const r = git(['status', '--porcelain']); return r.status === 0 ? r.stdout.split('\n').filter(Boolean) : null; };
 const statusBefore = new Set(statusLines() || []);
+const edits = !o.shadowOf && (which_ === 'codex' ? o.sandbox !== 'read-only' : !!o.edit);
+const topDir = edits ? git(['rev-parse', '--show-toplevel']).stdout?.trim() : '';
+const treeAtStart = topDir ? treeSnap(topDir) : null;
 function leftBehind() {
   const all = statusLines();
   if (!all) return null;
   const lines = all.filter((l) => !statusBefore.has(l));
-  return { n: lines.length, text: lines.slice(0, 40).join('\n') + (lines.length > 40 ? `\n… ${lines.length - 40} more` : '') };
+  const files = treeAtStart ? patchBetween(topDir, treeAtStart, treeSnap(topDir))?.files : null;
+  // A file that was changed before already keeps its status line when the run edits it again: only the trees show it.
+  const list = files ? [...lines, ...files.filter((f) => !lines.some((l) => l.slice(3) === f)).map((f) => ` M ${f}`)] : lines;
+  return { n: files ? files.length : lines.length, sure: !!files, text: list.slice(0, 40).join('\n') + (list.length > 40 ? `\n… ${list.length - 40} more` : '') };
 }
 // Untracked local config a delegate could change without it showing in git
 // (observed: IMAGE_UPLOADS_ENABLED flipped in .env.local to make tests pass).
@@ -592,12 +613,13 @@ function saveNarration(full) {
 }
 function finish({ answer, status, tokens, dur, steps, calls, usage, cost, extra = '', code, infra = false }) {
   if (live.cancelled && code !== 2) { status = 'CANCELLED'; code = 130; }
-  if (code !== 0 && code !== 2 && !o.shadowOf) {
+  if (code !== 2 && !o.shadowOf && (code !== 0 || worktreeBase)) {
     const left = leftBehind();
-    if (left && left.n) {
+    if (code === 0) extra = `${extra ? extra + ' ' : ''}changed=${left?.n ?? '?'}`;
+    else if (left && left.n) {
       answer = `${answer ? answer + '\n\n' : ''}— the run stopped (${status}) and left these changes in ${cwd} —\n${left.text}`;
       extra = `${extra ? extra + ' ' : ''}changed=${left.n}`;
-    }
+    } else if (edits) extra = `${extra ? extra + ' ' : ''}changed=${left?.sure ? 0 : '?'}`;   // the plugin moves a refused edit job on only at 0
   }
   if (code !== 2) {
     const cfg = configChanges();
@@ -608,7 +630,7 @@ function finish({ answer, status, tokens, dur, steps, calls, usage, cost, extra 
   }
   if (infra) proofNotes.push('infra=start');
   if (proofNotes.length) extra = `${extra ? extra + ' ' : ''}${proofNotes.join(' ')}`;
-  if (worktreePath && !o.shadowOf) extra = `${extra ? extra + ' ' : ''}worktree=${worktreePath}`;
+  if (worktreePath && !o.shadowOf) extra = `${extra ? extra + ' ' : ''}worktree=${worktreePath}${worktreeBase ? ` base=${worktreeBase}` : ''}`;
   if (o.shadowOf) extra = `${extra ? extra + ' ' : ''}shadow-of=${o.shadowOf}`;
   const stopped = judgeLog.find((j) => j.verdict === 'STOP');
   if (stopped && live.cancelled) extra = `${extra} stopped-by=judge${stopped.cause ? ` cause=${stopped.cause}` : ''}`;
@@ -657,7 +679,7 @@ function finish({ answer, status, tokens, dur, steps, calls, usage, cost, extra 
       task: typeof taskPrompt === 'string' && taskPrompt ? createHash('sha1').update(taskPrompt).digest('hex').slice(0, 10) : null,
       in: u.input_tokens ?? null, out: u.output_tokens ?? null, think: u.thinking_tokens ?? null, cached: u.cache_read_tokens ?? u.cached_input_tokens ?? null,
       dur: dur != null && dur !== '' ? +dur : null, steps: steps ?? null, calls: calls ?? null, cost: costKind ? +cost.toFixed(6) : null, costKind,
-      ...(o.shadowOf ? { shadowOf: o.shadowOf } : {}),
+      ...(o.shadowOf ? { shadowOf: o.shadowOf } : {}), ...(o.work ? { work: o.work } : {}), ...(o.auto ? { auto: true } : {}),
       ...(infra ? { infra: true } : {}),
       ...(live.piRulesId ? { rules: live.piRulesId } : {}),   // the working-rules version a pi run got
     });
@@ -1151,7 +1173,8 @@ if (which_ === 'codex') {
     // Known failure classes get their own status so the orchestrator can act:
     // QUOTA → re-route (§5); TOO_COMPLEX → split the task; others carry the
     // CLI's own last error line instead of a bare exit code.
-    const classify = (msg) => QUOTA_RE.test(msg) ? { status: 'QUOTA', hint: 'reroute=§5' }
+    const classify = (msg) => /\b401 unauthorized|not logged in|codex login|sign in again|refresh token/i.test(msg) ? { status: 'AUTH', hint: 'hint=codex-login' }
+      : QUOTA_RE.test(msg) ? { status: 'QUOTA', hint: 'reroute=§5' }
       : CAPACITY_RE.test(msg) ? { status: 'CAPACITY', hint: 'hint=other-model-or-retry' }
       : /complexity limit/i.test(msg) ? { status: 'TOO_COMPLEX', hint: 'hint=split-the-task' }
       : /failed to find expected lines|apply_patch|patch (?:failed|rejected)/i.test(msg) ? { status: 'PATCH_FAILED', hint: 'hint=re-read-then-retry' }

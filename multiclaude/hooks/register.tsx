@@ -27,8 +27,9 @@ import type { Register } from 'claude-code'
 import type { Job, Settings, UsagePeriod, UsageView } from '../types'
 import { FORWARDER, agentRows, agentStepAt, agentUsd, isAgentRow, orchestrateAsked, priceAgent, reconcileAgents, steerModel, stepOf, topFamily } from './agents'
 import { MASCOT_HOLD_MS, actorOf, actors, checkInbox, checkMascots, inboxCallEnd, inboxCallStart, inboxCheck, inboxTurnEnd, inboxTurnStart, publishInbox, publishMascots, setActor, setInbox, thinkLater, toolState, writeInbox, writeMascots } from './herdr'
-import { answerOf, cancelJob, enqueueDispatch, extendJob, jobFileStatus, listAllJobs, maybeAutoClose, pump, resultLines, scanRunnerJobs, transcriptOf } from './jobs'
-import type { DispatchInput } from './jobs'
+import { enqueueDispatch, latestId } from './dispatch'
+import { answerOf, cancelJob, extendJob, jobFileStatus, listAllJobs, maybeAutoClose, pump, resultLines, scanRunnerJobs, transcriptOf } from './jobs'
+import type { DispatchInput } from './dispatch'
 import { ONBOARDED, ONBOARD_TEXT, PERIOD_ORDER, USAGE_VIEW_KEY, autoSwitchTick, noteModel, probeCard, runScript, forget, updateUsageView, readAsked } from './loaders'
 import { NO_SHADOW, READ_ONLY_AGENT, autoReview, checkPi, enqueueShadow, recordReference, readAddons, shadowed, shadowedOnce, shadowsOn, structuredOut } from './shadows'
 import { DEFAULT_SETTINGS, SETTINGS_KEY, TAIL_LINES, answers, briefOf, costText, fmtDur, hardKill, isLive, logPush, patchJob, queue, readJobs, run, running, summary, syncSettings, syncSteer, syncWalletRows, updateJobs, updateSettings, withCost } from './state'
@@ -363,7 +364,8 @@ export const register: Register = on => {
   }).catch(($, e, next) => (next.called ? next(e) : { deny: `${$.plugin.name}: dispatch could not be queued` }))
 
   on('tool.call', { tool: 'mcp__multiclaude__dispatch_status' }, async ($, e) => {
-    const { id, all } = e as unknown as { id?: string; all?: boolean }
+    const { id: asked, all } = e as unknown as { id?: string; all?: boolean }
+    const id = asked && await latestId($, asked)
     if (!id && all) return { result: await listAllJobs($) }
     await scanRunnerJobs($)
     const list = (await readJobs($)).filter(j => !isAgentRow(j))
@@ -388,7 +390,7 @@ export const register: Register = on => {
 
   on('tool.call', { tool: 'mcp__multiclaude__dispatch_grade' }, async ($, e) => {
     const g = e as unknown as { id?: string; grade?: string; gates?: string; note?: string; vs?: string; kind?: string; cause?: string }
-    const id = String(g.id ?? '').replace(/[^A-Za-z0-9_.-]+/g, '_')
+    const id = (await latestId($, String(g.id ?? ''))).replace(/[^A-Za-z0-9_.-]+/g, '_')
     const grade = String(g.grade ?? '')
     if (!id || !['pass', 'rework', 'fail'].includes(grade)) return { result: 'dispatch_grade needs id and grade: pass | rework | fail' }
     if (running.has(id) || queue.some(p => p.id === id)) return { result: `job ${id} has not finished — grade it once its result is in (or dispatch_cancel it first)` }

@@ -1,5 +1,5 @@
 import type { EngineInterface } from 'claude-code'
-import { enqueueDispatch } from './jobs'
+import { enqueueDispatch } from './dispatch'
 import { ONBOARDED, forget, readUsageView, runScript, splitArgs } from './loaders'
 import { PI_OFF, checkPi, reviewJobs, shadowParallel, shadowWaiting } from './shadows'
 import { run, saveSettings, syncSettings } from './state'

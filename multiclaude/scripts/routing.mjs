@@ -2,7 +2,7 @@
 // Who does what: the ratings, the choice right now and why, and the project's delegation switch.
 //   routing.mjs [--json]                                  every kind of work: its models, who is left out
 //   routing.mjs pick <feature|hard|review|research|small|ui> [--edit] [--sensitive] [--review-of <job>]
-//               [--not <provider>[:why]]… [--pending <provider>:<kind>,…]       the choice for one job, as JSON
+//               [--not <provider>[:why]]… [--full <pool>[:<until ms>]]… [--pending <id>:<provider>:<kind>,…]       the choice for one job, as JSON
 //   routing.mjs delegation [status|on|off] [--cwd D] [--session ID] [--json]
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -45,12 +45,15 @@ const writerOf = (job) => readJson(path.join(JOBS, `${job.replace(/[^A-Za-z0-9_.
 function state() {
   const have = Object.fromEntries(PROVIDERS.map((p) => [p, !!which(p)]));
   const down = Object.fromEntries(PROVIDERS.filter((p) => !have[p]).map((p) => [p, 'not installed']));
-  const pending = (one('--pending') || '').split(',').filter(Boolean).map((x) => { const [delegate, work] = x.split(':'); return { delegate, work, auto: true, ts: new Date().toISOString() }; });
-  const live = running(), known = new Set(live.map((r) => r.job));
+  const pending = (one('--pending') || '').split(',').filter(Boolean).map((x) => { const [job, delegate, work] = x.split(':'); return { job, delegate, work, auto: true, ts: new Date().toISOString() }; });
+  const live = running(), logged = runLines();
+  const seen = new Set([...live, ...logged].map((r) => r.job));
   // grades.jsonl is the scorecard's working copy; ratings.jsonl keeps them for good.
   const grades = [...readJsonl(path.join(CACHE, 'grades.jsonl')).map((g) => ({ ...g, ts: g.gradedAt || g.ts })), ...readRatings()];
   const facts = settleFacts(readJson(path.join(CACHE, 'usage.json')) || {});
-  return { models: currentModels(have), down, wallets: walletsOf(facts), runs: [...runLines().filter((r) => !known.has(r.job)), ...live, ...pending], grades };
+  const wallets = walletsOf(facts);
+  for (const x of all('--full')) { const [pool, until] = x.split(':'); wallets[pool] = [...(wallets[pool] || []), { used: 100, reset: +until || null, len: 86_400_000 }]; }
+  return { models: currentModels(have), down, wallets, runs: [...logged, ...live, ...pending.filter((r) => !seen.has(r.job))], grades };
 }
 
 if (args[0] === 'delegation') {
@@ -63,7 +66,8 @@ if (args[0] === 'delegation') {
   const exclude = Object.fromEntries(all('--not').map((x) => { const i = x.indexOf(':'); return i < 0 ? [x, 'left out by the call'] : [x.slice(0, i), x.slice(i + 1)]; }));
   const wrote = one('--review-of') && writerOf(one('--review-of'));
   if (wrote) exclude[wrote] = 'it wrote the code';
-  process.stdout.write(JSON.stringify(choose({ kind: args[1], ...state(), exclude, sensitive: args.includes('--sensitive'), edit: args.includes('--edit') })) + '\n');
+  const r = choose({ kind: args[1], ...state(), exclude, sensitive: args.includes('--sensitive'), edit: args.includes('--edit') });
+  process.stdout.write(JSON.stringify({ ...r, delegation: delegation() }) + '\n');
 } else if (!args.length || args[0] === '--json') {
   const s = state(), table = modelTable(), live = s.models.map((m) => entryOf(m.id)?.id);
   const kinds = Object.fromEntries(WORK.map((kind) => [kind, { what: table.kinds[kind], ...choose({ kind, ...s }) }]));
