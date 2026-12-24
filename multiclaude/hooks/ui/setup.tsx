@@ -33,9 +33,11 @@ export async function setupTab($: EngineInterface, e: PaneRender, ui: Ui) {
       const c = confirmed($, `remove-${r.id}`, r.why, 'press again to remove it', () => { void askSetup($, r.id, ['addons', 'remove', r.id]) })
       hint = c.label; onPress = c.onPress
     }
+    const n = onPress ? at++ : undefined
+    if (n !== undefined && n > 9 && fix) hint = `${fix.kind === 'run' ? 'type' : 'in a terminal:'} ${fix.text}`   // the keys are used up
     return (
       <Box flexDirection="column">
-        {row(ui, { key: `act-${r.id}`, at: onPress ? at++ : undefined, name: r.name, width: 20, value: word.padEnd(9), tone, hint: cut(hint, Math.max(8, e.props.bodyColumns - 35)), onPress })}
+        {row(ui, { key: `act-${r.id}`, at: n, name: r.name, width: 20, value: word.padEnd(9), tone, hint: cut(hint, Math.max(8, e.props.bodyColumns - 35)), onPress })}
         {r.state === 'needs-you' ? indent(ui, r.why) : null}
         {fix?.kind === 'paste' && r.group !== 'addons' ? indent(ui, `in a terminal:  ${fix.text}`) : null}
       </Box>

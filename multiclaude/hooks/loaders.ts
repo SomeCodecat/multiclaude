@@ -137,7 +137,7 @@ export async function refreshWallets($: EngineInterface, opts: { refresh?: boole
 export const setup = atom({ plugin: 'multiclaude', key: 'setup' } as const, null as Setup | null, { shape: 'setup-1' })
 const EMPTY_SETUP: Setup = { readAt: 0, rows: [], fine: [], notes: [], ready: false }
 export async function refreshSetup($: EngineInterface, o: { fresh?: boolean } = {}) {
-  if (run.setupBusy) return
+  if (run.setupBusy) { run.setupAgain = { fresh: o.fresh || run.setupAgain?.fresh }; return }
   run.setupBusy = true
   try {
     const r = await $.process.run(['node', `${$.plugin.root}/scripts/setup.mjs`, 'status', '--json', ...(o.fresh ? ['--fresh'] : [])], { timeoutMs: 60_000 })
@@ -147,13 +147,23 @@ export async function refreshSetup($: EngineInterface, o: { fresh?: boolean } = 
     void $.store.set(ONBOARDED, Date.now()).catch(() => undefined)
   } catch (err) {
     await update($, setup, s => ({ ...(s ?? EMPTY_SETUP), error: err instanceof Error ? err.message : String(err) })).catch(() => undefined)
-  } finally { run.setupBusy = false; if (run.tab === 'setup') run.setupIn = 5 }
+  } finally {
+    run.setupBusy = false
+    if (run.tab === 'setup') run.setupIn = 5
+    if (run.setupAgain) { const again = run.setupAgain; run.setupAgain = null; void refreshSetup($, again) }
+  }
 }
 /** `args`: what setup.mjs is asked to do; `id`: the row it is for ('all' = every row). */
 export async function askSetup($: EngineInterface, id: string, args: string[]) {
-  if ((await read($, setup).catch(() => null))?.busy) return
+  if (run.setupFixing) return
+  run.setupFixing = true
   await update($, setup, s => ({ ...(s ?? EMPTY_SETUP), busy: id, note: undefined, error: undefined })).catch(() => undefined)
   later({ do: 'setup', id, args })
+}
+/** An add-on switched on or off counts in this session right away, from a key press or a typed command. */
+export async function syncAddons($: EngineInterface, args: string[]) {
+  if (args.includes('herdr-mascots') || args.includes('all')) await checkMascots($)
+  if (args.includes('pi') || args.includes('all')) await readAddons($)
 }
 export async function runSetupAsked($: EngineInterface, id: string, args: string[]) {
   let note: string
@@ -163,9 +173,9 @@ export async function runSetupAsked($: EngineInterface, id: string, args: string
     note = lines.slice(-2).join(' · ') || (r.exitCode === 0 ? 'done' : `exit ${r.exitCode}`)
     if (r.exitCode !== 0) $.ui.toast(`setup: ${lines.pop() ?? `exit ${r.exitCode}`}`)
   } catch (err) { note = err instanceof Error ? err.message : String(err) }
+  run.setupFixing = false
   await update($, setup, s => ({ ...(s ?? EMPTY_SETUP), busy: undefined, note })).catch(() => undefined)
-  if (id === 'herdr-mascots') await checkMascots($)   // on / off in this session right away
-  if (id === 'pi') await readAddons($)
+  await syncAddons($, args)
   await refreshSetup($)
 }
 // ── Usage tab: tracker.mjs scans what

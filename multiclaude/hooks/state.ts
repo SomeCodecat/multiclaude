@@ -227,6 +227,8 @@ export const run = {
   // Setup tab: ticks until it is read again (Infinity = the tab is not up), what a press asked for, and `v`.
   setupIn: Infinity,
   setupBusy: false,
+  setupAgain: null as { fresh?: boolean } | null,   // asked for while a look was running
+  setupFixing: false,
   setupChecks: false,
   // Inside herdr (asked once at session.start: usage-snapshot.mjs --herdr) its own panels already
   // show the jobs and wallets, so the window opens only when the person asks for it.

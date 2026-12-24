@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 import { enqueueDispatch } from './dispatch'
-import { ONBOARDED, forget, readUsageView, runScript, splitArgs } from './loaders'
+import { ONBOARDED, forget, readUsageView, runScript, splitArgs, syncAddons } from './loaders'
 import { PI_OFF, checkPi, reviewJobs, shadowParallel, shadowWaiting } from './shadows'
 import { run, saveSettings, syncSettings } from './state'
 import { helpText } from '../scripts/lib/help.mjs'
@@ -44,9 +44,12 @@ export async function setupCommand($: EngineInterface, args: string): Promise<Sa
   if (a.length === 1 && /^(companions|addons)$/.test(a[0]!)) {
     const opened = await openWindow($, 'setup', { asked: true }).catch(() => ({ isPlaced: false as const }))
     if (opened.isPlaced) return {}
+    run.tabDue = null
     return say((await runScript($, 'setup.mjs', ['addons'], 'reading the add-ons…', 60_000)).text)
   }
-  return say((await runScript($, 'setup.mjs', a, 'checking the multiclaude environment…', 300_000)).text)
+  const said = (await runScript($, 'setup.mjs', a, 'checking the multiclaude environment…', 300_000)).text
+  await syncAddons($, a)
+  return say(said)
 }
 
 async function accountsCommand($: EngineInterface, a: string[]): Promise<Said> {

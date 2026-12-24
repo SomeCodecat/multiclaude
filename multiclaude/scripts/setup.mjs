@@ -159,7 +159,7 @@ function eq(a, b) {
 }
 
 // ── fix <id> | fix all: what a press on a row of the Setup tab does ──
-const self = (...a) => { const r = run(process.execPath, [fileURLToPath(import.meta.url), ...a], { timeout: 180000 }); process.stdout.write(r.stdout || ''); process.stderr.write(r.stderr || ''); return r.ok || r.code === 1 && a[0] === 'apply'; };
+const self = (...a) => { const r = run(process.execPath, [fileURLToPath(import.meta.url), ...a], { timeout: 180000 }); process.stdout.write(r.stdout || ''); process.stderr.write(r.stderr || ''); return r.ok; };
 if (MODE === 'status') {
   console.log(JSON.stringify(await setupStatus({ fresh: FRESH })));
   process.exit(0);

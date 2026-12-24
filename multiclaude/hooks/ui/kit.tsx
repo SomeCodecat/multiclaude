@@ -95,10 +95,10 @@ export function gap(ui: Ui): JSX.Element {
   return <Text>{' '}</Text>
 }
 
-/** One line: `1: name  value  hint`. The number is there when a press does something (the first nine rows, or `digit`). */
+/** One line: `1: name  value  hint`. The number is there when a press does something (the first ten rows, 0 for the tenth, or `digit`). */
 export function row(ui: Ui, o: { key: string; at?: number; digit?: string; name: string; width?: number; value?: string; tone?: Tone; hint?: string; dim?: boolean; bold?: boolean; onPress?: () => void }): JSX.Element {
   const { Box, Text, Button } = ui
-  const digit = o.digit ?? (o.at !== undefined && o.at < 9 ? String(o.at + 1) : undefined)
+  const digit = o.digit ?? (o.at !== undefined && o.at < 10 ? String((o.at + 1) % 10) : undefined)
   const name = o.width ? cell(o.name, o.width) : o.name
   return (
     <Box key={`row-${o.key}`} flexDirection="row">

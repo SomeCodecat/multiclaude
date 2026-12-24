@@ -76,6 +76,42 @@ test('a Codex model list that could not be renewed is a row; a renewed one is no
   assert.equal(home(t, ['codex']).row('codex-list'), undefined);
 });
 
+test('signed out, the model list is not asked for: after the sign-in it is renewed by itself', { skip }, (t) => {
+  const h = home(t, ['codex'], { FAKE_CODEX: 'out' });
+  h.row('codex');
+  assert.equal(existsSync(h.dir + '/.codex/models_cache.json'), false);
+  assert.equal(existsSync(h.dir + '/cache/multiclaude/codex-catalog.json'), false);
+  delete h.env.FAKE_CODEX;
+  assert.equal(h.row('codex-list'), undefined);
+});
+
+test('a fix that fails says so with its exit code', { skip }, (t) => {
+  const h = home(t, ['codex', 'npx']);
+  mkdirSync(h.dir + '/.config/ccstatusline', { recursive: true });
+  writeFileSync(h.dir + '/.config/ccstatusline/settings.json', '{"not":"one of its files"}');
+  const r = h.go('addons', 'add', 'ccstatusline');
+  assert.match(r.stdout, /not a ccstatusline config/);
+  assert.equal(r.status, 1);
+});
+
+test('a plugin entry the person switched off is theirs to switch on: the line to type, not a fix that changes nothing', { skip }, (t) => {
+  const h = home(t, ['codex']);
+  h.settings({ enabledPlugins: { 'multiclaude@multiclaude': false } });
+  const r = h.row('settings');
+  assert.deepEqual([r.fix.kind, r.fix.text], ['paste', 'claude plugin enable multiclaude@multiclaude']);
+  assert.match(r.why, /switched off/);
+});
+
+test('Node on Homebrew is one package; an installed pi without a model is set up, not installed again', { skip }, (t) => {
+  const h = home(t, ['codex']);
+  writeFileSync(h.dir + '/bin/brew', node, { mode: 0o755 });
+  assert.equal(h.row('node-tools').fix.text, 'brew install node');
+  writeFileSync(h.dir + '/bin/pi', node, { mode: 0o755 });
+  const pi = h.row('pi');
+  assert.match(pi.why, /lists no model/);
+  assert.equal(pi.fix.text, 'pi');
+});
+
 test('an add-on that settings name but switch off is off; under another marketplace it is on', { skip }, (t) => {
   const h = home(t, ['codex']);
   h.settings({ enabledPlugins: { 'superpowers@superpowers-marketplace': false, 'claude-mem@some-fork': true } });

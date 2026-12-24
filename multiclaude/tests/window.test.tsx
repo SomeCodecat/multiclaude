@@ -1,4 +1,4 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 // One pane, id `multiclaude`, drawn the same way whatever tab is up.
 const at = (bodyColumns: number) => ({
@@ -7,22 +7,23 @@ const at = (bodyColumns: number) => ({
 } as const)
 type On = Parameters<Parameters<typeof test>[1]>[1]
 type Answer = string | { exitCode: number; stdout?: string; stderr?: string } | Error
-const engine = (on: On, scripts: (argv: string) => Answer | undefined = () => undefined, o: { stored?: Record<string, unknown>; placed?: boolean } = {}) => {
+const engine = (on: On, scripts: (argv: string) => Answer | undefined = () => undefined, o: { stored?: Record<string, unknown>; placed?: boolean; ownClock?: boolean; slow?: (a: string) => Promise<unknown> | undefined } = {}) => {
   const ran: string[] = [], opened: string[] = [], toasts: string[] = [], commands: Record<string, { isHidden?: boolean; immediate?: boolean }> = {}
   const stored = o.stored ?? {}
   on('tool.register', (_, e) => ({ value: { tool: `mcp__multiclaude__${e.name}` } }))
   on('command.register', (_, e) => { commands[e.name] = e as never; return { value: { command: e.name } } })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('clock.every', () => ({ value: undefined }))
+  if (!o.ownClock) on('clock.every', () => ({ value: undefined }))
   on('store.get', (_, e) => ({ value: e.key === 'onboarded' ? 1 : stored[e.key] }))
   on('store.set', (_, e) => { stored[e.key] = e.value; return { value: undefined } })
   on('ui.open', (_, e) => { opened.push(e.id); return { value: o.placed === false ? { isPlaced: false, reason: 'no surface' } : { isPlaced: true } } })
   on('ui.toast', (_, e) => { toasts.push(e.text); return { value: undefined } })
   on('ui.status', () => ({ value: undefined }))
   on('command.run', () => { throw new Error('a display command reached the skill') })
-  on('process.run', (_, e) => {
+  on('process.run', async (_, e) => {
     const a = e.argv.join(' ').replace(/^node \S*\//, '')
     ran.push(a)
+    await o.slow?.(a)
     const r = /^addons\.mjs start/.test(a) ? '{"pi":true}' : scripts(a) ?? ''
     if (r instanceof Error) throw r
     const v = typeof r === 'string' ? { exitCode: 0, stdout: r } : r
@@ -296,6 +297,9 @@ test('with no pane, usage and results are printed for the period the person chos
   expect(ran).toContain('show.mjs usage today')
   expect(ran).toContain('show.mjs results today')
   expect(ran).toContain('setup.mjs addons')
+  const before = ran.filter(a => a.startsWith('addons.mjs start')).length
+  await $.command.run({ command: 'multiclaude:setup', args: 'addons remove pi' } as never)
+  expect(ran.filter(a => a.startsWith('addons.mjs start')).length).toBe(before + 1)   // counts in this session right away
 })
 
 test('a setup row keeps its name and state on one line at 60 columns; the reason stands below what needs you', async ($, on) => {
@@ -310,5 +314,48 @@ test('a setup row keeps its name and state on one line at 60 columns; the reason
   for (const id of ['statusline', 'pi']) expect((await line(ui, `row-act-${id}`)).length).toBeLessThanOrEqual(60)
   expect(await line(ui, 'row-act-statusline')).toMatch(/needs you +press to write it/)
   expect(await all(ui)).toContain(why)
+  await ui.unmount()
+})
+
+const setupRow = (id: string, state = 'needs-you') => ({ id, group: 'claude', name: id, state, why: 'w', fix: state === 'ready' ? null : { kind: 'run', label: 'write it', text: `/multiclaude:setup fix ${id}` } })
+test('setup: a look that is still running when a fix ends does not hide its result, and "check again" is not lost', async ($, on) => {
+  const clock = mock.clock(on)
+  let fixed = false, hold: Promise<unknown> | undefined, release: () => void = () => undefined
+  const { ran } = engine(on, a => {
+    if (a.startsWith('setup.mjs fix')) { fixed = true; return 'written' }
+    return a.startsWith('setup.mjs status') ? JSON.stringify({ rows: [setupRow('statusline', fixed ? 'ready' : 'needs-you')], fine: [], notes: [], ready: true }) : ''
+  }, { ownClock: true, slow: a => (a.startsWith('setup.mjs status') ? hold : undefined) })
+  await $.session.start(start)
+  await $.command.run({ command: 'multiclaude', args: 'setup' } as never)
+  await clock.advance(1_000)
+  const ui = await $.ui.mount(at(100) as never)
+  expect(await has(ui, /needs you/)).toBe(true)
+  const looks = () => ran.filter(a => a.startsWith('setup.mjs status'))
+  hold = new Promise<void>(r => { release = r })
+  const before = looks().length
+  await ui.press({ key: 'refresh' })
+  await clock.advance(1_000)
+  expect(looks().length).toBe(before + 1)
+  await ui.press({ key: 'act-statusline' })
+  await ui.press({ key: 'refresh' })
+  await clock.advance(2_000)
+  expect(ran.filter(a => a.startsWith('setup.mjs fix')).length).toBe(1)
+  hold = undefined; release()
+  expect(await has(ui, /ready/)).toBe(true)
+  expect(looks().length).toBe(before + 2)
+  expect(looks().at(-1)).toContain('--fresh')
+  await ui.unmount()
+})
+
+test('setup: the tenth row has the key 0, the ones after it say what to type', async ($, on) => {
+  engine(on, a => (a.startsWith('setup.mjs status') ? JSON.stringify({ rows: Array.from({ length: 12 }, (_, i) => setupRow(`row${i}`)), fine: [], notes: [], ready: true }) : ''))
+  await $.session.start(start)
+  await $.command.run({ command: 'multiclaude', args: 'setup' } as never)
+  const ui = await $.ui.mount(at(120) as never)
+  await has(ui, /needs you/)
+  expect(await line(ui, 'row-act-row9')).toMatch(/press to write it/)
+  expect(await line(ui, 'row-act-row11')).toMatch(/type \/multiclaude:setup fix row11/)
+  const keys = (await (ui as unknown as Ui).findAll({ type: 'Button' } as never)).map(b => b.props?.hotkey).filter(k => /^\d$/.test(String(k)))
+  expect(keys).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'])
   await ui.unmount()
 })

@@ -56,11 +56,10 @@ const firstLine = (r) => (r.stdout || '').split('\n')[0].trim();
 
 async function codexRows(fine, notes) {
   if (!which('codex')) return [row('providers', 'codex', 'Codex', 'off', 'not installed', paste('install', INSTALL.codex))];
-  const [v, login, list] = await Promise.all([
-    runAsync('codex', ['--version'], { timeout: 15000 }), runAsync('codex', ['login', 'status'], { timeout: 20000 }), repairCodexCatalog(),
-  ]);
+  const [v, login] = await Promise.all([runAsync('codex', ['--version'], { timeout: 15000 }), runAsync('codex', ['login', 'status'], { timeout: 20000 })]);
   const version = firstLine(v).replace(/^codex(-cli)?\s+/, '');
   if (!login.ok) return [row('providers', 'codex', 'Codex', 'needs-you', 'not signed in', paste('sign in', 'codex login'))];
+  const list = await repairCodexCatalog();   // signed out it can only fail, and a failure is not tried again
   const rows = [row('providers', 'codex', 'Codex', 'ready', version)];
   if (list === 'failed') rows.push(row('providers', 'codex-list', 'Codex models', 'needs-you', `the model list is from Codex ${codexCatalog().clientVersion || 'unknown'}, ${version} is installed: newer models are hidden`, press('codex-list', 'read the list again')));
   else fine.push('Codex model list matches the installed version');
@@ -126,9 +125,10 @@ async function claudeRows(fine, notes, full) {
   const settings = claudeFile('settings.json') || {};
   const rows = [await statuslineRow(settings, notes)];
   if (pluginState('multiclaude@multiclaude', settings).installed) fine.push('Claude Code knows the plugin');
+  else if (settings.enabledPlugins?.['multiclaude@multiclaude'] === false) rows.push(row(CLAUDE, 'settings', 'Plugin entry', 'needs-you', 'switched off in settings.json: a new Claude Code starts without the plugin', paste('switch on', 'claude plugin enable multiclaude@multiclaude')));
   else rows.push(row(CLAUDE, 'settings', 'Plugin entry', 'needs-you', 'settings.json does not name the plugin: Claude Code will not load or update it by itself', press('settings', 'add it')));
   const runner = which('bunx') ? 'bunx' : which('npx') ? 'npx' : null;
-  if (!runner) rows.push(row(CLAUDE, 'node-tools', 'Node tools', 'needs-you', 'bunx or npx is missing: part of the Claude usage cannot be read', paste('install Node.js', `${pkg()} ${isWin ? 'OpenJS.NodeJS' : 'nodejs npm'}`)));
+  if (!runner) rows.push(row(CLAUDE, 'node-tools', 'Node tools', 'needs-you', 'bunx or npx is missing: part of the Claude usage cannot be read', paste('install Node.js', `${pkg()} ${isWin ? 'OpenJS.NodeJS' : /^brew/.test(pkg()) ? 'node' : 'nodejs npm'}`)));
   else fine.push(`${runner} (runs ccusage)`);
   const broken = ['hooks/hooks.json', 'hooks/register.tsx', ...['probe', 'dispatch', 'usage-snapshot', 'quota', 'show', 'accounts', 'tracker', 'scorecard', 'failures'].map((n) => `scripts/${n}.mjs`)].filter((f) => !existsSync(path.join(ROOT, f)));
   if (full && !broken.length) {
@@ -159,9 +159,9 @@ function addonRows(settings, installed) {
   for (const a of ADDONS) {
     const group = a.group ?? 'addons', add = (label = 'add') => press(a.name, label);
     if (a.name === 'pi') {
-      const lacks = piLacks();
-      rows.push(!piOn() ? row(group, a.name, a.title, 'off', lacks ? `${a.what} (${lacks})` : a.what, lacks ? paste('install', 'npm install -g @earendil-works/pi-coding-agent') : add('switch on'))
-        : lacks ? row(group, a.name, a.title, 'needs-you', `on, but ${lacks}`, paste('install', 'npm install -g @earendil-works/pi-coding-agent')) : row(group, a.name, a.title, 'ready', a.what));
+      const lacks = piLacks(), get = which('pi') ? paste('add a model', 'pi') : paste('install', 'npm install -g @earendil-works/pi-coding-agent');
+      rows.push(!piOn() ? row(group, a.name, a.title, 'off', lacks ? `${a.what} (${lacks})` : a.what, lacks ? get : add('switch on'))
+        : lacks ? row(group, a.name, a.title, 'needs-you', `on, but ${lacks}`, get) : row(group, a.name, a.title, 'ready', a.what));
     } else if (a.name === 'ccstatusline') rows.push(isCcstatusline(settings.statusLine) ? row(group, a.name, a.name, 'ready', a.what) : row(group, a.name, a.name, 'off', a.what, add()));
     else if (a.name === 'herdr-mascots') {
       const on = existsSync(herdrMascotsFlag());
