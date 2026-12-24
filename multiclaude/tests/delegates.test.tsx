@@ -1585,6 +1585,34 @@ test('a dispatch to a wallet that is out of quota is refused at the tool, with t
   expect(String((await call({ delegate: 'agy', model: 'gemini-x-low', fallback: 'claude-test-high' })).result)).toMatch(/dispatched job/)   // the runner falls back itself
 })
 
+test('before a dispatch the wallet is read live, and Codex saying it has room again ends an earlier refusal', async ($, on) => {
+  ENGINE(on, [], {}, true)
+  const asked: string[][] = [], submitted: string[] = []
+  let source = 'logs'
+  on('process.run', (_, e) => {
+    const snap = e.argv.some(a => /usage-snapshot\.mjs$/.test(a)) && e.argv.includes('--json')
+    if (snap && e.argv.includes('--fresh')) asked.push(e.argv.slice(e.argv.indexOf('--fresh')))
+    const facts = { readAt: { codex: Date.now() + 1000 }, codex: { windows: [{ label: '5h', pct: 10 }], exhausted: false, source }, agy: { claude: { fiveHour: 99.7, weekly: 20, exhausted: true, until: Date.UTC(2999, 0, 1), weeklyReset: 1 } } }
+    return { value: { exitCode: 0, stdout: snap ? JSON.stringify(facts) : '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  on('prompt.submit', (_, e) => { submitted.push(e.text); return { text: e.text } })
+  on('process.spawn', async function* () {
+    yield { stream: 'stderr' as const, text: '[dispatch codex model=gpt-test status=QUOTA tokens=0 dur=1.0s until=2999-01-01T00:00:00.000Z]\n' }
+    return { value: { code: 1, signal: null } }
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const call = (x: Record<string, unknown>) => $.tool.call({ tool: 'mcp__multiclaude__dispatch', prompt: 'do it', ...x } as never) as Promise<{ result?: string; deny?: string }>
+  expect(String((await call({ delegate: 'codex', model: 'gpt-test' })).result)).toMatch(/dispatched job/)
+  expect(asked[0]).toEqual(['--fresh', 'codex'])
+  await until(() => submitted.some(t => /status=QUOTA/.test(t)))
+  expect(String((await call({ delegate: 'codex', model: 'gpt-test' })).deny)).toMatch(/out of quota until 2999/)
+  source = 'live'
+  expect(String((await call({ delegate: 'codex', model: 'gpt-test' })).result)).toMatch(/dispatched job/)
+  // an AGY pool is asked by name; its own "free again" time is the one shown
+  expect(String((await call({ delegate: 'agy', model: 'claude-x' })).deny)).toMatch(/out of quota until 2999/)
+  expect(asked.at(-1)).toEqual(['--fresh', 'claude'])
+})
+
 test('dispatch_cancel of a job this tool started asks the runner first (an <id>.cancel request), so the run records CANCELLED itself', async ($, on) => {
   ENGINE(on, [], {}, true)
   const writes: string[] = [], submitted: string[] = []

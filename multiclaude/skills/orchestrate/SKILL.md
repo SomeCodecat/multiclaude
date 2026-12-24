@@ -30,9 +30,10 @@ Two directional rules sharpen this:
   model family, separate paid quota. Spend your own Sonnet/Opus only when AGY's
   Claude pool is exhausted (§5) or unavailable (§0).
 - **When unsure, delegate.** A wasted dispatch is cheap; a habit of keeping work
-  local is what leaves the external quotas idle. Push edit work to Codex as hard
-  as you push reasoning/review work to AGY — neither should idle while the other
-  is busy.
+  local is what leaves the external quotas idle. Codex is the wallet
+  that fills first, so it is not the default for everything: spread edit work
+  over Codex, AGY (`edit: true`) and Vibe by the headroom line, and keep Codex
+  for what it does best (review, UI, hard code) once it runs ahead of its week.
 
 ## 0. Session setup (run once per session, cache the results)
 
@@ -110,10 +111,9 @@ the AI work this plugin pushes into code.
    `| PI no quota · $… today / $… 7d …`: pi has no window to fill, which is
    **not** headroom to route to — pi gets work by §10 only. It carries:
    - **Codex** — each rate-limit window the plan has (`5h` and/or `wk`) with %
-     used + reset (local files, instant). `CODEX EXHAUSTED (reset …) — do not
-     dispatch Codex` means the CLI already refused a run for its usage limit;
-     the window % it last logged is stale then, so trust the EXHAUSTED word,
-     not the number.
+     used + reset, asked from Codex itself (no tokens; the last run's log when it
+     does not answer). `CODEX EXHAUSTED (reset …) — do not dispatch Codex` means
+     there is no room for a job: trust the word, not the number.
    - **Claude (own)** — official 5h + weekly utilization %, weekly by model,
      block cost and burn rate.
    - **Vibe** — `| VIBE mo N% (reset <date>)` is the monthly percentage used
@@ -154,7 +154,7 @@ If none hold, delegate — even when unsure.
 
 - **Small tasks** → use Vibe for clearly-specced edits, mechanical work,
   summaries, docs, scans and second opinions. Prefer it when it has headroom.
-- **Other edit tasks** (write / refactor / test code) → Codex by default; AGY Claude
+- **Other edit tasks** (write / refactor / test code) → the wallet with the most room among Codex, AGY and Vibe, not Codex by habit; AGY Claude
   tier (`edit: true`) for rework/fallback. Codex idling is under-delegation just
   as much as AGY idling.
 - **Other non-edit tasks** (review, research, analysis, architecture, heavy reasoning,
@@ -604,8 +604,8 @@ fits is still fine.
 - **An EXHAUSTED wallet is not a choice.** When the probe or the headroom line
   says Codex, Vibe or an AGY pool is EXHAUSTED, route the task straight to its §5
   alternative — never dispatch to it "to see", then re-route on the `QUOTA`.
-  The `dispatch` tool enforces this: a call to a wallet the snapshot knows is
-  empty, or one a job of this chat just ended `QUOTA` on, is **refused with
+  The `dispatch` tool enforces this: it reads the wallet live before it starts
+  anything, and a call to one that is 98 % used or more, or one a job of this chat just ended `QUOTA` on, is **refused with
   nothing started**. The refusal names when the wallet is back and the wallets
   that have room — re-route from that line in the same turn; another model or
   effort of the same wallet is refused too. When you plan several jobs, read the

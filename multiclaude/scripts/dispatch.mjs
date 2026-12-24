@@ -113,7 +113,7 @@ import os from 'node:os';
 import { which, nfmt } from './lib/mc.mjs';
 import { spawnable } from './lib/spawn.mjs';
 import { codexCatalog, isCodexModel, resolveCodexBands, agyModels, agyModelsFailure, agyDownText, isAgyModel, resolveAgyTiers, piModels, findPiModel, resolvePiBands, piExtensionArgs, piTakesEffort, piThinking, PI_THINKING, EFFORT_ORDER } from './lib/models.mjs';
-import { agyUsage, agyPoolState, codexState } from './lib/wallets.mjs';
+import { agyWallet, agyPoolState, codexState, codexWallet } from './lib/wallets.mjs';
 import { findVibeModel, resolveVibeTiers, vibeEffort, vibeAccount, vibeDownText } from './lib/vibe.mjs';
 import { loadPrices, runCost } from './lib/prices.mjs';
 import { writeRecord, writeRating, treeSnap, snapCommit, patchBetween, piRules, rulesHash, SNAP_SUBJECT, judgeOn, judgeCeiling } from './lib/shadow.mjs';
@@ -907,28 +907,24 @@ if (which_ === 'agy') {
 
   // ── preflight: is the model's pool already spent? (nothing has been paid yet)
   const poolOf = (id) => (/argon/i.test(id) ? 'argon' : /^(claude|gpt)/i.test(id) ? 'claude' : 'gemini');
-  function poolCheck(id) {
-    const cf = path.join(path.dirname(JOBS_DIR), 'agy-usage.json');
-    let u = null;
-    try { if (Date.now() - statSync(cf).mtimeMs < 60_000) u = JSON.parse(readFileSync(cf, 'utf8')); } catch { /* cold */ }
-    if (!u) { u = agyUsage({ timeout: 20000 }); try { writeFileSync(cf, JSON.stringify(u)); } catch { /* ignore */ } }
-    if (!u || !u.proactive || !u.pools) return null;
-    const pool = poolOf(id);
+  async function poolCheck(id) {
+    const u = await agyWallet({ maxAgeMs: 45_000, timeout: 20000 }), pool = poolOf(id);
+    if (!u.pools?.[pool]) return null;
     return { pool, ...agyPoolState(u.pools[pool]) };
   }
   if (o.preflight) {
-    let pc = poolCheck(o.model);
+    let pc = await poolCheck(o.model);
     if (pc && pc.exhausted && o.fallback) {
       progress(`↪ ${pc.pool} pool exhausted (${Math.round(pc.pct)}% used) — falling back to ${o.fallback}`);
       proofNotes.push(`fallback-from=${o.model}`);
       o.model = o.fallback;
       jobWrite({ model: o.model });
-      pc = poolCheck(o.model);
+      pc = await poolCheck(o.model);
     }
     if (pc && pc.exhausted) {
       const rs = pc.resetSec != null ? ` resets in ${Math.round(pc.resetSec / 60)}m` : '';
       err(`dispatch: AGY ${pc.pool} pool is exhausted (${Math.round(pc.pct)}% used${rs}) — not starting. Re-route per orchestrate §5, or pass --fallback <id>.`);
-      finish({ answer: '', status: 'QUOTA', tokens: 0, dur: '0.0', extra: `preflight pool=${pc.pool} reroute=§5`, code: 1 });
+      finish({ answer: '', status: 'QUOTA', tokens: 0, dur: '0.0', extra: `preflight pool=${pc.pool}${pc.resetSec > 0 ? ` until=${new Date(Date.now() + pc.resetSec * 1000).toISOString()}` : ''} reroute=§5`, code: 1 });
     }
     if (pc && pc.pct != null && pc.pct >= 90) progress(`! ${pc.pool} pool is ${Math.round(pc.pct)}% used — a long run may hit QUOTA`);
   }
@@ -1152,7 +1148,7 @@ if (which_ === 'codex') {
   // "You've hit your usage limit … try again at …", and the CLI logs it to its
   // session files (lib/wallets.mjs codexUsage → blocked). Refuse here instead.
   if (o.preflight) {
-    let cs = null; try { cs = codexState(); } catch { /* no data: let the run decide */ }
+    let cs = null; try { cs = codexState(await codexWallet({ maxAgeMs: 45_000 })); } catch { /* no data: let the run decide */ }
     if (cs && cs.out) {
       const when = cs.until ? ` until ${new Date(cs.until).toISOString().replace('T', ' ').slice(0, 16)} UTC` : '';
       err(`dispatch: Codex is out of quota (${cs.why}${when}) — not starting. Re-route per orchestrate §5 (AGY), or retry after the reset.`);

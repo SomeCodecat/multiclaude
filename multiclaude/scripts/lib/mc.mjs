@@ -1,9 +1,10 @@
 // multiclaude shared helpers — pure Node, cross-platform (Windows / macOS / Linux),
 // no shell and no python3 dependency. Imported by setup/probe/usage/usage-snapshot.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, statSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { spawnable } from './spawn.mjs';
 
 export const HOME = os.homedir();
 export const isWin = process.platform === 'win32';
@@ -109,6 +110,23 @@ export function run(cmd, args = [], { timeout = 30000, input } = {}) {
     stderr: r.stderr || '',
     error: r.error,
   };
+}
+
+// run() without blocking the process, so several readers can work side by side.
+export function runAsync(cmd, args = [], { timeout = 30000 } = {}) {
+  const resolved = path.isAbsolute(cmd) ? cmd : (which(cmd) || cmd);
+  const [bin, argv] = spawnable(resolved, args);
+  if (isWin && /\.(cmd|bat)$/i.test(bin)) return Promise.resolve(run(cmd, args, { timeout }));   // an unknown shim needs the shell
+  return new Promise((done) => {
+    let stdout = '', stderr = '', child, timer;
+    const end = (code, error) => { clearTimeout(timer); done({ code, ok: !error && code === 0, stdout, stderr, error }); };
+    try { child = spawn(bin, argv, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }); } catch (e) { end(null, e); return; }
+    timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } end(null, new Error(`timeout after ${timeout} ms`)); }, timeout);
+    child.stdout.on('data', (d) => { stdout += d; });
+    child.stderr.on('data', (d) => { stderr += d; });
+    child.on('error', (e) => end(null, e));
+    child.on('close', (code) => end(code));
+  });
 }
 
 export function mtimeMs(p) { try { return statSync(p).mtimeMs; } catch { return 0; } }

@@ -1,14 +1,99 @@
 // multiclaude wallet readers — one source of truth for each wallet's data, shared
 // by the full quota report and the compact hook snapshot. Each returns plain data;
 // the callers format it. Cross-platform, no python3.
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, mkdirSync, writeFileSync, renameSync } from 'node:fs';
+import { spawn } from 'node:child_process';
 import path from 'node:path';
-import { HOME, run, newestFile, mtimeMs, which } from './mc.mjs';
+import { HOME, run, runAsync, newestFile, mtimeMs, which } from './mc.mjs';
+import { spawnable } from './spawn.mjs';
 import { vibeAccount, vibeDate } from './vibe.mjs';
 import { loginStore } from './claudelogin.mjs';
 export { agyModels as agyTiers, resolveAgyTiers as resolveTiers } from './models.mjs';
 
-// ── CODEX — newest rate_limits snapshot across recent ~/.codex/sessions/**/*.jsonl ──
+// A wallet this full has no room for a job: started at 99 %, it is refused part-way.
+export const FULL_AT = 98;
+
+// A live answer is shared between processes for a moment (<cache>/<name>.json, `{ at, value }`), so
+// several jobs started together ask the provider once. Relative resets are moved on by the age.
+const cacheFile = (name) => path.join(process.env.XDG_CACHE_HOME || path.join(HOME, '.cache'), 'multiclaude', name);
+function recall(name, maxAgeMs) {
+  try {
+    const { at, value } = JSON.parse(readFileSync(cacheFile(name), 'utf8')), age = Date.now() - at;
+    if (!value || !(age >= 0 && age < maxAgeMs)) return null;
+    const shift = (o) => { for (const [k, v] of Object.entries(o)) if (v && typeof v === 'object') shift(v); else if (k === 'resetSec' && v != null) o[k] = v - Math.round(age / 1000); };
+    shift(value);
+    return value;
+  } catch { return null; }
+}
+function keep(name, value) {
+  try {
+    const f = cacheFile(name), tmp = `${f}.${process.pid}`;
+    mkdirSync(path.dirname(f), { recursive: true });
+    writeFileSync(tmp, JSON.stringify({ at: Date.now(), value }), { mode: 0o600 });
+    renameSync(tmp, f);
+  } catch { /* a cache */ }
+}
+
+// ── CODEX — live: the CLI's app-server answers `account/rateLimits/read` (about a second, no model
+// run, no tokens). The session logs below only change when Codex runs, so they are the fallback.
+export function codexLive({ timeout = 5000 } = {}) {
+  const found = which('codex');
+  if (!found) return Promise.resolve({ error: 'codex not found' });
+  return new Promise((done) => {
+    let buf = '', over = false, child, timer;
+    const end = (r) => { if (over) return; over = true; clearTimeout(timer); try { child?.kill(); } catch { /* gone */ } done(r); };
+    const [bin, argv] = spawnable(found, ['app-server']);
+    try { child = spawn(bin, argv, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }); } catch (e) { end({ error: e.message }); return; }
+    const say = (o) => child.stdin.write(JSON.stringify(o) + '\n');
+    timer = setTimeout(() => end({ error: `no answer in ${timeout} ms` }), timeout);
+    child.on('error', (e) => end({ error: e.message }));
+    child.on('close', () => end({ error: 'app-server ended without an answer' }));
+    child.stdin.on('error', () => { /* it ended: close reports it */ });
+    child.stdout.on('data', (d) => {
+      buf += d;
+      for (let i; (i = buf.indexOf('\n')) >= 0;) {
+        const line = buf.slice(0, i); buf = buf.slice(i + 1);
+        let m; try { m = JSON.parse(line); } catch { continue; }
+        if (m.id === 1 && !m.error) { say({ method: 'initialized' }); say({ id: 2, method: 'account/rateLimits/read' }); }
+        else if (m.id === 1 || m.id === 2) end(m.result ? { result: m.result } : { error: m.error?.message || 'refused' });
+      }
+    });
+    say({ id: 1, method: 'initialize', params: { clientInfo: { name: 'multiclaude', title: 'multiclaude', version: '1' } } });
+  });
+}
+const hasCredits = (c) => !!c && (c.unlimited === true || ((c.has_credits ?? c.hasCredits) === true && Number(c.balance) !== 0));
+/** The live answer in the shape of codexUsage(). */
+export function codexFromLive(r, now = Date.now()) {
+  const rl = r?.rateLimitsByLimitId?.codex || r?.rateLimits;
+  if (!rl) return null;
+  const windows = [rl.primary, rl.secondary].filter((w) => typeof w?.usedPercent === 'number').map((w) => ({
+    label: windowLabel(w.windowDurationMins), pct: w.usedPercent, minutes: w.windowDurationMins || null,
+    resetSec: w.resetsAt ? Math.round(w.resetsAt - now / 1000) : null,
+  })).sort((a, b) => (a.minutes || 0) - (b.minutes || 0));
+  const credits = rl.credits ? { has_credits: rl.credits.hasCredits, unlimited: rl.credits.unlimited, balance: rl.credits.balance } : null;
+  // The backend's own word counts, not the percentages; null = it did not say.
+  const shut = rl.spendControlReached === true || (!hasCredits(credits)
+    && (r.ordinaryUsageAllowed === false || (r.ordinaryUsageAllowed == null && !!rl.rateLimitReachedType)));
+  const frees = windows.filter((w) => w.pct >= FULL_AT && w.resetSec > 0).map((w) => now + w.resetSec * 1000);
+  const find = (l) => windows.find((w) => w.label === l) || null;
+  const rs = r.rateLimitResetCredits;
+  return {
+    ok: true, source: 'live', windows, primary: find('5h'), secondary: find('wk'), plan: rl.planType || null, sessionTokens: null, credits,
+    blocked: shut ? { until: frees.length ? Math.max(...frees) : null, at: now, msg: rl.rateLimitReachedType || 'usage limit reached' } : null,
+    resets: rs?.availableCount > 0 ? { count: rs.availableCount, expiresAt: Math.min(...(rs.credits || []).map((c) => (c.expiresAt || Infinity) * 1000)) } : null,
+  };
+}
+/** Codex's wallet: live (an answer at most `maxAgeMs` old will do), else what the logs say. */
+export async function codexWallet({ maxAgeMs = 0, timeout } = {}) {
+  const held = maxAgeMs > 0 ? recall('codex-usage.json', maxAgeMs) : null;
+  if (held) return held;
+  const r = await codexLive({ timeout });
+  const c = r.result ? codexFromLive(r.result) : null;
+  if (c) { keep('codex-usage.json', c); return c; }
+  return { ...codexUsage(), source: 'logs', liveError: r.error };
+}
+
+// ── CODEX fallback — newest rate_limits snapshot across recent ~/.codex/sessions/**/*.jsonl ──
 // The CLI logs `rate_limits` with a `limit_id` ("codex" = the plan's windows,
 // "premium" = credits) and windows carrying `window_minutes` (300 = 5-hour,
 // 10080 = weekly). A session may log only one window, and the newest file may be
@@ -105,6 +190,7 @@ export function codexUsage() {
   }
   if (!sawAny) return { ok: false, msg: blocked ? 'usage limit hit' : 'no rate-limit snapshot in recent sessions', blocked };
   const windows = [...byWindow.values()].sort((a, b) => (a.minutes || 0) - (b.minutes || 0));
+  for (const w of windows) if (w.resetSec != null && w.resetSec <= 0) { w.pct = 0; w.resetSec = null; }   // logged before its reset: that window is over
   if (blocked) {   // the window that resets at the retry time is the one that is spent
     for (const w of windows) if (w.resetSec != null && Math.abs(now + w.resetSec - blocked.until / 1000) < 2 * 3600) { w.pct = 100; w.stale = true; }
   }
@@ -113,9 +199,11 @@ export function codexUsage() {
 }
 
 // Codex preflight verdict (dispatch.mjs, probe): out = do not start a run.
-export function codexState(c = codexUsage(), cap = 99.5) {
+export function codexState(c = codexUsage(), cap = FULL_AT) {
   if (c && c.blocked) return { out: true, until: c.blocked.until, why: 'usage limit hit', msg: c.blocked.msg };
-  const full = c && c.ok ? c.windows.find((w) => w.pct >= cap && (w.resetSec == null || w.resetSec > 0)) : null;
+  // Several full windows: the one that resets last decides. Bought credits carry on past a full window.
+  const full = c && c.ok && !hasCredits(c.credits) ? c.windows.filter((w) => w.pct >= cap && (w.resetSec == null || w.resetSec > 0))
+    .sort((a, b) => (b.resetSec ?? 0) - (a.resetSec ?? 0))[0] : null;
   if (full) return { out: true, until: full.resetSec != null ? Date.now() + full.resetSec * 1000 : null, why: `${full.label} window ${Math.round(full.pct)}% used`, msg: null };
   return { out: false, until: null, why: null, msg: null };
 }
@@ -209,8 +297,17 @@ function agyGroupKey(g) {
   if (/gemini/i.test(ids + ' ' + nm)) return 'gemini';
   return nm.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 }
-export function agyUsage({ timeout = 30000 } = {}) {
-  const r = run('agy', ['-p', '/usage', '--output-format', 'json'], { timeout });
+const AGY_USAGE = ['-p', '/usage', '--output-format', 'json'];
+export const agyUsage = ({ timeout = 30000 } = {}) => agyFrom(run('agy', AGY_USAGE, { timeout }));
+/** AGY's wallet without blocking; a live answer at most `maxAgeMs` old will do. */
+export async function agyWallet({ maxAgeMs = 0, timeout = 30000 } = {}) {
+  const held = maxAgeMs > 0 ? recall('agy-usage.json', maxAgeMs) : null;
+  if (held) return held;
+  const u = agyFrom(await runAsync('agy', AGY_USAGE, { timeout }));
+  if (u.proactive) keep('agy-usage.json', u);
+  return u;
+}
+function agyFrom(r) {
   let env = null;
   if (r.ok && r.stdout.trim()) {
     const ln = r.stdout.trim().split('\n').find((l) => l.startsWith('{'));
@@ -241,12 +338,33 @@ export function agyUsage({ timeout = 30000 } = {}) {
   const fb = agyUsageFromLogs();
   return { ok: true, proactive: true, pools, email: fb.email || null, loggedIn: true, haveLogs: fb.haveLogs };
 }
-// Compact per-pool verdict for routing: "exhausted" when any window is ≥ cap.
-export function agyPoolState(pool, cap = 99.5) {
+// Compact per-pool verdict for routing: "exhausted" when any window is ≥ cap. A window past its
+// reset is over; with several full windows the last reset is the one that frees the pool.
+export function agyPoolState(pool, cap = FULL_AT) {
   if (!pool) return { exhausted: false, pct: null, resetSec: null };
-  const wins = [pool.fiveHour, pool.weekly].filter((w) => w && w.pct != null);
-  const worst = wins.sort((a, b) => b.pct - a.pct)[0] || null;
+  if (pool.exhausted && !pool.fiveHour && !pool.weekly) return { exhausted: true, pct: 100, resetSec: pool.resetSec ?? null };   // from the 429 logs
+  const wins = [pool.fiveHour, pool.weekly].filter((w) => w && w.pct != null && !(w.resetSec <= 0 && w.resetSec != null));
+  const full = wins.filter((w) => w.pct >= cap).sort((a, b) => (b.resetSec ?? 0) - (a.resetSec ?? 0));
+  const worst = full[0] || wins.sort((a, b) => b.pct - a.pct)[0] || null;
   return worst ? { exhausted: worst.pct >= cap, pct: worst.pct, resetSec: worst.resetSec } : { exhausted: false, pct: null, resetSec: null };
+}
+
+// The snapshot's facts (absolute reset times) as they stand NOW: a window past its reset is empty
+// again and blocks nothing, however old the snapshot is. Every reader of the cache goes through it.
+export function settleFacts(f, now = Date.now()) {
+  if (!f) return f;
+  const over = (t) => t != null && t <= now;
+  if (f.codex) {
+    for (const w of f.codex.windows || []) if (over(w.reset)) { w.pct = 0; w.reset = null; }
+    if (over(f.codex.until)) { f.codex.exhausted = false; f.codex.until = null; }
+  }
+  for (const p of Object.values(f.agy || {})) {
+    for (const [k, r] of [['fiveHour', 'fiveHourReset'], ['weekly', 'weeklyReset']]) if (over(p[r])) { p[k] = 0; p[r] = null; }
+    if (over(p.until) || (p.until == null && (p.fiveHour ?? 0) < FULL_AT && (p.weekly ?? 0) < FULL_AT)) { p.exhausted = false; p.until = null; }
+  }
+  if (f.vibe && over(f.vibe.reset)) Object.assign(f.vibe, { pct: 0, used: 0, exhausted: false, reset: null });
+  if (f.claude) for (const [k, r] of [['fiveHour', 'fiveHourReset'], ['sevenDay', 'sevenDayReset']]) if (!(f.claude.pool > 1) && over(f.claude[r])) { f.claude[k] = 0; f.claude[r] = null; }
+  return f;
 }
 
 // Fallback: reactive status from the 429s AGY logs (~/.gemini/antigravity-cli/log),
@@ -290,9 +408,9 @@ export const piUsage = (opts) => ({ ...runUsage('pi', opts), unlimited: true });
 // Signed out is a state, not a failed read: nothing is kept then.
 export const VIBE_HOLD_MS = 30 * 60_000;
 const BUDGET_KEYS = ['pct', 'reset', 'payg', 'exhausted', 'plan', 'used', 'amount', 'currency'];
-export async function vibeUsage({ cached, last, now = Date.now(), account = vibeAccount, ...opts } = {}) {
+export async function vibeUsage({ cached, last, retry = true, now = Date.now(), account = vibeAccount, ...opts } = {}) {
   const runs = runUsage('vibe', { now, ...opts });
-  const acct = cached !== undefined ? { budget: cached } : await account({ retry: true });
+  const acct = cached !== undefined ? { budget: cached } : await account({ retry });
   let { budget } = acct, extra = budget ? { budgetAt: now } : {};
   if (!budget && acct.signedIn === false) extra = { signedIn: false };
   else if (!budget && acct.error) {

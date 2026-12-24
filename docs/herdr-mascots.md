@@ -228,9 +228,9 @@ Top-level keys (a wallet key is absent or `null` when that wallet is unknown or 
 | `at` | number | ms epoch the figures were refreshed (absent on a cold cache) |
 | `ageSec` | number \| null | seconds since `at`; `null` on a cold cache, where only `ageSec` and `ttlSec` are present |
 | `ttlSec` | number | seconds before the cache counts as stale (300 unless `MULTICLAUDE_USAGE_TTL` says otherwise) |
-| `codex` | object \| null | `windows`: array of `{ label: string, pct: number (used %), reset: number \| null (ms epoch) }`; `exhausted`: boolean; `until`: number \| null (ms epoch the refusal ends) |
+| `codex` | object \| null | `windows`: array of `{ label: string, pct: number (used %), reset: number \| null (ms epoch) }`; `exhausted`: boolean; `until`: number \| null (ms epoch the refusal ends); `source`: `live` \| `logs`; `resets` (only when there are unused free limit resets): `{ count, expiresAt }` |
 | `claude` | object | `pool`: number of accounts pooled; `fiveHour`, `sevenDay`: used % (may be missing); `fiveHourReset`, `sevenDayReset`: ms epoch \| null; with two or more accounts also `active`: string (slot), `auto`: boolean (auto-switch on) |
-| `agy` | object \| null | one entry per pool (`gemini`, `claude`, maybe `argon`): `{ fiveHour, weekly: number \| null (used %), fiveHourReset, weeklyReset: number \| null (ms epoch), exhausted: boolean }`; `null` when AGY's `/usage` is not available |
+| `agy` | object \| null | one entry per pool (`gemini`, `claude`, maybe `argon`): `{ fiveHour, weekly: number \| null (used %), fiveHourReset, weeklyReset: number \| null (ms epoch), exhausted: boolean, until: number \| null (ms epoch the pool is free again) }`; when AGY's `/usage` does not answer, the last figures for up to 30 min with a top-level `agyStale` (why), then `null` |
 | `vibe` | object \| null | the Mistral Vibe wallet, below |
 | `pi` | object | `installed`: boolean; `unlimited`: true; `today`, `d7`: spend (below). pi has no quota, so no `pct` |
 

@@ -211,3 +211,51 @@ test('auto --once still reports disabled when recording in-use models fails', (t
   assert.equal(r.status, 2, r.stderr);
   assert.match(JSON.parse(r.stdout).reason, /auto-switch disabled/);
 });
+
+// Fable's weekly window is a slice of the account's week: at most 50 % of it (the usage answer says so).
+const fab = (pct, resetIn, share) => [{ name: 'Fable', pct, resetsAt: NOW + resetIn, ...(share ? { share } : {}) }];
+
+test('parseUsage keeps how much of the week a model window may take', () => {
+  const u = A.parseUsage({ limits: [
+    { kind: 'session', percent: 85, scope: null }, { kind: 'weekly_all', percent: 56, scope: null },
+    { kind: 'weekly_scoped', percent: 7, resets_at: '2026-01-20T00:00:00Z', scope: { model: { display_name: 'Fable' } } },
+  ], weekly_scoped_shares: [{ limit_index: 2, used_percent_of_weekly: 4, allowance_percent_of_weekly: 50 }] });
+  assert.deepEqual([u.scoped[0].name, u.scoped[0].pct, u.scoped[0].share], ['Fable', 7, 50]);
+  assert.equal(A.shareOf({ name: 'Fable 5.2' }), 0.5, 'known when the answer does not say');
+  assert.equal(A.shareOf({ name: 'Fable', share: 40 }), 0.4);
+  assert.equal(A.shareOf({ name: 'Opus' }), 1);
+});
+
+test('Fable points count half: a gap that was only Fable points no longer moves the login', () => {
+  // seen 2026-12-12: Fable 62 % vs 25 %, 11 Fable points apart = 5.5 points of the week
+  const accounts = [
+    acct(1, { active: true, week: 40, resetIn: 0.53 * 7 * D, scoped: fab(62, 0.53 * 7 * D, 50) }),
+    acct(2, { week: 15, resetIn: 0.79 * 7 * D, scoped: fab(25, 0.79 * 7 * D, 50) }),
+  ];
+  assert.equal(decideUsing(accounts, ['fable']).action, 'hold');
+  // a real gap still does
+  accounts[0].usage.scoped[0].pct = 80;
+  assert.equal(decideUsing(accounts, ['fable']).to, 2);
+});
+
+test('Fable used up on every account no longer blocks the switches the other models need', () => {
+  const accounts = [
+    acct(1, { active: true, five: 95, week: 60, resetIn: 2 * D, scoped: fab(100, 2 * D) }),
+    acct(2, { five: 3, week: 60, resetIn: 2 * D, scoped: fab(100, 2 * D) }),
+  ];
+  assert.deepEqual(A.guardedModels({}, ['fable', 'opus'], accounts), []);
+  assert.equal(decideUsing(accounts, ['fable', 'opus']).to, 2);
+});
+
+test('over every line: no hopping for a point or two, only when nearly dry or for a clear gain', () => {
+  const pair = (a, b) => decide([acct(1, { active: true, week: a }), acct(2, { week: b })]);
+  assert.equal(pair(94, 92).action, 'blocked');
+  assert.equal(pair(94, 91).to, 2);
+  assert.equal(pair(99, 97).to, 2);
+  assert.equal(pair(97, 99).action, 'blocked', 'and it stays there');
+});
+
+test('balance does not move to an account whose 5h window would send it straight back', () => {
+  assert.equal(decide([acct(1, { active: true, week: 60 }), acct(2, { week: 10, five: 75 })]).action, 'hold');
+  assert.equal(decide([acct(1, { active: true, week: 60 }), acct(2, { week: 10, five: 60 })]).to, 2);
+});

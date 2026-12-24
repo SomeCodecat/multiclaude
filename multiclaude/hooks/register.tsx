@@ -1417,14 +1417,15 @@ type DispatchInput = {
 }
 // A wallet known to be empty refuses the dispatch HERE: a job that only fails its preflight still
 // costs a worktree, a wake and a turn, and several were dispatched in a row before the first
-// refusal came back. Two sources: the snapshot cache (one cache-only script run, no network) and
+// refusal came back. Two sources: the wallet itself, read live (`--fresh`; the cache when that fails), and
 // `quotaHit` — a job of this chat that just ended QUOTA, which the cache may not know yet.
 const quotaHit = new Map<string, number>()   // pool → blocked until (ms)
 const QUOTA_HOLD_MS = 600_000                // a refusal that named no time
 const NEAR_FULL = 90
 type Headroom = {
-  codex?: { windows?: { label: string; pct: number | null }[]; exhausted?: boolean; until?: number | null } | null
-  agy?: Record<string, { fiveHour: number | null; weekly: number | null; exhausted?: boolean; fiveHourReset?: number | null; weeklyReset?: number | null }> | null
+  readAt?: Record<string, number> | null
+  codex?: { windows?: { label: string; pct: number | null }[]; exhausted?: boolean; until?: number | null; source?: string } | null
+  agy?: Record<string, { fiveHour: number | null; weekly: number | null; exhausted?: boolean; until?: number | null; fiveHourReset?: number | null; weeklyReset?: number | null }> | null
   vibe?: { pct: number | null; exhausted?: boolean; reset?: number | null } | null
 }
 const untilText = (ms: number | null | undefined, now: number) => {
@@ -1436,15 +1437,20 @@ async function walletGate($: EngineInterface, delegate: Job['delegate'], model: 
   if (delegate === 'pi' || delegate === 'claude') return {}
   const pool = delegate === 'agy' ? poolOf(model) : delegate
   let f: Headroom = {}
-  try { f = JSON.parse((await $.process.run(['node', `${$.plugin.root}/scripts/usage-snapshot.mjs`, '--json'], { timeoutMs: 5_000 })).stdout || '{}') as Headroom } catch { /* cold cache: the runner's preflight still stands */ }
+  const asked = Date.now()
+  // --fresh: this wallet is read live (Codex about a second, AGY two), the others come from the cache.
+  const facts = async (args: string[], timeoutMs: number) => JSON.parse((await $.process.run(['node', `${$.plugin.root}/scripts/usage-snapshot.mjs`, '--json', ...args], { timeoutMs })).stdout || '{}') as Headroom
+  try { f = await facts(['--fresh', pool], 7_000) } catch { try { f = await facts([], 1_500) } catch { /* the runner's preflight still stands */ } }
   const now = Date.now()
   for (const [k, t] of quotaHit) if (t <= now) quotaHit.delete(k)
+  // Codex itself says there is room again (a reset used, credits bought): an earlier refusal is history.
+  if (pool === 'codex' && f.codex?.source === 'live' && !f.codex.exhausted && (f.readAt?.codex ?? 0) >= asked) quotaHit.delete('codex')
   const pct = (n: number | null | undefined) => (n == null ? '?' : Math.round(n) + '%')
   const a = f.agy?.[pool]
   // undefined = not blocked · null = blocked, end unknown · number = blocked until then
   const cached = pool === 'codex' ? (f.codex?.exhausted ? f.codex.until ?? null : undefined)
     : pool === 'vibe' ? (f.vibe?.exhausted ? f.vibe.reset ?? null : undefined)
-    : a?.exhausted ? ((a.fiveHour ?? 0) >= 100 ? a.fiveHourReset : a.weeklyReset) ?? null : undefined
+    : a?.exhausted ? a.until ?? ((a.fiveHour ?? 0) >= 100 ? a.fiveHourReset : a.weeklyReset) ?? null : undefined
   const blocked = cached !== undefined ? cached : quotaHit.get(pool)
   const name = pool === 'codex' ? 'Codex' : pool === 'vibe' ? 'Mistral Vibe' : `AGY ${pool}`
   const free = [

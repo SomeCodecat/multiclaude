@@ -7,7 +7,7 @@
 // Every wallet renders the SAME skeleton (label · bar · pct · status + detail) so
 // they read alike. Cross-platform.
 import { bar, fmtDur, barLine, dateStamp, nfmt, EMPTY, FULL } from '../../scripts/lib/mc.mjs';
-import { codexUsage, claudeUsage, claudeLimits, agyUsage, agyPoolState, vibeUsage, vibeSummary, vibeMoney, piUsage, usdShort } from '../../scripts/lib/wallets.mjs';
+import { codexWallet, claudeUsage, claudeLimits, agyWallet, agyPoolState, vibeUsage, vibeSummary, vibeMoney, piUsage, usdShort } from '../../scripts/lib/wallets.mjs';
 import { refreshUsage as accountsRefresh, snapshot as accountsSnapshot } from '../../scripts/lib/accounts.mjs';
 import { resolveVibeTiers, vibeDate } from '../../scripts/lib/vibe.mjs';
 import { codexCatalog, resolveCodexBands, agyModels, resolveAgyTiers, piModels, resolvePiBands } from '../../scripts/lib/models.mjs';
@@ -23,7 +23,7 @@ p(RULE);
 
 // ── CODEX ──
 p(); p('▌ CODEX  (ChatGPT — separate wallet)');
-const cx = codexUsage();
+const cx = await codexWallet();
 if (!cx.ok) {
   p(barLine('limits', EMPTY, 'n/a', cx.msg));
 } else {
@@ -37,6 +37,8 @@ if (!cx.ok) {
   if (cx.sessionTokens != null) det.push(`session ${nfmt(cx.sessionTokens)} tok`);
   if (cx.credits && cx.credits.has_credits) det.push(`credits ${cx.credits.unlimited ? 'unlimited' : cx.credits.balance}`);
   if (det.length) p('    ' + det.join('  · '));
+  if (cx.source === 'logs') p(`    from the last Codex run — live read failed: ${cx.liveError}`);
+  if (cx.resets) p(`    ${cx.resets.count} free limit reset${cx.resets.count === 1 ? '' : 's'} available${Number.isFinite(cx.resets.expiresAt) ? `, expires in ${fmtDur((cx.resets.expiresAt - Date.now()) / 1000)}` : ''} (use it in Codex)`);
 }
 const cb = resolveCodexBands(codexCatalog());
 if (cb.ok) {
@@ -99,7 +101,7 @@ try {
 // (the Gemini families), claude (Claude Opus/Sonnet + GPT-OSS), argon (Gemini 4 Argon —
 // its own bucket on paid plans). Falls back to the reactive 429-log scan.
 p(); p('▌ AGY  (Antigravity — gemini / claude / argon pools, separate wallet)');
-const ag = agyUsage();
+const ag = await agyWallet();
 if (ag.proactive) {
   const show = (k, short) => {
     const pl = ag.pools[k]; if (!pl) return;

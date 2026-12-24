@@ -384,12 +384,14 @@ async function refreshGrant(text) {
   return { text: JSON.stringify(d) };
 }
 
-function parseUsage(d) {
+export function parseUsage(d) {
   const win = (w) => (w && typeof w.utilization === 'number' ? { pct: w.utilization, resetsAt: w.resets_at ? Date.parse(w.resets_at) : null } : null);
   const scoped = [];
-  for (const lim of Array.isArray(d.limits) ? d.limits : []) {
-    const name = lim?.scope?.model?.display_name;
-    if (name && typeof lim.percent === 'number') scoped.push({ name, pct: lim.percent, resetsAt: lim.resets_at ? Date.parse(lim.resets_at) : null });
+  // A model's weekly window can be a slice of the account's week (Fable: at most 50 % of it); the answer says how big.
+  const shares = new Map((Array.isArray(d.weekly_scoped_shares) ? d.weekly_scoped_shares : []).map((s) => [s?.limit_index, s?.allowance_percent_of_weekly]));
+  for (const [i, lim] of (Array.isArray(d.limits) ? d.limits : []).entries()) {
+    const name = lim?.scope?.model?.display_name, share = shares.get(i);
+    if (name && typeof lim.percent === 'number') scoped.push({ name, pct: lim.percent, resetsAt: lim.resets_at ? Date.parse(lim.resets_at) : null, ...(share > 0 && share <= 100 ? { share } : {}) });
   }
   for (const [k, name] of [['seven_day_opus', 'Opus'], ['seven_day_sonnet', 'Sonnet']]) {
     const w = win(d[k]);
@@ -506,13 +508,17 @@ export function modelsInUse(now = Date.now()) {
 }
 // The model windows auto-switch weighs: `auto.model` (set by hand) plus every
 // model in use that some account has a window of its own for.
+// A model that is used up on every usable account is left out: no switch can bring it back, and it
+// must not stop the switches the other models need.
 export function guardedModels(cfg, inUse = [], accounts = []) {
+  const usable = accounts.filter((a) => a.active || (!a.disabled && !a.dead));
+  const spent = (f) => usable.length > 0 && usable.every((a) => (a.usage?.scoped || []).some((s) => modelFamily(s.name) === f && s.pct >= 99.5));
   const scoped = new Set(accounts.flatMap((a) => (a.usage?.scoped || []).map((s) => modelFamily(s.name))));
   const out = new Set();
   if (cfg?.model) out.add(modelFamily(cfg.model));
   for (const f of inUse) if (scoped.has(f)) out.add(f);
   out.delete(null);
-  return [...out];
+  return [...out].filter((f) => !spent(f));
 }
 
 // The Claude accounts are ONE wallet. Its used % per window is the mean over
@@ -534,7 +540,11 @@ export function pool(accounts) {
 // account that runs dry before its week is over. A week that has not begun (no
 // reset time yet) has 0 % gone. With `model` / `models`, those models' weekly
 // windows count once they start, and the one further ahead decides.
+// All of it in points of the account's WEEK: a model window that is a slice of the week (Fable
+// 50 %) counts by its share, so 10 Fable points are 5 points of the week, not 10.
 const WEEK_MS = 7 * 86400_000;
+const SHARES = { fable: 50 };   // when a usage answer does not say
+export const shareOf = (s) => (s.share ?? SHARES[modelFamily(s.name)] ?? 100) / 100;
 export function weeklyPace(usage, { model = null, models = [], now = Date.now() } = {}) {
   const want = new Set([model, ...models].map(modelFamily).filter(Boolean));
   const one = (w) => {
@@ -547,7 +557,7 @@ export function weeklyPace(usage, { model = null, models = [], now = Date.now() 
   for (const s of usage?.scoped || []) {
     if (!want.has(modelFamily(s.name)) || (s.pct === 0 && !s.resetsAt)) continue;
     const p = one(s);
-    if (p) all.push({ ...p, name: s.name });
+    if (p) all.push({ ...p, ahead: p.ahead * shareOf(s), name: s.name });
   }
   return all.filter(Boolean).sort((p, q) => q.ahead - p.ahead)[0] || null;
 }
@@ -559,13 +569,18 @@ function lines(a, cfg, models = []) {
   const w = [];
   if (u.fiveHour) w.push({ name: '5h', pct: u.fiveHour.pct, line: th5 });
   if (u.sevenDay) w.push({ name: '7d', pct: u.sevenDay.pct, line: thW, resetsAt: u.sevenDay.resetsAt });
-  for (const s of u.scoped || []) if (models.includes(modelFamily(s.name))) w.push({ name: s.name, pct: s.pct, line: thW });
-  const room = w.length ? Math.min(...w.map((x) => x.line - x.pct)) : -Infinity;
-  const fullest = w.length ? Math.max(...w.map((x) => x.pct)) : 100;
-  const tight = w.reduce((m, x) => (!m || x.line - x.pct < m.line - m.pct ? x : m), null);
-  return { room, left: 100 - fullest, tight, weeklyReset: u.sevenDay?.resetsAt || null };
+  for (const s of u.scoped || []) if (models.includes(modelFamily(s.name))) w.push({ name: s.name, pct: s.pct, line: thW, share: shareOf(s) });
+  const roomOf = (x) => (x.line - x.pct) * (x.share ?? 1);
+  const room = w.length ? Math.min(...w.map(roomOf)) : -Infinity;
+  const left = w.length ? Math.min(...w.map((x) => (100 - x.pct) * (x.share ?? 1))) : 0;
+  const tight = w.reduce((m, x) => (!m || roomOf(x) < roomOf(m) ? x : m), null);
+  return { room, left, five: u.fiveHour ? th5 - u.fiveHour.pct : Infinity, tight, weeklyReset: u.sevenDay?.resetsAt || null };
 }
 
+// A switch is not free: every running chat pays its whole context again on the new login. So a move
+// that only evens out the weeks needs a 5h window it can stay in for a while, and once every account
+// is over its lines the login stays until the active one is nearly dry or the gain is clear.
+const STAY_ROOM = 20, DRY = 2, CLEAR_GAIN = 3;
 export function decide(snap, cfgOverride = {}, now = Date.now()) {
   const cfg = { ...snap.config.auto, ...cfgOverride };
   const fresh = (a) => a.usage?.fetchedAt && now - a.usage.fetchedAt < 15 * 60_000;
@@ -594,7 +609,7 @@ export function decide(snap, cfgOverride = {}, now = Date.now()) {
     // 5h window fills. So the login moves to the account furthest behind its pace
     // — the one whose quota would otherwise expire — once the gap is worth a switch.
     const P = weeklyPace(cur.usage, { models, now });
-    const pick = under.filter((x) => x.p && x.l.room > cfg.margin).sort((p, q) => p.p.ahead - q.p.ahead)[0];
+    const pick = under.filter((x) => x.p && x.l.room > cfg.margin && x.l.five >= STAY_ROOM).sort((p, q) => p.p.ahead - q.p.ahead)[0];
     if (P && pick && P.ahead - pick.p.ahead >= cfg.balanceGap)
       return { action: 'switch', to: pick.a.slot, reason: `balance: ${paced(pick.a, pick.p)}, active ${paced(cur, P)} — ${Math.round(P.ahead - pick.p.ahead)} points apart` };
     return { action: 'hold', reason: (P && pick ? `balanced: active ${paced(cur, P)}, ${paced(pick.a, pick.p)} — ${Math.round(P.ahead - pick.p.ahead)} points apart, a switch needs ${cfg.balanceGap}` : `${desc(cur, L)} under its line`) + keptNote };
@@ -615,7 +630,8 @@ export function decide(snap, cfgOverride = {}, now = Date.now()) {
   }
   // Everything is over its lines: go where the most quota is left, but only for a clear gain.
   const best = scored.sort((p, q) => q.l.left - p.l.left)[0];
-  if (best.l.left > L.left && best.l.left >= Math.min(2 * L.left, L.left + 3))
+  const gain = best.l.left - L.left;
+  if (gain >= CLEAR_GAIN || (L.left <= DRY && gain >= 0.5))
     return { action: 'switch', to: best.a.slot, reason: `all accounts at their lines; #${best.a.slot} has ${Math.round(best.l.left)}% left vs ${Math.round(L.left)}%` };
   return { action: 'blocked', reason: `all accounts at their lines (active #${cur.slot} ${Math.round(L.left)}% left)` };
 }

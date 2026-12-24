@@ -70,7 +70,7 @@ function render(s) {
     if (u.fiveHour || u.sevenDay) {
       L.push(`     5h ${bar(u.fiveHour?.pct)} ${pct(u.fiveHour?.pct).padStart(4)}  resets ${until(u.fiveHour?.resetsAt) || '—'}`);
       L.push(`     7d ${bar(u.sevenDay?.pct)} ${pct(u.sevenDay?.pct).padStart(4)}  resets ${until(u.sevenDay?.resetsAt) || '—'}${paceNote(a.pace)}`);
-      for (const sc of u.scoped || []) L.push(`     ${sc.name}: ${pct(sc.pct)}${sc.resetsAt ? `  resets ${until(sc.resetsAt)}` : ''}`);
+      for (const sc of u.scoped || []) L.push(`     ${sc.name}: ${pct(sc.pct)}${A.shareOf(sc) < 1 ? ` of its share (at most ${Math.round(A.shareOf(sc) * 100)}% of the week)` : ''}${sc.resetsAt ? `  resets ${until(sc.resetsAt)}` : ''}`);
     }
     if (u.error) L.push(`     usage: ${u.error}${u.fetchedAt ? ` (showing data from ${age(u.fetchedAt)} ago)` : ''}`);
     else if (u.fetchedAt) L.push(`     (read ${age(u.fetchedAt)} ago)`);
