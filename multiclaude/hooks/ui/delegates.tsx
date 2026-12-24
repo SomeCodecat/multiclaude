@@ -59,11 +59,11 @@ export async function drawDelegates($: EngineInterface, e: PaneRender) {
         {cycle('5', 'Live lines per running job', String(s.tail), ['0', '1', '2', '3', '5'].map(n => ({ value: n, label: n })), x => ({ tail: Number(x) || 0 }))}
         {cycle('6', 'Show Claude subagents', s.claude === false ? 'off' : 'on', onOff, x => ({ claude: x === 'on' }))}
         {cycle('7', 'Wallet rows in the status line', s.statusline === false ? 'off' : 'on', onOff, x => ({ statusline: x === 'on' }))}
-        {cycle('8', 'Shadow Codex, AGY and subagents with pi', s.shadow ? 'on' : 'off', onOff, x => ({ shadow: x === 'on' }))}
-        {cycle('9', 'Parallel shadows', String(shadowParallel(s.shadowParallel)), ['1', '2', '4', '8'].map(n => ({ value: n, label: n })), x => ({ shadowParallel: Number(x) }))}
+        {run.piOn && cycle('8', 'Shadow Codex, AGY and subagents with pi', s.shadow ? 'on' : 'off', onOff, x => ({ shadow: x === 'on' }))}
+        {run.piOn && cycle('9', 'Parallel shadows', String(shadowParallel(s.shadowParallel)), ['1', '2', '4', '8'].map(n => ({ value: n, label: n })), x => ({ shadowParallel: Number(x) }))}
         {cycle('0', 'Subagent steering', s.steer, ['off', 'advise', 'enforce'].map(value => ({ value, label: value })), x => ({ steer: x as Settings['steer'] }))}
         <Text dimColor wrap="wrap">Advise suggests models. Under Fable / Mythos / Opus, enforce defaults to Haiku for read-only agents and Sonnet otherwise.</Text>
-        {s.shadow ? <Text color={run.piReady === false ? 'error' : PI} wrap="wrap">{run.piReady === false
+        {run.piOn && s.shadow ? <Text color={run.piReady === false ? 'error' : PI} wrap="wrap">{run.piReady === false
           ? 'Shadows are on, but pi is not installed or lists no model (pi --list-models): nothing is started.'
           : 'Shadows: every Codex / AGY job (dispatch tool, Bash runner, forwarder) and every Claude subagent also runs once on pi — 1–8 at once per chat (default 1; /multiclaude:shadow parallel N), max(12, 6 × parallel) waiting, a shell in a sandbox (bubblewrap on Linux, or your own sandbox command from pi.json) or, as the weaker fallback, behind the guard (no OS sandbox: logins, pushes, deploys and writes outside the worktree refused), edits only in a throwaway worktree — and both results are recorded. Each shadow is a paid pi run on the self-hosted model. /multiclaude:shadow shows the pairs.'}</Text> : null}
         {run.inHerdr ? <Text color="yellow">Inside herdr: 1, 2 and 7 are on hold. herdr's own panels show the jobs and wallets, so this pane opens only on /delegates and the wallet rows stay hidden (MULTICLAUDE_HERDR=0 turns this off).</Text> : null}
@@ -182,7 +182,7 @@ export async function drawDelegates($: EngineInterface, e: PaneRender) {
       </Box>
       {spentNote ? <Text dimColor>{spentNote}</Text> : null}
       <Text>{' '}</Text>
-      {shown.length === 0 && <Text dimColor>{s.claude === false ? 'No external dispatches yet — the dispatch tool (agy / codex / vibe / pi) lists them here.' : 'No external dispatches yet — dispatches (agy / codex / vibe / pi) and Claude subagents are listed here.'}</Text>}
+      {shown.length === 0 && <Text dimColor>{s.claude === false ? 'No external dispatches yet — the dispatch tool lists them here.' : 'No external dispatches yet — dispatches (agy / codex / vibe / pi) and Claude subagents are listed here.'}</Text>}
       {shown.map((j, i) => {
         const live = isLive(j)
         return (
@@ -211,7 +211,7 @@ export async function drawDelegates($: EngineInterface, e: PaneRender) {
           </Box>
         )
       })}
-      {shown.length > 0 && <Box flexDirection="row">{[...MODEL_LEGEND, ...vibeLegend].map(([name, c]) => (name === 'pi'
+      {shown.length > 0 && <Box flexDirection="row">{[...MODEL_LEGEND.filter(([name]) => run.piOn || name !== 'pi'), ...vibeLegend].map(([name, c]) => (name === 'pi'
         ? <Box flexDirection="row">{PI_LOGO.map(k => <Text color={k}>▪</Text>)}<Text color={c}>{` ${name}  `}</Text></Box>
         : <Text color={c}>{`■ ${name}  `}</Text>))}</Box>}
     </Box>

@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 import { openWallets } from '../loaders'
-import { openPane } from '../state'
-import { HELP_SECTIONS } from './help'
+import { openPane, run } from '../state'
+import { helpSections } from './help'
 import type { HelpRow } from './help'
 import type { PaneRender } from '../state'
 
@@ -32,7 +32,7 @@ export async function drawHelp($: EngineInterface, e: PaneRender) {
         <Text>{'   '}</Text>
         <Button key="wallets" hotkey="w" label="Wallets" plain onPress={() => { void openWallets($).catch(() => undefined) }} />
       </Box>
-      {HELP_SECTIONS.map(([title, rows]) => (
+      {helpSections(!!run.piOn).map(([title, rows]) => (
         <Box key={title} flexDirection="column">
           <Text>{' '}</Text>
           <Text bold>{title}</Text>

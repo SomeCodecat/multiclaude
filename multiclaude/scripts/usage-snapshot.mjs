@@ -22,6 +22,7 @@ import { stamp, fmtDur, inHerdr } from './lib/mc.mjs';
 import { cacheDir as cacheDirOf } from './lib/dirs.mjs';
 import { dirLock, mtimeMs as mtime, publish, readJson, sleep, writeAtomic } from './lib/files.mjs';
 import { tokens } from './lib/format.mjs';
+import { piOn } from './lib/addons.mjs';
 import { codexUsage, codexWallet, codexState, claudeUsage, claudeLimits, agyWallet, agyPoolState, settleFacts, FULL_AT, HOLD_MS, vibeUsage, vibeSummary, vibePct, vibeMoney, piUsage, usdShort } from './lib/wallets.mjs';
 import { refreshPrices } from './lib/prices.mjs';
 import { refreshUsage as accountsRefresh, snapshot as accountsSnapshot } from './lib/accounts.mjs';
@@ -176,9 +177,10 @@ function agyCompact(a) {
   };
   return 'AGY ' + [seg('gemini'), seg('claude'), seg('argon')].filter(Boolean).join(' · ') + (a.stale ? ` (as of ${new Date(a.asOf).toISOString().slice(11, 16)} UTC, /usage unavailable)` : '');
 }
-// pi: no quota to show — an unlimited wallet with its spend. Only when pi is installed or
+// pi (only with its add-on on): no quota to show — an unlimited wallet with its spend. Only when pi is installed or
 // has run this week; the line says trial, so "headroom" never routes work to it (§10).
 function piCompact() {
+  if (!piOn()) { facts.pi = null; return ''; }
   const p = piUsage();
   facts.pi = p;
   if (!p.installed && !p.d7.runs) return '';
@@ -398,7 +400,7 @@ if (isStatusline) {
   }
   // pi has no window, so no bar: ∞ and the spend, longest form that fits (see below).
   const piForms = [];
-  if (f?.pi && (f.pi.installed || f.pi.d7?.runs)) {
+  if (piOn() && f?.pi && (f.pi.installed || f.pi.d7?.runs)) {
     const inf = `${label('pi')} ${c(NAME.pi, '∞')}`, t = f.pi.today || { usd: 0 }, w = f.pi.d7 || { usd: 0 };
     piForms.push(`${inf} ${c(NAME.pi, usdShort(t))}${dim(' today · ')}${c(NAME.pi, usdShort(w))}${dim(' 7d')}`, `${inf} ${c(NAME.pi, usdShort(t))}`, inf);
   }

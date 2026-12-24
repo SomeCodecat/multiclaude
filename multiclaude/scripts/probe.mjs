@@ -23,7 +23,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HOME, which, run, stamp } from './lib/mc.mjs';
-import { codexCatalog, resolveCodexBands, agyModels, agyDownText, resolveAgyTiers, piModels, resolvePiBands } from './lib/models.mjs';
+import { codexCatalog, resolveCodexBands, agyModels, agyDownText, resolveAgyTiers } from './lib/models.mjs';
+import { piOn } from './lib/addons.mjs';
 import { summarize } from './scorecard.mjs';
 import { vibeAccount, resolveVibeTiers, vibeDownText } from './lib/vibe.mjs';
 import { cacheDir } from './lib/dirs.mjs';
@@ -113,8 +114,8 @@ p(`  vibe:  ${vibeState}${vu ? ' · ' + vibeSummary(vu) : ''}`);
 const roles = vibeTiers.filter((m) => m.role).map((m) => `${m.role} ${m.tier}`);
 const more = vibeTiers.length - roles.length;
 seen.vibe = [vibeState, ...(vibeOk ? roles : []), vibeOk && more && `+${more} more`, vu && vibeSummary(vu)].filter(Boolean).join(' · ');
-// pi is optional (a self-hosted model through the pi harness): shown only when installed.
-const piOk = !!which('pi');
+// pi is an add-on (a self-hosted model through the pi harness): shown only when it is on and installed.
+const piOk = piOn() && !!which('pi');
 if (piOk) p('  pi:    present — TRIAL delegate (self-hosted model; coding tasks only, every run judged and graded: orchestrate §10)');
 
 let sp = 'off';
@@ -191,6 +192,7 @@ if (vibeOk && vibeTiers.length) {
 // ── 0.3 pi bands (pi's default model at three efforts: three ids, or one id at three levels — never hardcoded) ──
 let pb = { ok: false };
 if (piOk) {
+  const { piModels, resolvePiBands } = await import('../addons/pi/models.mjs');
   const rows = piModels({ cache: false });
   pb = resolvePiBands(rows);
   if (!pb.ok) {
@@ -199,7 +201,7 @@ if (piOk) {
     if (pb.efforts) p('  pi bands — dispatch({ delegate: "pi", model: <id>, effort: <level>, edit: true })   (one id: the band is the effort)');
     else p('  pi bands — dispatch({ delegate: "pi", model: <id>, edit: true })   (no effort: it is part of the id)');
     p('    read-only pi has no shell (no git, no tests): paste the diff a review needs. If this chat\'s dispatch tool refuses "pi", run');
-    p('    dispatch.mjs pi --model <id> … --job auto in a backgrounded Bash call (orchestrate §10), never the mc-pi agent.');
+    p('    dispatch.mjs pi --model <id> … --job auto in a backgrounded Bash call (orchestrate §10).');
     const same = pb.lo === pb.med && pb.med === pb.hi;
     if (pb.efforts) {
       p(`    lo  = ${pb.lo} @ ${pb.efforts.lo}   (mechanical edits, renames, small clearly-specced fixes)`);

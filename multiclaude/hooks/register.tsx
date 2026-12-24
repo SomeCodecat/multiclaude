@@ -30,9 +30,9 @@ import { MASCOT_HOLD_MS, actorOf, actors, checkInbox, checkMascots, inboxCallEnd
 import { answerOf, cancelJob, enqueueDispatch, extendJob, jobFileStatus, listAllJobs, maybeAutoClose, pump, resultLines, scanRunnerJobs, transcriptOf } from './jobs'
 import type { DispatchInput } from './jobs'
 import { ONBOARDED, ONBOARD_TEXT, PERIOD_ORDER, USAGE_VIEW_KEY, WALLETS, autoSwitchTick, noteModel, openCompanions, openWallets, probeCard, readUsageView, refreshUsage, refreshWallets, runScript, scoreCache, splitArgs, updateUsageView } from './loaders'
-import { NO_SHADOW, READ_ONLY_AGENT, autoReview, checkPi, enqueueShadow, recordReference, reviewJobs, shadowParallel, shadowWaiting, shadowed, shadowedOnce, structuredOut } from './shadows'
+import { NO_SHADOW, PI_OFF, READ_ONLY_AGENT, autoReview, checkPi, enqueueShadow, recordReference, reviewJobs, readAddons, shadowParallel, shadowWaiting, shadowed, shadowedOnce, shadowsOn, structuredOut } from './shadows'
 import { DEFAULT_SETTINGS, SETTINGS_KEY, TAIL_LINES, answers, briefOf, costText, fmtDur, hardKill, isLive, logPush, openPane, patchJob, queue, readJobs, run, running, saveSettings, summary, syncSettings, syncSteer, syncWalletRows, updateJobs, updateSettings, withCost } from './state'
-import { CANCEL_DESCRIPTION, DISPATCH_DESCRIPTION, EXTEND_DESCRIPTION, GRADE_DESCRIPTION, INPUT_SCHEMA, STATUS_DESCRIPTION } from './tools'
+import { CANCEL_DESCRIPTION, EXTEND_DESCRIPTION, STATUS_DESCRIPTION, dispatchDescription, gradeDescription, inputSchema } from './tools'
 import { CAUSES, KINDS } from '../scripts/lib/words.mjs'
 import { shown } from './ui/colors'
 import { HELP, helpText } from './ui/help'
@@ -46,7 +46,14 @@ export const register: Register = on => {
     run.sessionStartedAt = Date.now()
     try { run.mySession = await $.session.id() } catch { run.mySession = '' }
     run.myProject = typeof e.cwd === 'string' ? e.cwd : ''
-    await $.tool.register({ name: 'dispatch', description: DISPATCH_DESCRIPTION, inputSchema: INPUT_SCHEMA, isDeferred: false })
+    // Settings saved in an earlier session, then which add-ons are on: the tool texts depend on it.
+    try {
+      const saved = (await $.store.get(SETTINGS_KEY)) as Partial<Settings> | undefined
+      run.cfg = { ...DEFAULT_SETTINGS, ...(saved && typeof saved === 'object' ? saved : {}) }
+    } catch { run.cfg = DEFAULT_SETTINGS }
+    await updateSettings($, () => run.cfg).catch(() => undefined)
+    await readAddons($)
+    await $.tool.register({ name: 'dispatch', description: dispatchDescription(!!run.piOn), inputSchema: inputSchema(!!run.piOn), isDeferred: false })
     await $.tool.register({
       name: 'dispatch_status', description: STATUS_DESCRIPTION, isDeferred: false,
       inputSchema: {
@@ -62,7 +69,7 @@ export const register: Register = on => {
       inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
     })
     await $.tool.register({
-      name: 'dispatch_grade', description: GRADE_DESCRIPTION, isDeferred: false,
+      name: 'dispatch_grade', description: gradeDescription(!!run.piOn), isDeferred: false,
       inputSchema: {
         type: 'object',
         properties: {
@@ -90,7 +97,7 @@ export const register: Register = on => {
     })
     await $.command.register({
       name: 'delegates',
-      description: 'Open the Delegates pane: live agy / codex / vibe / pi dispatches with model, elapsed time and current step',
+      description: 'Open the Delegates pane: live delegate jobs with model, elapsed time and current step',
       immediate: true,   // opens mid-turn too, without waiting for (or starting) a model turn
       argumentHint: '[settings]',
     })
@@ -104,12 +111,6 @@ export const register: Register = on => {
       description: 'Open the Wallets pane: live Claude (per account) / Codex / AGY usage bars, from the cached snapshot',
       immediate: true,
     })
-    // Pane settings saved in an earlier session.
-    try {
-      const saved = (await $.store.get(SETTINGS_KEY)) as Partial<Settings> | undefined
-      run.cfg = { ...DEFAULT_SETTINGS, ...(saved && typeof saved === 'object' ? saved : {}) }
-    } catch { run.cfg = DEFAULT_SETTINGS }
-    await updateSettings($, () => run.cfg).catch(() => undefined)
     try {
       const uv = (await $.store.get(USAGE_VIEW_KEY)) as Partial<UsageView> | undefined
       if (uv && typeof uv === 'object') await updateUsageView($, v => ({ period: PERIOD_ORDER.includes(uv.period as UsagePeriod) ? uv.period as UsagePeriod : v.period, split: typeof uv.split === 'boolean' ? uv.split : v.split }))
@@ -123,7 +124,7 @@ export const register: Register = on => {
       run.inHerdr = r.exitCode === 0 && r.stdout.trim() === 'herdr'
     } catch { run.inHerdr = false }
     run.mainLabel = (e.cwd ?? '').split(/[\\/]/).filter(Boolean).pop() || 'chat'
-    if (run.cfg.shadow) void checkPi($)
+    if (shadowsOn()) void checkPi($)
     if (run.inHerdr) void checkMascots($)
     if (run.inHerdr) void checkInbox($, e.cwd ?? '')
     if (run.cfg.statusline === false) void syncWalletRows($)   // the flag file follows the saved setting (a cleared cache dir, another machine)
@@ -150,9 +151,9 @@ export const register: Register = on => {
       if (tick % 5 === 0) void maybeAutoClose($).catch(() => undefined)
       if (tick % 5 === 2) void reconcileAgents($).catch(() => undefined)
       if (tick % 5 === 3) void syncSettings($).catch(() => undefined)
-      if (run.cfg.shadow && run.piReady === false && Date.now() >= run.piCheckAt) { run.piCheckAt = Date.now() + 300_000; void checkPi($) }
+      if (shadowsOn() && run.piReady === false && Date.now() >= run.piCheckAt) { run.piCheckAt = Date.now() + 300_000; void checkPi($) }
       if (run.autoReviewAsked && !run.autoReviewBusy) { const a = run.autoReviewAsked; run.autoReviewAsked = null; void autoReview($, a) }
-      else if (run.cfg.shadow && run.cfg.shadowAutoReview !== false && tick % 600 === 120) void autoReview($)
+      else if (shadowsOn() && run.cfg.shadowAutoReview !== false && tick % 600 === 120) void autoReview($)
       if (run.inHerdr && Date.now() >= run.mascotsCheckAt) void checkMascots($)
       if (run.mascotsOn) void publishMascots($, tick % 2 === 0).catch(() => undefined)
       if (run.inboxOn) void publishInbox($).catch(() => undefined)
@@ -182,7 +183,7 @@ export const register: Register = on => {
   // /multiclaude:help: the help pane; as text where no pane can be placed.
   on('command.run', { command: 'multiclaude:help' }, async $ => {
     const opened = await $.ui.open({ id: HELP, title: 'multiclaude help' }).catch(() => ({ isPlaced: false }))
-    return opened.isPlaced ? { text: 'multiclaude help opened in a pane (d Delegates · w Wallets).' } : shown($, { text: helpText() })
+    return opened.isPlaced ? { text: 'multiclaude help opened in a pane (d Delegates · w Wallets).' } : shown($, { text: helpText(!!run.piOn) })
   }).catch(($, e, next) => next(e))
 
   // ── Stats commands answered by the module: the script runs and its output is
@@ -250,6 +251,7 @@ export const register: Register = on => {
   // /multiclaude:shadow review [N] — one AGY job reads the newest pairs and
   // proposes changes to the pi working rules; its answer wakes the chat.
   on('command.run', { command: 'multiclaude:shadow' }, async ($, e) => {
+    if (run.piOn === false) return { text: PI_OFF }
     const args = splitArgs(e.args)
     if (args[0] === 'parallel') {
       if (args.length > 2 || (args.length === 2 && (!/^[+-]?\d+$/.test(args[1]!) || !Number.isFinite(Number(args[1])))))
@@ -322,7 +324,7 @@ export const register: Register = on => {
     setActor(id, { kind: 'subagent', parent: actorOf((e as { agentId?: string }).agentId) ?? 'main', label: row.label, model: row.model, state: 'thinking', detail: row.brief ?? '', ended: null }, $)
     // A pi shadow beside it (setting 8) — not beside a driver that only forwards to a delegate: that job gets its own.
     const type = row.agentType ?? ''
-    if (run.cfg.shadow && run.piReady === true && e.prompt && !shadowedOnce.has(id) && !NO_SHADOW.test(type) && !/^(agy|codex|pi|vibe):/.test(row.label)) {
+    if (shadowsOn() && run.piReady === true && e.prompt && !shadowedOnce.has(id) && !NO_SHADOW.test(type) && !/^(agy|codex|pi|vibe):/.test(row.label)) {
       shadowedOnce.add(id)
       // The chat's project dir, named: the snap and the runner must not depend on the module's own cwd.
       const sid = await enqueueShadow($, { of: id, prompt: String(e.prompt), label: row.label, edit: !READ_ONLY_AGENT.test(type), cwd: run.myProject || undefined, asOf: Date.now() }).catch(() => null)

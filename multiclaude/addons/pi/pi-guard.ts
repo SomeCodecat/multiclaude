@@ -10,7 +10,7 @@
 // Fail closed: a handler that throws blocks the call (pi's rule), and when pi's tool factories cannot
 // be loaded every shell call is refused.
 import os from 'node:os';
-import { blockedCommand, writableAt, writeOutside, guardEnv } from './lib/guard.mjs';
+import { blockedCommand, writableAt, writeOutside, guardEnv } from './guard.mjs';
 
 export default async function guard(pi: any) {
   let cfg: any = {};

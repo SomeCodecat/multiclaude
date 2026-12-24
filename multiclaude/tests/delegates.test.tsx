@@ -142,8 +142,8 @@ test('first run: a one-time notice that nothing was changed, until /multiclaude:
   expect(toasts.some(t => /changed nothing/.test(t))).toBe(false)
 })
 
-const ENGINE = (on: Parameters<Parameters<typeof test>[1]>[1], opened: string[] = [], stored: Record<string, unknown> = {}, noRun = false, toasts: string[] = [], ownClock = false) => {
-  on('tool.register', (_, e) => ({ value: { tool: `mcp__multiclaude__${e.name}` } }))
+const ENGINE = (on: Parameters<Parameters<typeof test>[1]>[1], opened: string[] = [], stored: Record<string, unknown> = {}, noRun = false, toasts: string[] = [], ownClock = false, tools: string[] = []) => {
+  on('tool.register', (_, e) => { tools.push(JSON.stringify([e.name, e.description, e.inputSchema])); return { value: { tool: `mcp__multiclaude__${e.name}` } } })
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   if (!noRun) on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
@@ -983,18 +983,20 @@ test('the Delegates pane has a scorecard view: t opens it from scorecard.mjs --j
 })
 
 // ── shadows (setting 8): a pi run beside every agent, for the record only ──
-const SHADOW_ENGINE = (on: Parameters<Parameters<typeof test>[1]>[1], o: { stored?: Record<string, unknown>; ready?: boolean; review?: string; clock?: boolean } = {}) => {
+const SHADOW_ENGINE = (on: Parameters<Parameters<typeof test>[1]>[1], o: { stored?: Record<string, unknown>; ready?: boolean; review?: string; clock?: boolean; pi?: boolean; switchedOn?: boolean } = {}) => {
   const ran: { argv: string[]; stdin?: string }[] = []
   const spawned: string[][] = []
   const submitted: string[] = []
   const toasts: string[] = []
-  ENGINE(on, [], o.stored ?? {}, true, toasts, !!o.clock)
+  const tools: string[] = []
+  ENGINE(on, [], o.stored ?? {}, true, toasts, !!o.clock, tools)
   on('prompt.submit', (_, e) => { submitted.push(e.text); return { text: e.text } })
   on('process.run', (_, e) => {
     ran.push({ argv: [...e.argv], stdin: e.init?.stdin == null ? undefined : String(e.init.stdin) })
     const a = e.argv.join(' ')
     const isReady = /shadow\.mjs ready$/.test(a)
-    const stdout = isReady ? 'pi: ready — lo l · med m · hi h\n'
+    const stdout = /addons\.mjs start/.test(a) ? JSON.stringify({ pi: o.pi !== false, switchedOn: !!o.switchedOn })
+      : isReady ? 'pi: ready — lo l · med m · hi h\n'
       : a === 'git rev-parse HEAD' ? '0123456789abcdef0123456789abcdef01234567\n'
       : / snap( |$)/.test(a) && /shadow\.mjs/.test(a) ? '{"commit":"0123456789abcdef0123456789abcdef01234567","head":"fedcba9876543210fedcba9876543210fedcba98","snapshot":true}\n'
       : a.includes('review-prompt') ? (o.review ?? 'NO_PAIRS in the last 30d: a pair needs a shadow that ran\n')
@@ -1002,7 +1004,7 @@ const SHADOW_ENGINE = (on: Parameters<Parameters<typeof test>[1]>[1], o: { store
       : /shadow\.mjs/.test(a) ? '[multiclaude shadow] 3 shadow runs in the last 7d, 2 with the real agent\'s result\n' : ''
     return { value: { exitCode: isReady && o.ready === false ? 1 : 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
-  return { ran, spawned, submitted, toasts }
+  return { ran, spawned, submitted, toasts, tools }
 }
 const flag = (argv: string[], name: string) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined)
 const until = async (ok: () => boolean) => { for (let i = 0; i < 200 && !ok(); i++) await new Promise(r => setTimeout(r, 5)) }
@@ -1098,6 +1100,37 @@ test('shadow parallel shows, saves, clamps integers and rejects malformed argume
     stored.settings = { shadowParallel: input }
     expect(await command('parallel')).toContain(`up to ${slots} at once`)
   }
+})
+
+test('with the pi add-on off nothing the module shows or offers names pi or shadows', async ($, on) => {
+  const { toasts, spawned, tools } = SHADOW_ENGINE(on, { pi: false, stored: { settings: { shadow: true } } })
+  on('process.spawn', async function* (_, e) {
+    spawned.push([...e.argv])
+    yield { stream: 'stderr' as const, text: '[dispatch codex model=gpt-test status=SUCCESS tokens=100 dur=2.0s]\n' }
+    return { value: { code: 0, signal: null } }
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'mcp__multiclaude__dispatch', delegate: 'codex', prompt: 'task', label: 'one' } as never)
+  await until(() => spawned.length > 0)
+  const shown = [...tools, ...toasts]
+  await $.command.run({ command: 'delegates', args: 'settings' })
+  for (const requestId of ['delegates', 'multiclaude-help', 'wallets']) {
+    const ui = await $.ui.mount({ ...PANE, requestId, surface: 'terminal' })
+    for (const t of await ui.findAll({ type: 'Text' })) shown.push(t.text ?? '')
+    for (const b of await ui.findAll({ type: 'Button' })) shown.push(b.text ?? '')
+    await ui.unmount()
+  }
+  expect(tools.length).toBeGreaterThan(3)
+  expect(shown.filter(t => /\bpi\b|shadow/i.test(t))).toEqual([])
+  expect(spawned.length).toBe(1)   // shadows are switched on in the settings, the add-on is not: no shadow run
+  expect((await $.command.run({ command: 'multiclaude:shadow', args: '' })).text).toMatch(/add-on, and it is off/)
+})
+
+test('the first start after an update says once that pi stays on, and offers it', async ($, on) => {
+  const { toasts, tools } = SHADOW_ENGINE(on, { switchedOn: true })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  expect(toasts.filter(t => /stay on/.test(t)).length).toBe(1)
+  expect(tools[0]).toContain('"pi"')
 })
 
 test('settings key 9 shows non-preset parallel values and cycles 1, 2, 4, 8', async ($, on) => {

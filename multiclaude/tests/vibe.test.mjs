@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { vibeCatalog, findVibeModel, resolveVibeTiers, vibeEffort, vibePython, vibeAccount, vibeBudgetLog } from '../scripts/lib/vibe.mjs';
 import { VIBE_HOLD_MS } from '../scripts/lib/wallets.mjs';
-import { pairUp } from '../scripts/lib/shadow.mjs';
+import { pairUp } from '../addons/pi/shadow.mjs';
 
 const unix = process.platform !== 'win32';
 const scripts = fileURLToPath(new URL('../scripts/', import.meta.url));

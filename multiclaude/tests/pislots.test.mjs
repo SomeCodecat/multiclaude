@@ -1,11 +1,11 @@
-// node --test tests/pislots.test.mjs — the machine-wide limit on pi runs at once (lib/pislots.mjs):
+// node --test tests/pislots.test.mjs — the machine-wide limit on pi runs at once (addons/pi/pislots.mjs):
 // who may start, dead and stale entries, a real job ahead of a shadow, the limit from env / config.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readdirSync, utimesSync, rmSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { mayStart, readSlots, acquireSlot, slotLimit, setSlotLimit, DEFAULT_LIMIT } from '../scripts/lib/pislots.mjs';
+import { mayStart, readSlots, acquireSlot, slotLimit, setSlotLimit, DEFAULT_LIMIT } from '../addons/pi/pislots.mjs';
 
 const tmp = (t) => {
   const d = mkdtempSync(path.join(os.tmpdir(), 'mc-slots-'));

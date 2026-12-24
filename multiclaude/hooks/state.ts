@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, MatchedEvent } from 'claude-code'
 import type { Job, Settings, View, UsagePeriod } from '../types'
-import { checkPi } from './shadows'
+import { checkPi, readAddons } from './shadows'
 import { usd as dollars } from '../scripts/lib/format.mjs'
 
 /** What a pane's drawing gets. */
@@ -38,7 +38,7 @@ export async function saveSettings($: EngineInterface, patch: Partial<Settings>)
   } finally { run.settingsSaving-- }
   if ('statusline' in patch) await syncWalletRows($)
   if ('steer' in patch) await syncSteer($)
-  if (patch.shadow) { run.piReady = null; void checkPi($) }
+  if (patch.shadow) { run.piOn ??= true; run.piReady = null; void checkPi($) }
 }
 // Each session holds its own copy of the settings and the store is the one thing they share, so the
 // copy is read again every few seconds (the runner tick). Without it a setting changed in one chat —
@@ -54,7 +54,7 @@ export async function syncSettings($: EngineInterface) {
   const shadowOn = !!next.shadow && !run.cfg.shadow
   run.cfg = next
   await update($, settings, () => run.cfg).catch(() => undefined)
-  if (shadowOn) { run.piReady = null; void checkPi($) }   // asked here, in the tick: never inside a tool.call hook
+  if (shadowOn) { run.piReady = null; void readAddons($).then(() => checkPi($)) }   // asked here, in the tick: never inside a tool.call hook
 }
 // Setting 7 lives outside the module too: the status-line script reads a flag file
 // (statusline.off in the cache dir), so Claude Code's statusLine and ccstatusline's
@@ -209,6 +209,7 @@ export const run = {
   // ends with that hook, and a review takes minutes.
   autoReviewAsked: null as string[] | null,
   shadowLive: 0,
+  piOn: null as boolean | null,   // the pi add-on (scripts/lib/addons.mjs): only `true` shows pi; null = not known, which blocks no typed command
   piReady: null as boolean | null,
   piCheckAt: 0,   // a "not ready" is asked again every 5 minutes: pi installed, or logged in, after the session began
   shadowCount: 0,

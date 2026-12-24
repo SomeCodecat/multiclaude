@@ -1,6 +1,6 @@
 // How the runner starts pi — the user's own choice, never the plugin's. One file per machine,
 // <config>/multiclaude/pi.json (XDG config dir; %APPDATA%\multiclaude on Windows), beside the
-// `parallel` key lib/pislots.mjs reads:
+// `parallel` key addons/pi/pislots.mjs reads:
 //
 //   {
 //     "command":   ["pi"],              // argv the runner starts pi with: a wrapper (`["mywrap", "pi"]`),
@@ -22,7 +22,7 @@
 // MULTICLAUDE_SHADOW_SHELL (auto | sandbox | guard | off). The catalog reads (`pi --list-models`) keep
 // plain `pi`: a wrapper is for the runs.
 import { configFile } from './pislots.mjs';
-import { readJson } from './files.mjs';
+import { readJson } from '../../scripts/lib/files.mjs';
 
 const SHELL_MODES = ['auto', 'sandbox', 'guard', 'off'];
 const words = (v) => {

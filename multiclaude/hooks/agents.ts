@@ -12,7 +12,7 @@ export function orchestrateAsked($: EngineInterface) {
 }
 
 // ── Claude subagents (Agent tool) as rows beside the delegates ──
-// The mc-agy / mc-codex / mc-pi / mc-vibe forwarders are skipped: their runner job is already the row.
+// The mc-agy / mc-codex / mc-vibe forwarders are skipped: their runner job is already the row.
 // A subagent that calls dispatch (a workflow node / driver) folds into that job's row.
 export const FORWARDER = /^(?:multiclaude:)?mc-(agy|codex|pi|vibe)$/
 export const topFamily = (parent: string | null | undefined) =>

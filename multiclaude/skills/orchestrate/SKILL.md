@@ -353,7 +353,7 @@ and a bucket to avoid once the hook line shows it near its cap.
    error) · 2 bad usage (unknown id, agy prompt over ~120 KB) · 3 agy DENIED
    (needs `--edit`) · 124 timeout · 130 cancelled.
 
-3. **Fallback forwarders — `multiclaude:mc-agy` / `multiclaude:mc-codex` / `multiclaude:mc-vibe` / `multiclaude:mc-pi`.**
+3. **Fallback forwarders — `multiclaude:mc-agy` / `multiclaude:mc-codex` / `multiclaude:mc-vibe`.**
    Thin Haiku drivers that make exactly one Bash call to the same runner. Use
    them ONLY where the `dispatch` tool isn't listed (a host that doesn't load
    plugin modules) and you cannot background a Bash call yourself. A listed
@@ -857,7 +857,7 @@ dispatch({ delegate: "pi", model: "<probe id for the band>", edit: true,
 ```
 
 If this conversation's `dispatch` refuses `"pi"` (a tool list older than the
-plugin, §2 path 1), run the same job by path 2 — never through `mc-pi`:
+plugin, §2 path 1), run the same job by path 2:
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/dispatch.mjs" pi --model <probe id> --edit \

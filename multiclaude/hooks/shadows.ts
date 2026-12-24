@@ -5,7 +5,7 @@ import { briefOf, run, shortId, updateJobs } from './state'
 import type { Pending } from './state'
 
 // ── shadows: a pi run of a task another agent is doing for real, recorded and never used
-// (scripts/lib/shadow.mjs, /multiclaude:shadow). 1–8 at once per chat (default 1), with
+// (addons/pi/shadow.mjs, /multiclaude:shadow). 1–8 at once per chat (default 1), with
 // max(12, 6 × parallel) waiting, and silent. Off unless setting 8
 // is on and pi resolves its bands (asked in the background: session.start, the toggle).
 export const shadowQueue: Pending[] = []
@@ -39,6 +39,17 @@ export const structuredOut = new Map<string, string>()
 // earlier turns: pi ran such pokes for 500–1100 s each (2026-11-14), and their reference replaced the
 // first turn's in the pair. Only the first spawn of an id is shadowed.
 export const shadowedOnce = new Set<string>()
+export const PI_OFF = 'pi and shadow runs are an add-on, and it is off. Switch it on with: node "<plugin folder>/scripts/addons.mjs" pi on — then restart Claude Code.'
+export const shadowsOn = () => run.piOn === true && !!run.cfg.shadow
+// Which add-ons are on. The first start of 3.0 switches pi on by itself where it was used before, and says so once.
+export async function readAddons($: EngineInterface) {
+  try {
+    const r = await $.process.run(['node', `${$.plugin.root}/scripts/addons.mjs`, 'start', ...(run.cfg.shadow ? ['--shadows'] : [])], { timeoutMs: 5_000 })
+    const a = JSON.parse(r.stdout) as { pi?: boolean; switchedOn?: boolean }
+    run.piOn = a.pi === true
+    if (a.switchedOn) $.ui.toast('multiclaude: pi and shadow runs are an add-on now. You used them before, so they stay on.')
+  } catch { run.piOn = run.cfg.shadow ? true : null }   // no answer: whoever has shadows on uses pi
+}
 export async function checkPi($: EngineInterface) {
   try {
     const r = await $.process.run(['node', `${$.plugin.root}/scripts/shadow.mjs`, 'ready'], { timeoutMs: 60_000 })
@@ -61,7 +72,7 @@ export const READ_ONLY_AGENT = /^(Explore|Plan|mythos-review)$/
 // `asOf` (ms): when the real agent got the task — the runner binds the task's scratchpad files as they were then.
 export type ShadowOf = { of: string; prompt: string; label: string; edit: boolean; cwd?: string; base?: string | null; asOf?: number; deadline?: number }
 export async function enqueueShadow($: EngineInterface, s: ShadowOf): Promise<string | null> {
-  if (!run.cfg.shadow || run.piReady !== true || !s.prompt.trim() || s.prompt.length > SHADOW_PROMPT_MAX || shadowQueue.length >= shadowWaiting()) return null
+  if (!shadowsOn() || run.piReady !== true || !s.prompt.trim() || s.prompt.length > SHADOW_PROMPT_MAX || shadowQueue.length >= shadowWaiting()) return null
   const id = shortId()
   const band = shadowBand(run.shadowCount++)
   const label = `shadow · ${s.label}`.slice(0, 60)
@@ -104,7 +115,7 @@ export async function recordReference($: EngineInterface, rec: Record<string, un
 }
 export async function claimShadowRequests($: EngineInterface) {
   const room = shadowWaiting() - shadowQueue.length
-  if (run.claiming || !run.cfg.shadow || run.piReady !== true || room <= 0 || !run.jobsDir) return
+  if (run.claiming || !shadowsOn() || run.piReady !== true || room <= 0 || !run.jobsDir) return
   run.claiming = true
   try {
     const r = await $.process.run(['node', `${$.plugin.root}/scripts/shadow.mjs`, 'claim', '--jobs-dir', run.jobsDir, '--max', String(room),

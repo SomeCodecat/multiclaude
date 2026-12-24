@@ -10,7 +10,8 @@ import { bar, fmtDur, barLine, dateStamp, nfmt, EMPTY, FULL } from '../../script
 import { codexWallet, claudeUsage, claudeLimits, agyWallet, agyPoolState, vibeUsage, vibeSummary, vibeMoney, piUsage, usdShort } from '../../scripts/lib/wallets.mjs';
 import { refreshUsage as accountsRefresh, snapshot as accountsSnapshot } from '../../scripts/lib/accounts.mjs';
 import { resolveVibeTiers, vibeDate } from '../../scripts/lib/vibe.mjs';
-import { codexCatalog, resolveCodexBands, agyModels, resolveAgyTiers, piModels, resolvePiBands } from '../../scripts/lib/models.mjs';
+import { codexCatalog, resolveCodexBands, agyModels, resolveAgyTiers } from '../../scripts/lib/models.mjs';
+import { piOn } from '../../scripts/lib/addons.mjs';
 
 const RULE = '═'.repeat(56);
 const out = [];
@@ -157,8 +158,8 @@ if (vu) {
 }
 
 // ── PI (optional; no quota — the wallet is unlimited, so the figure is spend) ──
-const pu = piUsage();
-if (pu.installed || pu.d7.runs) {
+const pu = piOn() ? piUsage() : null;
+if (pu && (pu.installed || pu.d7.runs)) {
   p(); p('▌ PI  (trial delegate — your own provider, no quota)');
   const spent = (b) => `${usdShort(b)} · ${b.runs} run${b.runs === 1 ? '' : 's'} · ${nfmt(b.tokens)} tok`;
   p(barLine('limit', EMPTY, '∞', 'unlimited — no window to fill'));
@@ -167,6 +168,7 @@ if (pu.installed || pu.d7.runs) {
   p('    $ = what the provider reported per run; ≈ = tokens at API list price, not a bill');
   if (!pu.installed) p('    pi CLI not found on this machine (runs above are from the run log)');
   else {
+    const { piModels, resolvePiBands } = await import('../../addons/pi/models.mjs');
     const pb = resolvePiBands(piModels());
     if (pb.ok) {
       p('    bands (pi\'s default model at three efforts — see probe.mjs):');

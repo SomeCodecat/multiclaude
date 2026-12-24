@@ -10,8 +10,8 @@
 // same way, and each writes its entry before it reads, so two waiters never both take the last slot.
 import { readdirSync, unlinkSync, mkdirSync, utimesSync } from 'node:fs';
 import path from 'node:path';
-import { cacheDir, configDir } from './dirs.mjs';
-import { mtimeMs, readJson, sleep, writeAtomic } from './files.mjs';
+import { cacheDir, configDir } from '../../scripts/lib/dirs.mjs';
+import { mtimeMs, readJson, sleep, writeAtomic } from '../../scripts/lib/files.mjs';
 
 export const DEFAULT_LIMIT = 2;
 export const MAX_LIMIT = 16;

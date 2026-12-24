@@ -1,4 +1,4 @@
-// node --test tests/shadow.test.mjs — shadow runs: the record library (scripts/lib/shadow.mjs),
+// node --test tests/shadow.test.mjs — shadow runs: the record library (addons/pi/shadow.mjs),
 // the runner flags behind them (scripts/dispatch.mjs --shadow-of / --reference / --band, with a
 // fake `pi` on PATH) and the reader (scripts/shadow.mjs).
 import { test } from 'node:test';
@@ -8,8 +8,8 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
-import { sandboxReady, sandboxArgs, sandboxEnv, scratchPaths, freezeScratch } from '../scripts/lib/sandbox.mjs';
-import { buildRecord, pairUp, summarize, reviewPrompt, piRules, rulesHash, extraPiRules, writeRecord, readRecords, recordsFile, autoReviewPlan, parseJudge, judgePrompt, judgeOn, judgeCeiling, JUDGE_STOP_CAUSES } from '../scripts/lib/shadow.mjs';
+import { sandboxReady, sandboxArgs, sandboxEnv, scratchPaths, freezeScratch } from '../addons/pi/sandbox.mjs';
+import { buildRecord, pairUp, summarize, reviewPrompt, piRules, rulesHash, extraPiRules, writeRecord, readRecords, recordsFile, autoReviewPlan, parseJudge, judgePrompt, judgeOn, judgeCeiling, JUDGE_STOP_CAUSES } from '../addons/pi/shadow.mjs';
 import { writeRating, readRatings, ratingsFile, parseVerdicts } from '../scripts/lib/ratings.mjs';
 import { CAUSES, KINDS, causeOf, kindOf, NOT_MODEL } from '../scripts/lib/words.mjs';
 import { treeSnap, patchBetween, snapCommit, SNAP_SUBJECT } from '../scripts/lib/snap.mjs';
@@ -802,7 +802,7 @@ test('shadow.mjs claim: this chat\'s fresh requests only, at most --max, each ta
   assert.deepEqual(claim('--session', 's1'), []);
 });
 
-// ── the sandboxed shell (lib/sandbox.mjs) ──
+// ── the sandboxed shell (addons/pi/sandbox.mjs) ──
 test('sandbox: $HOME is an allowlist, credentials and agent sockets are out, the worktree is the one writable place', () => {
   const home = '/home/u';
   const a = sandboxArgs({ cwd: '/home/u/dev/x', writable: ['/w/tree'], home, uid: 1234, env: {} }).join(' ');
@@ -897,7 +897,7 @@ test('no bwrap: a read-only shadow gets the guarded shell in a throwaway worktre
   assert.match(r.stderr, /running in worktree .*shadow-wt/);
   assert.match(r.stderr, /· no-edit · guarded shell — weaker: no OS sandbox · rules [0-9a-f]{8} · tools read,grep,find,ls,bash ·/);
   const { argv, cwd, guard, secret } = s.seen();
-  assert.ok(argv.includes(path.join(path.dirname(RUNNER), 'pi-guard.ts')), argv.join(' '));
+  assert.ok(argv.includes(path.join(path.dirname(RUNNER), '..', 'addons', 'pi', 'pi-guard.ts')), argv.join(' '));
   assert.equal(secret, null, 'a token outside the allowlist does not reach pi');
   const g = JSON.parse(guard);
   assert.equal(g.commands, true);

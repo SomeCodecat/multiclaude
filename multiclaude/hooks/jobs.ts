@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 import type { Job } from '../types'
-import { SHADOW_PROMPT_MAX, claimShadowRequests, enqueueShadow, reviewJobs, shadowParallel, shadowQueue, shadowWaiting } from './shadows'
+import { SHADOW_PROMPT_MAX, claimShadowRequests, enqueueShadow, reviewJobs, shadowParallel, shadowQueue, shadowWaiting, shadowsOn } from './shadows'
 import { CANCEL_GRACE_MS, MAX_RUNNING, PANE, TAIL_LINES, WAKE_INLINE_CHARS, answers, autoOpen, briefOf, delegateOf, fmtDur, hardKill, isLive, jobModel, logPush, logs, openPane, otherDir, patchJob, poolOf, queue, readCleared, readJobs, run, running, shortId, stripStamp, updateCleared, updateJobs } from './state'
 import type { Delegate, Pending, RunnerMeta } from './state'
 
@@ -392,7 +392,7 @@ export async function enqueueDispatch($: EngineInterface, input: DispatchInput):
   if (delegate === 'pi' && input.maxSteps != null) argv.push('--max-steps', String(Math.max(0, Math.round(input.maxSteps))))
   if (delegate === 'pi' && input.checkpoint != null) argv.push('--checkpoint', String(Math.max(0, Math.round(input.checkpoint))))
   if (delegate === 'agy' && input.fallback) argv.push('--fallback', String(input.fallback))
-  const shadowIt = !!input.shadow && delegate !== 'pi' && delegate !== 'vibe' && !!run.cfg.shadow && run.piReady === true && prompt.length <= SHADOW_PROMPT_MAX && shadowQueue.length < shadowWaiting()
+  const shadowIt = !!input.shadow && delegate !== 'pi' && delegate !== 'vibe' && shadowsOn() && run.piReady === true && prompt.length <= SHADOW_PROMPT_MAX && shadowQueue.length < shadowWaiting()
   if (shadowIt) argv.push('--reference')
 
   const job: Job = {

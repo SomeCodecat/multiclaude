@@ -11,7 +11,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
-import { piRules, rulesHash } from '../scripts/lib/shadow.mjs';
+import { piRules, rulesHash } from '../addons/pi/shadow.mjs';
 
 const RUNNER = fileURLToPath(new URL('../scripts/dispatch.mjs', import.meta.url));
 const unix = process.platform !== 'win32';   // the fake CLI is a shebang script
@@ -338,7 +338,7 @@ test('--cancel <id> stops a running job from another process: the runner ends it
 });
 
 // ── the effort: part of the id, or `pi --thinking` ──
-const M = await import('../scripts/lib/models.mjs');
+const M = await import('../addons/pi/models.mjs');
 const rows = (...ids) => ids.map(([id, thinking]) => ({ provider: 'local', id, thinking }));
 
 test('bands: ids that carry the effort are the bands; one thinking id is the three bands at three levels', () => {

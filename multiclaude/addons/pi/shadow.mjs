@@ -17,12 +17,12 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { configDir } from './dirs.mjs';
-import { appendCapped, dirLock, readJsonl } from './files.mjs';
-import { median } from './format.mjs';
-import { shadowDir } from './ratings.mjs';
-import { CAUSES, KINDS, causeOf, kindOf, notModel } from './words.mjs';
-import { clean, scrub } from './scrub.mjs';
+import { configDir } from '../../scripts/lib/dirs.mjs';
+import { appendCapped, dirLock, readJsonl } from '../../scripts/lib/files.mjs';
+import { median } from '../../scripts/lib/format.mjs';
+import { shadowDir } from '../../scripts/lib/ratings.mjs';
+import { CAUSES, KINDS, causeOf, kindOf, notModel } from '../../scripts/lib/words.mjs';
+import { clean, scrub } from '../../scripts/lib/scrub.mjs';
 
 export const recordsFile = (env = process.env) => path.join(shadowDir(env), 'records.jsonl');
 // Extra working rules for every pi run, one `- rule` per line: the file the tuning writes to.
@@ -53,9 +53,9 @@ const PI_SHADOW_RULES = [
 const piExtraToolRules = (names) => [
   `- You also have these tools: ${names.join(', ')}. Use them to look things up — documentation, release notes, versions, error messages — instead of guessing, and name your sources in the final report. Reading is all they are for: never use one to send, post, sign in or change anything elsewhere.`,
 ];
-// The working rules of one pi run, in order. The user's own rules (pi-rules.md, lib/shadow.mjs)
+// The working rules of one pi run, in order. The user's own rules (pi-rules.md, addons/pi/shadow.mjs)
 // come last: that file is where rules tuned on the shadow records go.
-// `sandbox`: how the shell is held in (lib/sandbox.mjs shellTier) — 'bwrap' / 'custom' (true = 'bwrap',
+// `sandbox`: how the shell is held in (addons/pi/sandbox.mjs shellTier) — 'bwrap' / 'custom' (true = 'bwrap',
 // the old form) or 'guard'.
 export const piRules = ({ edit, shell, shadow, sandbox = false, extraTools = [] }, env = process.env) => [
   ...PI_RULES,
@@ -78,7 +78,7 @@ const PI_NO_EDIT_RULES = [
 const PI_READ_SHELL_RULES = [
   '- This run is read-only: your tools are read, grep, find, ls and bash, and there is no edit tool. Use the shell to look things up and check them (git log/diff/show, a test or build run, `--help`, a registry query); describe needed changes in your final report.',
 ];
-// A shadow's shell runs in a sandbox (lib/sandbox.mjs). Saying so up front keeps pi from spending its
+// A shadow's shell runs in a sandbox (addons/pi/sandbox.mjs). Saying so up front keeps pi from spending its
 // steps on a login or a deploy that cannot work there.
 const PI_SANDBOX_RULES = [
   '- Your shell runs in a sandbox: files are read-only except the working directory and /tmp, and there are no credentials — no ssh (no ~/.ssh, no agent, no control sockets), no git push, no API tokens, no docker, no sudo. The network is there for looking things up (package registries, release pages, image tags). A command that needs a login or a remote host fails, and so does any script that wraps one (an access helper, ansible): the first such failure is final — do not work around it and do not look into why. When the task needs a live host\'s state, answer from the repository (inventory, configs, roles, runbooks) and the files the task names, and say in your final report which commands you would have run and what you could not check.',
@@ -89,7 +89,7 @@ const PI_SANDBOX_RULES = [
 const PI_BWRAP_GIT_RULES = [
   '- The working directory is a copy of the repository as the real agent had it, uncommitted files included. git status, diff, log and show work; git add, commit, stash, checkout and reset fail (the repository is read-only) — compare with `git diff` and edit the files directly.',
 ];
-// No OS sandbox (lib/guard.mjs): the shell runs with the user's own rights, and a filter refuses what
+// No OS sandbox (addons/pi/guard.mjs): the shell runs with the user's own rights, and a filter refuses what
 // would reach out. The model is told the same limits, and that a refusal is final.
 const PI_GUARD_RULES = [
   '- Your shell runs with a guard, not a sandbox: commands that log in, deploy, push, publish or change a remote system (ssh, ansible, git push, docker, kubectl, cloud CLIs, a curl that sends data, sudo) are refused, and so are writes outside the working directory and the temp dir. The network is there for looking things up (package registries, release pages, image tags). When the guard refuses a command, do not try another way around it (no python -c, no script): say in your final report what you could not check.',

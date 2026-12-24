@@ -18,6 +18,7 @@ import { vibeLabels } from './lib/vibe.mjs';
 import { writeRating } from './lib/ratings.mjs';
 import { causeOf, CAUSES, notModel } from './lib/words.mjs';
 import { cacheDir } from './lib/dirs.mjs';
+import { piOn } from './lib/addons.mjs';
 import { appendCapped, readJson, readJsonl as lines } from './lib/files.mjs';
 import { median, pad, parsePeriod, tokens as k, usd } from './lib/format.mjs';
 
@@ -186,7 +187,7 @@ if (isMain) {
       tokens: run.tokens ?? null, dur: run.dur ?? null, steps: run.steps ?? null, cost: run.cost ?? null, task: run.task || null, session: run.session || null,
     };
     appendCapped(GRADES, JSON.stringify(rec));
-    // The cache copy above is the scorecard's; the rating is also kept for good, next to the recorded run (lib/shadow.mjs).
+    // The cache copy above is the scorecard's; the rating is also kept for good, next to the recorded run (addons/pi/shadow.mjs).
     const kept = writeRating({ ts: rec.gradedAt, job, pair: run.shadowOf || job, delegate: run.delegate, model: run.model, rules: run.rules || null, grade, by: 'orchestrator', note: rec.note, gates: rec.gates, vs: rec.vs, kind: rec.kind, cause: rec.cause, label: rec.label, task: rec.task, status: rec.status, tokens: rec.tokens, dur: rec.dur, steps: rec.steps, cost: rec.cost });
     const again = lines(GRADES).filter((g) => g.job === job).length > 1;
     const sum = build(lines(RUNS), lines(GRADES), { delegate: run.delegate }).rows.find((r) => r.model === run.model);
@@ -204,7 +205,9 @@ if (isMain) {
     else if (parsePeriod(a)) since = a;
     else fail(`scorecard: unknown argument ${a}\nusage: scorecard.mjs [today|24h|7d|30d|all] [--delegate <d>] [--json] | grade <job> <pass|rework|fail> …`);
   }
-  const r = build(lines(RUNS), lines(GRADES), { sinceMs: parsePeriod(since).sinceMs, delegate });
+  // pi's runs only with its add-on on, or when asked for by name.
+  const shown = piOn() || delegate ? lines(RUNS) : lines(RUNS).filter((x) => x.delegate !== 'pi');
+  const r = build(shown, lines(GRADES), { sinceMs: parsePeriod(since).sinceMs, delegate });
   if (json) { process.stdout.write(JSON.stringify({ since, rules: RULES, ...r }) + '\n'); process.exit(0); }
 
   const pct = (n, d) => (d ? `${Math.round((n / d) * 100)}%` : '–');

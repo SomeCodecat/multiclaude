@@ -1,13 +1,13 @@
-// The guard (lib/guard.mjs) — the weaker shadow-shell fallback without an OS sandbox — and the
-// user's pi start config (lib/piconfig.mjs) with the tier it picks (lib/sandbox.mjs shellTier).
+// The guard (addons/pi/guard.mjs) — the weaker shadow-shell fallback without an OS sandbox — and the
+// user's pi start config (addons/pi/piconfig.mjs) with the tier it picks (addons/pi/sandbox.mjs shellTier).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { blockedCommand, writeOutside, writableAt, guardEnv, segments } from '../scripts/lib/guard.mjs';
-import { piConfig } from '../scripts/lib/piconfig.mjs';
-import { shellTier, sandboxEnv } from '../scripts/lib/sandbox.mjs';
+import { blockedCommand, writeOutside, writableAt, guardEnv, segments } from '../addons/pi/guard.mjs';
+import { piConfig } from '../addons/pi/piconfig.mjs';
+import { shellTier, sandboxEnv } from '../addons/pi/sandbox.mjs';
 
 test('guard: commands that log in, deploy, push or send are refused, also wrapped or nested', () => {
   for (const c of [

@@ -21,7 +21,7 @@ import { accessSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, 
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
-import { which } from './mc.mjs';
+import { which } from '../../scripts/lib/mc.mjs';
 import { guardEnv } from './guard.mjs';
 
 // $HOME entries bound back read-only, when they exist. Everything else in $HOME is hidden.
@@ -35,7 +35,7 @@ const HOME_WRITE = ['.pi/agent', '.local/share/billion-context'];
 // Sockets that would hand out more than a shell should have.
 const MASK = ['/run/docker.sock', '/var/run/docker.sock', '/run/containerd/containerd.sock', '/run/podman/podman.sock',
   '/var/lib/incus/unix.socket', '/var/snap/lxd/common/lxd/unix.socket', '/run/libvirt/libvirt-sock'];
-// Environment of a shadow run with a shell, in every tier: the guard's allowlist (lib/guard.mjs — no
+// Environment of a shadow run with a shell, in every tier: the guard's allowlist (addons/pi/guard.mjs — no
 // agent sockets, no tokens) plus what pi itself needs to reach its model: its own variables and the
 // provider settings (`*_API_KEY`, `*_API_BASE`, `*_BASE_URL`), and the names in MULTICLAUDE_SANDBOX_ENV
 // (joined by ','). The shell commands pi starts get only the guard's list (pi-guard.ts).
@@ -161,7 +161,7 @@ export function sandboxEnv(env = process.env) {
   return out;
 }
 
-// How a shadow's shell is held in (the user's `shadowShell` setting, lib/piconfig.mjs):
+// How a shadow's shell is held in (the user's `shadowShell` setting, addons/pi/piconfig.mjs):
 //   'bwrap'  — the bubblewrap sandbox above (Linux);
 //   'custom' — the user's own pi command, declared `sandboxed` in pi.json;
 //   'guard'  — no OS sandbox: the pi-guard extension filters the commands (the weaker fallback);

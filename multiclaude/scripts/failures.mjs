@@ -9,6 +9,7 @@
 // log against the orchestrate prompt rules (the hooks module dispatches it).
 //
 //   failures.mjs [N] [today|24h|7d|30d|all] (also as --since <period>) [--session <id>] [--json] [--review-prompt]
+import { piOn } from './lib/addons.mjs';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -43,7 +44,7 @@ const ADVICE = {
   LOOP: ['The pi loop guard stopped the run: the same tool call three times, the same reply twice, four tool errors in a row, or more steps / tokens than allowed.',
     'A self-hosted model loops on tasks that are too wide. Narrow it to one file or one concern, name the exact files and the test command, paste the failing output; if it loops again, grade it fail and re-route to Codex / AGY.'],
   NO_RESULT: ['The CLI ended without a result (no model call, or an empty envelope): login, gateway or model access, not the prompt.',
-    'Run /multiclaude:probe --smoke; for pi, check that pi itself answers (pi -p "hi") and that the model id is still listed.'],
+    'Run /multiclaude:probe --smoke; for a self-hosted model, check that its own CLI answers and that the model id is still listed.'],
   EMPTY: ['The delegate finished without a final answer.',
     'End the prompt with an explicit deliverable ("finish with a report listing …"); keep the anti-fabrication clause.'],
   FAILED: ['The CLI failed: see the error text.',
@@ -69,7 +70,8 @@ const period = parsePeriod(since);
 if (!period) { process.stderr.write(`failures: the period is ${PERIOD_HELP}\n`); process.exit(2); }
 
 // ── read ──
-const rows = readJsonl(LOG, (r) => !(Date.parse(r.ts) < period.sinceMs) && (!session || r.session === session))
+const pi = piOn();
+const rows = readJsonl(LOG, (r) => (pi || r.delegate !== 'pi') && !(Date.parse(r.ts) < period.sinceMs) && (!session || r.session === session))
   .sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
 
 if (json) { process.stdout.write(JSON.stringify(rows) + '\n'); process.exit(0); }

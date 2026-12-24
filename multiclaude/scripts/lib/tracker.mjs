@@ -21,6 +21,7 @@ import os from 'node:os';
 import { activeSlot, paths as acctPaths } from './accounts.mjs';
 import { vibeLabels } from './vibe.mjs';
 import { loadPrices, costOf } from './prices.mjs';
+import { piOn } from './addons.mjs';
 import { cacheDir } from './dirs.mjs';
 import { dirLock, readJson, writeAtomic } from './files.mjs';
 import { parsePeriod } from './format.mjs';
@@ -265,11 +266,12 @@ export function report(state, { since = '7d' } = {}) {
     .map(([slot, a]) => [slot, a.alias || a.email || `#${slot}`]));
   const byModel = new Map(), byAccount = new Map(), byWallet = new Map(), byDay = new Map();
   const totals = {};
-  const vibe = vibeLabels();
+  const vibe = vibeLabels(), pi = piOn();
   for (const [day, buckets] of Object.entries(state.days || {})) {
     if (day < from) continue;
     for (const [key, b] of Object.entries(buckets)) {
       const [wallet, account, model] = key.split('\t');
+      if (wallet === 'pi' && !pi) continue;   // the add-on is off: its past runs are kept, not shown
       // A price (list or the overrides file) wins; a pi / Vibe model without one shows what its gateway billed.
       const usd = costOf(prices.lookup(model), b) ?? (b.cost > 0 ? b.cost : null);
       const withUsd = (m, k, init) => {

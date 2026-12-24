@@ -55,14 +55,14 @@
 //             branch mc/<job>) so parallel edit jobs never share a tree.
 //   --shadow-of ID : pi only — a SHADOW of the agent / job ID: the same task run
 //             for the record, its result never used. Its shell is always
-//             held in: bwrap (lib/sandbox.mjs), the user's own sandbox command
+//             held in: bwrap (addons/pi/sandbox.mjs), the user's own sandbox command
 //             (pi.json `sandboxed`), or — the weaker fallback with no OS sandbox —
-//             the guard extension (pi-guard.ts, lib/guard.mjs; a read-only shadow
+//             the guard extension (pi-guard.ts, addons/pi/guard.mjs; a read-only shadow
 //             then works in a throwaway worktree too); pi.json `shadowShell` picks; with
 //             --edit --worktree it edits in a throwaway worktree outside the
 //             repository (the patch is kept in the record, the worktree and its
 //             branch are removed; no git repository → read-only). One line goes
-//             to the shadow records (lib/shadow.mjs; secrets scrubbed) with the
+//             to the shadow records (addons/pi/shadow.mjs; secrets scrubbed) with the
 //             prompt, answer, patch and every step. No grade is asked for.
 //   --base REV : with --shadow-of + --worktree: the commit the shadow's worktree
 //             starts at (the caller's HEAD when the real agent started).
@@ -109,23 +109,16 @@ import { readFileSync, writeFileSync, appendFileSync, mkdirSync, mkdtempSync, re
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import os from 'node:os';
 import { which, nfmt } from './lib/mc.mjs';
 import { cacheDir } from './lib/dirs.mjs';
 import { appendCapped, publish, readJson } from './lib/files.mjs';
 import { untilUtc, usd } from './lib/format.mjs';
 import { spawnable } from './lib/spawn.mjs';
-import { codexCatalog, isCodexModel, resolveCodexBands, agyModels, agyModelsFailure, agyDownText, isAgyModel, resolveAgyTiers, piModels, findPiModel, resolvePiBands, piExtensionArgs, piTakesEffort, piThinking, PI_THINKING, EFFORT_ORDER } from './lib/models.mjs';
+import { codexCatalog, isCodexModel, resolveCodexBands, agyModels, agyModelsFailure, agyDownText, isAgyModel, resolveAgyTiers, EFFORT_ORDER } from './lib/models.mjs';
 import { agyWallet, agyPoolState, codexState, codexWallet } from './lib/wallets.mjs';
 import { findVibeModel, resolveVibeTiers, vibeEffort, vibeAccount, vibeDownText } from './lib/vibe.mjs';
 import { loadPrices, runCost } from './lib/prices.mjs';
-import { writeRecord, piRules, rulesHash, judgeOn, judgeCeiling } from './lib/shadow.mjs';
-import { writeRating } from './lib/ratings.mjs';
 import { treeSnap, snapCommit, patchBetween, SNAP_SUBJECT } from './lib/snap.mjs';
-import { acquireSlot } from './lib/pislots.mjs';
-import { sandboxReady, sandboxArgs, sandboxEnv, shellTier, scratchPaths, freezeScratch } from './lib/sandbox.mjs';
-import { writableAt } from './lib/guard.mjs';
-import { piConfig } from './lib/piconfig.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const JOB_RETENTION_DAYS = 14;
@@ -157,7 +150,7 @@ const noEditRules = (dir) => [
   `- This run is read-only. The only shell commands allowed are: ${AGY_READ_CMDS.join(', ')} (pipes between them are fine). Anything else — another command, \`&&\` or \`;\`, a redirect (\`>\`), curl, an install, a test run, reading files outside the working directory — is denied, and a denial ENDS the run with no answer. Prefer your own file tools (read_file with line ranges, search) to commands. If the task truly needs more, say so in your final report instead of trying it.`,
   `- Every command runs in \`${dir}\`, and git reads that checkout. Type the allowed commands exactly as listed: \`git -C <path> …\`, \`git --git-dir …\` and \`cd\` are denied like any other command. If the task points at another checkout or worktree, do not try to reach it: say in your final report that the run was started in the wrong directory.`,
 ];
-// (pi's working rules live in lib/shadow.mjs: piRules().)
+// (pi's working rules live in addons/pi/shadow.mjs: piRules().)
 // Prepended to every delegate prompt (every CLI). Observed: models misreport
 // their own id in trailers ("gemini-3.1-pro" for Argon, "antigravity"), and a
 // delegate silently flipped a flag in .env.local to make its tests pass.
@@ -190,19 +183,25 @@ const start = Date.now();
 const el = () => `[+${Math.round((Date.now() - start) / 1000)}s]`;
 const AUTO_EXTENSIONS = 2;      // automatic extensions of a run still working at 80% of its timeout
 const WORKING_MS = 120_000;     // "still working" = a step or any CLI output within the last 2 minutes
-const MODEL_ERR_MAX = 4;        // pi: failed model calls in a row that stop the run (CAPACITY) …
-const MODEL_ERR_MS = 300_000;   // … or 2 in a row with no model answer for this long
-const SALVAGE_SEC = 240;        // a stopped shadow's final report (salvage) gets this long
 const JOBS_DIR = path.join(cacheDir(), 'jobs');
+// What a run changes as it goes. One object, because the pi add-on (addons/pi/run.mjs) reads and sets it too.
+const live = {
+  prompt: '',
+  // A kill of the runner (dispatch_cancel, Ctrl-C) stops the delegate too and is recorded as CANCELLED.
+  cancelled: false, cancelWhy: null, liveChild: null,
+  lastStepAt: 0,   // the last sign of work, for the automatic extension
+  // A shadow stopped by its time limit or by the judge is asked once more, with no tools, for the final
+  // report it never wrote. While that runs, `salvaging.abort()` ends it.
+  salvaging: null, salvagedAs: null, piSessionDir: null, scratchCopy: null, gitFile: null,
+  piTrace: null, piRulesId: null,
+};
 // ── tracked-job files (--job): the Delegates pane and dispatch_status read these,
 // whichever way the runner was launched (tool, Bash, workflow node, forwarder).
 let jobFiles = null;   // { id, json, log, md }
 let jobMeta = null;
 // A kill of the runner (dispatch_cancel, Ctrl-C) stops the delegate too and is recorded as CANCELLED.
-let cancelled = false, cancelWhy = null, liveChild = null;
 // A shadow stopped by its time limit or by the judge is asked once more, with no tools, for the final
 // report it never wrote (the pi branch, salvage()). While that runs, `salvaging.abort()` ends it.
-let salvaging = null, salvagedAs = null, piSessionDir = null, scratchCopy = null;
 function jobWrite(patch = {}) {
   if (!jobFiles) return;
   jobMeta = { ...jobMeta, ...patch, updatedAt: Date.now() };
@@ -230,9 +229,6 @@ const AGY_ARGV_CAP = 120 * 1024;   // MAX_ARG_STRLEN is 128 KiB on Linux; keep m
 // 502 / 504: the gateway in front of a self-hosted model is restarting or lost its backend — the same advice as overloaded.
 const CAPACITY_RE = /at capacity|overloaded|server is busy|temporarily unavailable|\b50[234]\b|bad gateway|gateway time-?out|UNAVAILABLE/i;
 const QUOTA_RE = /usage limit|rate.?limit|quota|RESOURCE_EXHAUSTED|\b429\b|too many requests|purchase more credits/i;
-// pi talks to a model server of the user's own: a request that timed out or a connection that broke is the
-// server's trouble, not the task's (seen: "Request timed out." after 300 s, every few calls).
-const PI_BUSY_RE = /timed? ?out|timeout|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|socket hang up|fetch failed|connection (?:error|reset|refused)/i;
 
 // ── args ──
 const argv = process.argv.slice(2);
@@ -269,6 +265,8 @@ if (!['agy', 'codex', 'pi', 'vibe'].includes(which_)) {
   err('usage: dispatch.mjs <agy|codex|pi|vibe> --model <id> [--effort e] [--edit] [--sandbox M] [--timeout S] [--out F] [--cd D] [--quiet] [--prompt-file F | -- prompt…]');
   process.exit(2);
 }
+// The pi add-on is loaded for a pi run only.
+const pi = which_ === 'pi' ? await import('../addons/pi/run.mjs') : null;
 const o = { model: null, effort: null, edit: false, sandbox: null, timeout: null, out: null, cd: null, quiet: false, promptFile: null, job: null, label: null, maxTokens: null, fallback: null, preflight: true, preamble: true, worktree: false, maxSteps: null, checkpoint: null, autoExtend: true, shadowRequest: true, shadowOf: null, reference: false, noShell: false, tier: null, band: null, rest: [] };
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
@@ -306,16 +304,16 @@ for (let i = 0; i < argv.length; i++) {
 }
 if (o.shadowOf != null) {
   if (which_ !== 'pi' || !o.shadowOf) { err('dispatch: --shadow-of <agent or job id> is for pi runs'); process.exit(2); }
-  // A shadow's shell is always held in (lib/sandbox.mjs shellTier): bwrap, the user's own sandbox
+  // A shadow's shell is always held in (addons/pi/sandbox.mjs shellTier): bwrap, the user's own sandbox
   // command, or the guard — the weaker fallback with no OS sandbox. Its task text is another agent's,
   // and nobody watches it run.
-  o.tier = o.noShell ? null : shellTier(piConfig());
+  o.tier = o.noShell ? null : pi.shellTier(pi.piConfig());
   o.noShell = !o.tier; o.reference = false;
 }
 if (o.band && which_ === 'vibe') { err('dispatch: use --model <tier or id> for Vibe (run probe.mjs)'); process.exit(2); }
 if (o.band && !['lo', 'med', 'hi'].includes(o.band)) { err('dispatch: --band must be one of lo|med|hi'); process.exit(2); }
 {
-  const efforts = which_ === 'pi' ? [...new Set([...EFFORT_ORDER, ...PI_THINKING, 'none'])] : EFFORT_ORDER;
+  const efforts = which_ === 'pi' ? [...new Set([...EFFORT_ORDER, ...pi.PI_THINKING, 'none'])] : EFFORT_ORDER;
   if (which_ !== 'vibe' && o.effort && !efforts.includes(o.effort)) { err(`dispatch: --effort must be one of ${efforts.join('|')}`); process.exit(2); }
 }
 // No --model → the skill's default from the live catalog (codex:std /
@@ -343,7 +341,7 @@ if (!o.model) {
     const b = resolveCodexBands(codexCatalog());
     if (b.ok && b.std) { o.model = b.std.model; o.effort = o.effort || b.std.effort; }
   } else if (which_ === 'pi') {
-    const b = resolvePiBands(piModels());
+    const b = pi.resolvePiBands(pi.piModels());
     if (b.ok) {
       const band = o.band || 'med';
       o.model = b[band] || b.med;
@@ -362,13 +360,12 @@ if (!o.model) {
 if (/[\s()\\"']/.test(o.model) || (which_ !== 'pi' && o.model.includes('/'))) { err(`dispatch: '${o.model}' is a display name or a whole catalog row, not a model id`); process.exit(2); }
 
 // ── prompt ──
-let prompt = '';
-if (o.promptFile) prompt = readFileSync(o.promptFile, 'utf8');
-else if (o.rest.length) prompt = o.rest.join(' ');
-else if (!process.stdin.isTTY) prompt = readFileSync(0, 'utf8');
-prompt = prompt.replace(/\r\n/g, '\n').trim();
-const taskPrompt = prompt;   // as the caller wrote it, before any preamble (the failure log keeps its head)
-if (!prompt) { err('dispatch: empty prompt (pipe it on stdin, or --prompt-file, or -- text)'); process.exit(2); }
+if (o.promptFile) live.prompt = readFileSync(o.promptFile, 'utf8');
+else if (o.rest.length) live.prompt = o.rest.join(' ');
+else if (!process.stdin.isTTY) live.prompt = readFileSync(0, 'utf8');
+live.prompt = live.prompt.replace(/\r\n/g, '\n').trim();
+const taskPrompt = live.prompt;   // as the caller wrote it, before any preamble (the failure log keeps its head)
+if (!live.prompt) { err('dispatch: empty prompt (pipe it on stdin, or --prompt-file, or -- text)'); process.exit(2); }
 
 let cwd = o.cd ? path.resolve(o.cd) : process.cwd();
 const taskCwd = cwd;   // where the task was given, before a worktree moves the run
@@ -382,7 +379,7 @@ const runId = (o.job && o.job !== 'auto' ? String(o.job) : `j${Date.now().toStri
 let worktreePath = null, worktreeRoot = null;
 // A shadow under bwrap sees its worktree AT the real checkout's path (`viewRoot` / `viewCwd`; the live
 // checkout hidden behind it); in the other tiers it works at the worktree's own path.
-let viewRoot = null, viewCwd = null, masked = false, shadowBase = null, gitFile = null, snapError = null;
+let viewRoot = null, viewCwd = null, masked = false, shadowBase = null, snapError = null;
 // A shadow edits only in a worktree of its own. No repository (or no worktree asked) → it reads only.
 if (o.shadowOf && o.edit && (!o.worktree || git(['rev-parse', '--show-toplevel']).status !== 0)) { o.edit = false; o.worktree = false; }
 // A read-only shadow gets a throwaway worktree too: it reads the files as they were when the real agent
@@ -430,7 +427,7 @@ if (o.worktree && o.shadowOf) {
       viewRoot = worktreePath; viewCwd = cwd;
       // A task text that names files by their full path would send the shadow's edits into the real
       // tree: point those paths at the worktree. (The record keeps the task as it was written.)
-      if (root.length > 3) prompt = prompt.split(root).join(worktreePath);
+      if (root.length > 3) live.prompt = live.prompt.split(root).join(worktreePath);
     }
   }
 } else if (o.worktree) {
@@ -464,12 +461,12 @@ if (o.job) {
   pruneJobs();
   jobFiles = { id, json: path.join(JOBS_DIR, `${id}.json`), log: path.join(JOBS_DIR, `${id}.log`), md: path.join(JOBS_DIR, `${id}.md`) };
   try { writeFileSync(jobFiles.log, ''); } catch { /* ignore */ }
-  jobMeta = { id, delegate: which_, model: o.model, ...vibeFields, effort: o.effort, label: (o.label || prompt.replace(/\s+/g, ' ').slice(0, 60)).slice(0, 60), status: 'running', startedAt: start, pid: process.pid, session: process.env.MC_SESSION_ID || process.env.CLAUDE_CODE_SESSION_ID || null, project, cwd, timeout: timeoutSec, step: 'starting…', proof: '', ...(o.shadowOf ? { shadowOf: o.shadowOf } : {}), ...(o.reference ? { reference: true } : {}), ...(o.background ? { background: o.background } : {}), ...(snapError ? { snapError } : {}), ...(o.asOf ? { asOf: o.asOf } : {}) };
+  jobMeta = { id, delegate: which_, model: o.model, ...vibeFields, effort: o.effort, label: (o.label || live.prompt.replace(/\s+/g, ' ').slice(0, 60)).slice(0, 60), status: 'running', startedAt: start, pid: process.pid, session: process.env.MC_SESSION_ID || process.env.CLAUDE_CODE_SESSION_ID || null, project, cwd, timeout: timeoutSec, step: 'starting…', proof: '', ...(o.shadowOf ? { shadowOf: o.shadowOf } : {}), ...(o.reference ? { reference: true } : {}), ...(o.background ? { background: o.background } : {}), ...(snapError ? { snapError } : {}), ...(o.asOf ? { asOf: o.asOf } : {}) };
   jobWrite();
   if (o.job === 'auto') process.stderr.write(`dispatch: job id ${id} (files under ${JOBS_DIR})\n`);
 }
 if (worktreePath) err(`dispatch: running in worktree ${worktreePath}${o.shadowOf ? ' (detached, removed after the run)' : ` (branch mc/${runId})`}`);
-// ── shadow pairs (lib/shadow.mjs): a shadow run and the real agent it shadows each write one record.
+// ── shadow pairs (addons/pi/shadow.mjs): a shadow run and the real agent it shadows each write one record.
 // Standalone graded runs share the 'trial' record format. Only pi is on trial.
 const trialRecord = (which_ === 'pi' && !o.shadowOf && !o.reference && process.env.MULTICLAUDE_PI_RECORD !== 'off')
   || (which_ === 'vibe' && process.env.MULTICLAUDE_VIBE_RECORD !== 'off');
@@ -479,7 +476,7 @@ const shadowReq = jobFiles && o.shadowRequest && which_ !== 'pi' && !o.shadowOf 
 if (shadowReq) {
   try {
     // The tree the real agent starts from — uncommitted and untracked files included — as a commit the
-    // shadow's worktree checks out (lib/shadow.mjs snapCommit).
+    // shadow's worktree checks out (lib/snap.mjs snapCommit).
     const snap = snapCommit(taskCwd);
     writeFileSync(shadowReq.file, JSON.stringify({
       v: 1, of: runId, ts: new Date().toISOString(), session: jobMeta.session, project, cwd: taskCwd,
@@ -491,7 +488,7 @@ if (shadowReq) {
 }
 const claimed = () => { try { return !!shadowReq && existsSync(shadowReq.claim); } catch { return false; } };
 const pairId = o.shadowOf || (o.reference || trialRecord || shadowReq ? runId : null);
-let piTrace = null, piRulesId = null;   // set by the pi branch
+const records = pairId ? await import('../addons/pi/shadow.mjs') : null;
 const judgeLog = [];   // a shadow's judge verdicts (runChild)
 // The real agent's patch = the tree at the end against the tree at the start (uncommitted work of others left out).
 const treeBefore = o.reference || shadowReq || (trialRecord && o.edit) ? treeSnap(cwd) : null;
@@ -508,19 +505,19 @@ function shadowRecord({ answer, status, code, tokens, dur, steps, calls, usage, 
     else if (treeBefore) diff = patchBetween(cwd, treeBefore, treeSnap(cwd));
   } catch { /* a record without a patch is still a record */ }
   const u = usage || {};
-  writeRecord({
+  records.writeRecord({
     pair: pairId, role: o.shadowOf ? 'shadow' : trialRecord ? 'trial' : 'reference', job: jobFiles ? jobFiles.id : runId, delegate: which_, model: o.model, ...vibeFields, effort: o.effort || null,
     label: o.label || null, cwd: worktreeRoot || cwd, edit: which_ === 'codex' ? o.sandbox !== 'read-only' : !!o.edit, shell: which_ === 'pi' ? !!o.tier || (!!o.edit && !o.noShell) : true, sandbox: o.tier,
-    rules: piRulesId, status, exitCode: code, dur: dur != null && dur !== '' ? +dur : null, tokens: tokens ?? null,
+    rules: live.piRulesId, status, exitCode: code, dur: dur != null && dur !== '' ? +dur : null, tokens: tokens ?? null,
     in: u.input_tokens ?? null, out: u.output_tokens ?? null, think: u.thinking_tokens ?? null, cached: u.cache_read_tokens ?? u.cached_input_tokens ?? null,
     steps: steps ?? null, calls: calls ?? null, cost: costKind ? +cost.toFixed(6) : null, costKind,
-    prompt: taskPrompt, answer: answer || '', files: diff ? diff.files : null, patch: diff ? diff.patch : null, trace: piTrace,
-    ...(o.shadowOf ? { base: shadowBase, masked, judge: judgeLog, salvaged: salvagedAs, snapError, asOf: o.asOf || null } : {}),
+    prompt: taskPrompt, answer: answer || '', files: diff ? diff.files : null, patch: diff ? diff.patch : null, trace: live.piTrace,
+    ...(o.shadowOf ? { base: shadowBase, masked, judge: judgeLog, salvaged: live.salvagedAs, snapError, asOf: o.asOf || null } : {}),
   });
   // A shadow's worktree is thrown away: the patch is in the record.
   if (o.shadowOf && worktreePath && worktreeRoot) {
     git(['worktree', 'remove', '--force', worktreePath], worktreeRoot);
-    if (gitFile) { try { unlinkSync(gitFile); } catch { /* gone */ } }
+    if (live.gitFile) { try { unlinkSync(live.gitFile); } catch { /* gone */ } }
   }
 }
 // What a run left in the tree, for the answer of a failed / partial run.
@@ -582,9 +579,8 @@ const tokFmt = (u) => {
 };
 // A step of the run (a tool call, a command, a reply) — not the runner's own ▸ / ⏱ / ! / ↪ notes —
 // keeps the run "still working" for the automatic extension at 80% of the timeout.
-let lastStepAt = 0;
 // A failed model call is no work done: a run whose calls keep timing out is not "still working".
-const progress = (s) => { if (!/^[▸⏱⏳!↪]|^✗ model/u.test(s)) lastStepAt = Date.now(); if (!o.quiet) err(`${el()} ${s}`); };
+const progress = (s) => { if (!/^[▸⏱⏳!↪]|^✗ model/u.test(s)) live.lastStepAt = Date.now(); if (!o.quiet) err(`${el()} ${s}`); };
 const oneLine = (s) => String(s).replace(/\s+/g, ' ').trim();
 const preview = (s, n = 160) => { const t = oneLine(s); return t.length > n ? t.slice(0, n) + '…' : t; };
 
@@ -594,7 +590,7 @@ function saveNarration(full) {
   try { writeFileSync(jobFiles.md.replace(/\.md$/, '.narration.md'), full + '\n'); } catch { /* ignore */ }
 }
 function finish({ answer, status, tokens, dur, steps, calls, usage, cost, extra = '', code, infra = false }) {
-  if (cancelled && code !== 2) { status = 'CANCELLED'; code = 130; }
+  if (live.cancelled && code !== 2) { status = 'CANCELLED'; code = 130; }
   if (code !== 0 && code !== 2 && !o.shadowOf) {
     const left = leftBehind();
     if (left && left.n) {
@@ -614,7 +610,7 @@ function finish({ answer, status, tokens, dur, steps, calls, usage, cost, extra 
   if (worktreePath && !o.shadowOf) extra = `${extra ? extra + ' ' : ''}worktree=${worktreePath}`;
   if (o.shadowOf) extra = `${extra ? extra + ' ' : ''}shadow-of=${o.shadowOf}`;
   const stopped = judgeLog.find((j) => j.verdict === 'STOP');
-  if (stopped && cancelled) extra = `${extra} stopped-by=judge${stopped.cause ? ` cause=${stopped.cause}` : ''}`;
+  if (stopped && live.cancelled) extra = `${extra} stopped-by=judge${stopped.cause ? ` cause=${stopped.cause}` : ''}`;
   // A dollar figure for every run. 'reported' = what the provider itself billed, when the CLI
   // says so (pi / Vibe): cost=$… . Otherwise 'list' = the run's tokens at API list price (the usage
   // tracker's price table): cost≈$… — a comparison figure, never a bill. No price known → no figure.
@@ -662,13 +658,13 @@ function finish({ answer, status, tokens, dur, steps, calls, usage, cost, extra 
       dur: dur != null && dur !== '' ? +dur : null, steps: steps ?? null, calls: calls ?? null, cost: costKind ? +cost.toFixed(6) : null, costKind,
       ...(o.shadowOf ? { shadowOf: o.shadowOf } : {}),
       ...(infra ? { infra: true } : {}),
-      ...(piRulesId ? { rules: piRulesId } : {}),   // the working-rules version a pi run got
+      ...(live.piRulesId ? { rules: live.piRulesId } : {}),   // the working-rules version a pi run got
     });
   }
   shadowRecord({ answer, status, code, tokens, dur, steps, calls, usage, cost, costKind });
-  jobWrite({ status: code === 0 ? 'done' : code === 3 ? 'denied' : code === 124 ? 'timeout' : code === 2 ? 'usage' : code === 130 ? 'cancelled' : 'failed', endedAt: Date.now(), proof, step: proof.replace(/^\[dispatch /, '').replace(/\]$/, ''), exitCode: code, tokens, ...(costKind ? { cost: +cost.toFixed(6), costKind } : {}), ...(piRulesId ? { rules: piRulesId } : {}) });
+  jobWrite({ status: code === 0 ? 'done' : code === 3 ? 'denied' : code === 124 ? 'timeout' : code === 2 ? 'usage' : code === 130 ? 'cancelled' : 'failed', endedAt: Date.now(), proof, step: proof.replace(/^\[dispatch /, '').replace(/\]$/, ''), exitCode: code, tokens, ...(costKind ? { cost: +cost.toFixed(6), costKind } : {}), ...(live.piRulesId ? { rules: live.piRulesId } : {}) });
   if (code !== 2) refreshWallets();
-  for (const d of [piSessionDir, scratchCopy, vibeDir]) if (d) { try { rmSync(d, { recursive: true, force: true }); } catch { /* pruned later */ } }
+  for (const d of [live.piSessionDir, live.scratchCopy, vibeDir]) if (d) { try { rmSync(d, { recursive: true, force: true }); } catch { /* pruned later */ } }
   process.exit(code);
 }
 
@@ -677,10 +673,10 @@ function finish({ answer, status, tokens, dur, steps, calls, usage, cost, extra 
 function cancelRun(why) {
   // A cancel while the salvage report is being written (a request, a signal — not the judge's own stop)
   // ends that too: the run closes with what it has.
-  if (cancelled) { if (salvaging && why !== 'judge') salvaging.abort(why); return; }
-  cancelled = true; cancelWhy = why;
+  if (live.cancelled) { if (live.salvaging && why !== 'judge') live.salvaging.abort(why); return; }
+  live.cancelled = true; live.cancelWhy = why;
   progress(`✗ cancelled (${why}) — stopping ${which_}`);
-  const target = liveChild;
+  const target = live.liveChild;
   if (target) {
     const kill = (s) => { try { target.kill(s); } catch { /* gone */ } };
     const timer = setTimeout(() => kill('SIGKILL'), 3000);
@@ -690,78 +686,25 @@ function cancelRun(why) {
   }
   // The delegate's close handler reports what the run had done; this is the net under it — unless that
   // handler is writing the salvage report, which ends on its own clock.
-  setTimeout(() => { if (!salvaging) finish({ answer: '', status: 'CANCELLED', tokens: null, dur: ((Date.now() - start) / 1000).toFixed(1), code: 130 }); }, target ? 6000 : 0);
+  setTimeout(() => { if (!live.salvaging) finish({ answer: '', status: 'CANCELLED', tokens: null, dur: ((Date.now() - start) / 1000).toFixed(1), code: 130 }); }, target ? 6000 : 0);
 }
 for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, () => cancelRun(sig));
 
-// The judge (a shadow's, lib/shadow.mjs): asked at 80% once the automatic extensions are used up, while
+// The judge (a shadow's, addons/pi/shadow.mjs): asked at 80% once the automatic extensions are used up, while
 // the limit is below the ceiling. EXTEND adds ≤ 600 s (never past the ceiling); STOP ends the run as
 // cancelled. The run is not killed at its limit while the judge is still thinking (≤ JUDGE_HOLD_MS).
 const JUDGE_HOLD_MS = 330_000;
-// Ask the judge about this shadow (shadow.mjs judge --stdin: AGY, a headless Claude when AGY gives no
-// answer). Resolves to { verdict, cause, why, model, via, onStop } or { error }; never rejects. A STOP is
-// written as a rating of this run (by `judge:<model>`), so the review does not rate it again.
-function askJudge({ used, limit, ceiling }, { task, state }) {
-  const s = state();
-  let reference = null;
-  try {
-    const j = JSON.parse(readFileSync(path.join(JOBS_DIR, `${o.shadowOf}.json`), 'utf8'));
-    reference = { status: j.status || null, dur: j.startedAt != null ? ((j.endedAt ?? Date.now()) - j.startedAt) / 1000 : null };
-  } catch { /* a Claude subagent has no job file */ }
-  const repeats = [...s.seen].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).map(([call, n]) => ({ n, call }));
-  const now = Date.now(), tr = s.trace || [];
-  const ctx = {
-    used, limit, ceiling, task, edit: !!o.edit, steps: s.steps, calls: s.calls, tokens: s.spent,
-    touched: [...s.touched], repeats, reference, trace: tr.slice(-50), lastText: s.texts.filter(Boolean).slice(-1)[0] || '',
-    job: jobFiles ? jobFiles.id : runId,
-    // Is it moving at all: failed model calls (a model server that times out looks busy from outside),
-    // seconds since the last step, tool steps in the last 5 minutes, how long the last model calls took.
-    modelErrors: { n: s.modelErrs || 0, streak: s.modelStreak || 0, last: s.lastModelErr || null },
-    idle: lastStepAt ? Math.round((now - lastStepAt) / 1000) : null,
-    recentSteps: tr.filter((t) => t.k === 'tool' && t.at && now - t.at <= 300_000).length,
-    callSecs: tr.filter((t) => t.k === 'call').slice(-3).map((t) => (t.ms != null ? Math.round(t.ms / 1000) : null)),
-  };
-  const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), 'shadow.mjs');
-  return new Promise((resolve) => {
-    let out = '', done = false;
-    const end = (v) => { if (!done) { done = true; resolve(v); } };
-    let child;
-    try { child = spawn(process.execPath, [cli, 'judge', '--stdin'], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }); }
-    catch (e) { end({ error: e.message }); return; }
-    const kill = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } end({ error: 'the judge took too long' }); }, JUDGE_HOLD_MS - 10_000);
-    kill.unref?.();
-    child.stdout.on('data', (d) => { out += d; });
-    child.on('error', (e) => { clearTimeout(kill); end({ error: e.message }); });
-    child.on('close', () => {
-      clearTimeout(kill);
-      let v = null;
-      try { v = JSON.parse(out.trim().split('\n').pop()); } catch { /* no JSON */ }
-      if (!v || !v.verdict) { end({ error: (v && v.error) || 'no verdict' }); return; }
-      v.onStop = () => {
-        const now = state();
-        writeRating({
-          job: jobFiles ? jobFiles.id : runId, pair: pairId, delegate: which_, model: o.model, rules: piRulesId, grade: 'fail',
-          by: `judge:${v.model || 'unknown'}`, note: v.why || null, cause: v.cause || null, label: o.label || null, task: taskPrompt ? createHash('sha1').update(taskPrompt).digest('hex').slice(0, 10) : null,
-          status: 'CANCELLED', tokens: now.spent || null, dur: Math.round((Date.now() - start) / 1000), steps: now.steps,
-        });
-      };
-      end(v);
-    });
-    child.stdin.on('error', () => { /* it ended early */ });
-    child.stdin.end(JSON.stringify(ctx));
-  });
-}
 function childLaunch(bin, args, { box, scrub, extraEnv }) {
   let env = { ...process.env, MC_MODEL_ID: o.model, MC_DELEGATE: which_, ...(jobFiles ? { MC_JOB_ID: jobFiles.id } : {}), ...(extraEnv || {}) };
-  // A shadow with a shell, in any tier: the run's environment is an allowlist (lib/sandbox.mjs sandboxEnv).
-  if (scrub) env = sandboxEnv(env);
+  // A shadow with a shell, in any tier: the run's environment is an allowlist (addons/pi/sandbox.mjs sandboxEnv).
+  if (scrub) env = pi.sandboxEnv(env);
   // A Windows npm .cmd shim (codex.cmd) can't be spawned without a shell (EINVAL): run its script with node.
   let [cmd, argv] = spawnable(bin, args);
   // A sandboxed run (a shadow with a shell): the CLI and everything it starts run inside bwrap.
   // The CLI's own folder is bound read-only too, wherever it is installed.
   if (box) {
     const own = path.isAbsolute(cmd) ? [path.dirname(cmd), path.dirname(realpathSync(cmd))] : [];
-    argv = [...sandboxArgs({ cwd, ...box, readable: [...(box.readable || []), ...own] }), '--', cmd, ...argv];   // box.cwd: the path inside
+    argv = [...pi.sandboxArgs({ cwd, ...box, readable: [...(box.readable || []), ...own] }), '--', cmd, ...argv];   // box.cwd: the path inside
     cmd = box.bin;
   }
   return { cmd, argv, env };
@@ -774,18 +717,18 @@ function runChild(bin, args, { stdin = null, box = null, scrub = false, extraEnv
   } catch (e) {
     finish({ answer: '', status: 'FAILED', tokens: null, dur: 0, infra: which_ === 'vibe', extra: `error="could not start ${path.basename(bin)}: ${String(e.code || e.message).replace(/"/g, "'")}"`, code: 1 });
   }
-  liveChild = child;
+  live.liveChild = child;
   // Any output of the CLI counts as working, not only a step line: a long thinking stretch streams
   // deltas (pi message_update, agy text) with no step for minutes. pi says itself what is work
   // (`outputIsWork: false`): its stream also carries failed model calls and their retries.
-  if (outputIsWork) child.stdout?.on('data', () => { lastStepAt = Date.now(); });
+  if (outputIsWork) child.stdout?.on('data', () => { live.lastStepAt = Date.now(); });
   if (stdin != null) { child.stdin.on('error', () => {}); child.stdin.end(stdin); }
   // Deadline, not a one-shot timer: extend a run still working at 80% (twice at most, by half the
   // first limit, ≥ 300 s; not with --no-auto-extend), then warn at 80% and accept extensions
   // (`dispatch.mjs --extend <id> <s>` / dispatch_extend write <id>.extend).
   const t0 = Date.now();
   let limit = timeoutSec, warned = false, timedOut = false, autoExt = 0, judging = 0, closed = false;
-  const ceiling = judge ? Math.max(timeoutSec, judgeCeiling()) : 0;
+  const ceiling = judge ? Math.max(timeoutSec, pi.judgeCeiling()) : 0;
   const extFile = jobFiles ? path.join(JOBS_DIR, `${jobFiles.id}.extend`) : null;
   const cancelFile = jobFiles ? path.join(JOBS_DIR, `${jobFiles.id}.cancel`) : null;
   const t = setInterval(() => {
@@ -801,20 +744,20 @@ function runChild(bin, args, { stdin = null, box = null, scrub = false, extraEnv
       } catch { /* no request */ }
     }
     const used = (Date.now() - t0) / 1000;
-    if (!warned && used >= limit * 0.8 && o.autoExtend && autoExt < AUTO_EXTENSIONS && Date.now() - lastStepAt <= WORKING_MS) {
+    if (!warned && used >= limit * 0.8 && o.autoExtend && autoExt < AUTO_EXTENSIONS && Date.now() - live.lastStepAt <= WORKING_MS) {
       // Still working: extend it here, so a run making progress never dies while its orchestrator is busy,
       // absent, or a shadow's (which nobody oversees). The 80% warning comes once these are used up.
       const add = Math.max(300, Math.round(timeoutSec / 2));
       autoExt++; limit += add; jobWrite({ timeout: limit });
       progress(`⏱ timeout extended by ${add}s — now ${limit}s (automatic ${autoExt}/${AUTO_EXTENSIONS}: still working at 80%)`);
     }
-    if (!warned && used >= limit * 0.8 && judge && !judging && limit < ceiling && !cancelled) {
+    if (!warned && used >= limit * 0.8 && judge && !judging && limit < ceiling && !live.cancelled) {
       warned = true; judging = Date.now();
       const at = Math.round(used), was = limit;
       progress(`⏱ 80% of the ${limit}s timeout used — asking the judge whether more time helps (ceiling ${ceiling}s)`);
       Promise.resolve().then(() => judge({ used: at, limit, ceiling })).catch(() => null).then((v) => {
         judging = 0;
-        if (cancelled || timedOut || closed) return;   // the run ended meanwhile: its own outcome stands
+        if (live.cancelled || timedOut || closed) return;   // the run ended meanwhile: its own outcome stands
         if (!v || !v.verdict) { progress(`⚖ the judge gave no verdict${v && v.error ? ` (${preview(v.error, 120)})` : ''} — the run ends at ${limit}s`); return; }
         const by = `${v.model || 'judge'}${v.via === 'claude' ? ' via Claude' : ''}`;
         judgeLog.push({ at, verdict: v.verdict, cause: v.cause || null, why: v.why || null, model: v.model || null, via: v.via || null });
@@ -926,9 +869,9 @@ if (which_ === 'agy') {
     if (others.length) { progress(`! ${others.length} other live job(s) on the AGY ${pool} pool (${others.join(', ')}) — they share one quota window`); proofNotes.push(`shared-pool=${pool}:${others.length}`); }
   }
   const budget = o.maxTokens != null ? o.maxTokens : (poolOf(o.model) === 'claude' ? CLAUDE_POOL_DEFAULT_BUDGET : 0);
-  const task = prompt;
-  if (o.preamble) prompt = preambleFor('agy', o.model, o.edit, cwd) + prompt;
-  const bytes = Buffer.byteLength(prompt, 'utf8');
+  const task = live.prompt;
+  if (o.preamble) live.prompt = preambleFor('agy', o.model, o.edit, cwd) + live.prompt;
+  const bytes = Buffer.byteLength(live.prompt, 'utf8');
   if (bytes > AGY_ARGV_CAP) {
     err(`dispatch: prompt is ${Math.round(bytes / 1024)} KB — agy takes the prompt as ONE argv value (cap ~128 KB). Chunk it into several agy calls, or route this synthesis to codex (stdin, no cap).`);
     process.exit(2);
@@ -936,7 +879,7 @@ if (which_ === 'agy') {
   // agy ≥1.1 has no stdin prompt: the prompt must be --print's VALUE (one argv
   // element — no shell parses it here). --output-format stream-json gives live
   // step events plus the final `result` envelope with status/usage.
-  const args = [`--print=${prompt}`, '--model', o.model, '--output-format', 'stream-json'];
+  const args = [`--print=${live.prompt}`, '--model', o.model, '--output-format', 'stream-json'];
   if (o.effort) args.push('--effort', o.effort);
   if (o.edit) args.push('--dangerously-skip-permissions');
   else args.push('--settings', AGY_READ_SETTINGS);
@@ -1045,7 +988,7 @@ if (which_ === 'vibe') {
   const { tier, family, publisher } = vibeFields;
   proofNotes.push(`tier=${tier}`, `family=${family}`);
   if (publisher) proofNotes.push(`publisher=${publisher}`);
-  progress(`▸ vibe ${tier} (${o.model})${o.effort ? ' @ ' + o.effort : ''}${publisher ? ' · publisher=' + publisher : ''} · ${o.edit ? 'edit (unsandboxed)' : 'no-edit'} · "${preview(prompt, 70)}"`);
+  progress(`▸ vibe ${tier} (${o.model})${o.effort ? ' @ ' + o.effort : ''}${publisher ? ' · publisher=' + publisher : ''} · ${o.edit ? 'edit (unsandboxed)' : 'no-edit'} · "${preview(live.prompt, 70)}"`);
   if (o.preflight) {
     const { budget } = await vibeAccount();
     if (budget?.exhausted) {
@@ -1068,8 +1011,8 @@ if (which_ === 'vibe') {
   if (o.maxTokens > 0) args.push('--max-tokens', String(o.maxTokens));
   if (o.edit) args.push('--auto-approve');
   else args.push('--approval-policy', 'ask');
-  if (o.preamble) prompt = preambleFor('vibe', o.model, o.edit, cwd) + prompt;
-  const { child, isTimedOut } = runChild(bin, args, { stdin: prompt });
+  if (o.preamble) live.prompt = preambleFor('vibe', o.model, o.edit, cwd) + live.prompt;
+  const { child, isTimedOut } = runChild(bin, args, { stdin: live.prompt });
   const messages = [], errors = [];
   let effects = 0, refused = 0, startFailed = false;
   readline.createInterface({ input: child.stderr }).on('line', (l) => {
@@ -1103,7 +1046,7 @@ if (which_ === 'vibe') {
     const answer = !o.edit && denied ? `${last}\n\n— Vibe refused ${denied} tool call(s) in read-only mode. Check what actually ran. —`.trim() : last;
     const common = { answer, usage, tokens: usage?.total_tokens ?? null, steps: result?.steps ?? effects, cost: +result?.cost_usd || 0, dur: ((Date.now() - start) / 1000).toFixed(1) };
     const end = (status, exit, note = '') => finish({ ...common, status, code: exit, infra: startFailed || outcome === 'config_error', extra: `denied=${denied}${note ? ' ' + note : ''}` });
-    if (cancelled) end('CANCELLED', 130);
+    if (live.cancelled) end('CANCELLED', 130);
     if (isTimedOut() || outcome === 'deadline' || outcome === 'terminated') end('TIMEOUT', 124);
     if (outcome === 'token_limit') end('BUDGET', 1, 'hint=narrow-the-task-or-raise-max-tokens');
     if (outcome === 'finished' && code === 0 && !error && last) end('SUCCESS', 0);
@@ -1152,15 +1095,15 @@ if (which_ === 'codex') {
     const others = liveOnPool('codex', () => 'codex');
     if (others.length) { progress(`! ${others.length} other live Codex job(s) (${others.join(', ')}) — they share one quota window`); proofNotes.push(`shared-pool=codex:${others.length}`); }
   }
-  const task = prompt;
-  if (o.preamble) prompt = preambleFor('codex', o.model, true) + prompt;
+  const task = live.prompt;
+  if (o.preamble) live.prompt = preambleFor('codex', o.model, true) + live.prompt;
   // Prompt rides stdin (`-`), so there is no argv cap and no shell quoting.
   const args = ['exec', '--json', '-m', o.model, '--sandbox', sandbox, '--skip-git-repo-check', '-C', cwd];
   if (o.effort) args.push('-c', `model_reasoning_effort="${o.effort}"`);
   args.push('-');
   progress(`▸ codex ${o.model}${o.effort ? ' @ ' + o.effort : ''} · ${sandbox} · "${preview(task, 70)}"`);
 
-  const { child, isTimedOut } = runChild(bin, args, { stdin: prompt });
+  const { child, isTimedOut } = runChild(bin, args, { stdin: live.prompt });
   const answers = [];
   let usage = null, failed = null, steps = 0;
   const stderrLines = [];
@@ -1236,412 +1179,7 @@ if (which_ === 'codex') {
   });
 }
 
-// ═══════════════════════════════════════════════════════════ PI ══
-const TIER_LABEL = { bwrap: 'sandboxed shell (bwrap)', custom: 'shell in your sandbox command', guard: 'guarded shell — weaker: no OS sandbox' };
-// A TRIAL delegate: a self-hosted model through the pi harness. pi exits 0 on a
-// failed model call (stopReason "error" + errorMessage in the JSON stream), so
-// the stream decides, never $?.
 if (which_ === 'pi') {
-  // How pi is started is the user's (lib/piconfig.mjs, <config>/multiclaude/pi.json): a wrapper or a
-  // sandbox command in front of it, extra arguments, extensions left out. Plain `pi` by default.
-  const piCfg = piConfig();
-  const head = piCfg.command[0];
-  const bin = /[\\/]/.test(head) ? (existsSync(head) ? head : null) : which(head);
-  if (!bin) { err(`dispatch: \`${head}\` not found on PATH${head === 'pi' ? '' : ` (the pi command in ${piCfg.file})`}`); process.exit(127); }
-  const rows = piModels();
-  const row = findPiModel(rows, o.model);
-  if (row === false) {
-    err(`dispatch: unknown pi model '${o.model}'. Known ids (pi --list-models):\n  ${rows.map((r) => `${r.provider}/${r.id}`).join('\n  ')}`);
-    process.exit(2);
-  }
-  if (row === null) progress('! could not read `pi --list-models` — skipping model validation');
-  const full = row ? `${row.provider}/${row.id}` : o.model;
-  if (row) o.model = row.id;
-  // A model that takes its effort per run gets `--thinking`: the level asked for, else medium — never
-  // pi's own default, which is the user's interactive setting. An id that carries its effort gets none.
-  let thinking = null;
-  if (row ? piTakesEffort(row) : !!o.effort) thinking = piThinking(o.effort || 'medium');
-  else if (o.effort) progress(`! --effort is ignored for ${o.model} — its effort is part of the model id (pick the band's variant)`);
-  o.effort = thinking;
-  jobWrite({ model: o.model, effort: o.effort });
-  // No step cap by default: like Codex and AGY a pi run is bounded by its time limit, and the orchestrator,
-  // woken at 80% of it, extends a run that is getting somewhere. The loop checks below stay — they catch a
-  // run going in circles, which more time would not help.
-  const maxSteps = o.maxSteps || 0;
-  const every = o.checkpoint != null ? o.checkpoint : 8;
-  const budget = o.maxTokens || 0;
-  const shell = !!o.tier || (o.edit && !o.noShell);
-  // On Windows pi has a PowerShell tool beside bash (Git Bash); a shell run gets both.
-  // pi.json `tools`: extension tools the user lets every runner run use (a web search, say).
-  const tools = `read,grep,find,ls${o.edit ? ',edit,write' : ''}${shell ? (process.platform === 'win32' ? ',bash,powershell' : ',bash') : ''}${piCfg.tools.length ? ',' + piCfg.tools.join(',') : ''}`;
-  const task = prompt;
-  const rules = piRules({ edit: o.edit, shell, shadow: !!o.shadowOf, sandbox: o.tier || false, extraTools: piCfg.tools });
-  piRulesId = rulesHash(rules);
-  if (o.preamble) prompt = preambleFor('pi', o.model, o.edit, viewCwd || cwd, rules) + prompt;
-  // A shadow keeps its pi session (<cache>/multiclaude/pi-sessions/<run>, removed when the run ends): when its
-  // time limit or the judge stops it before its final report, salvage() below resumes that session with no
-  // tools and asks for the report. Not under the user's own sandbox command, which may not let pi write there.
-  let sessionDir = null;
-  if (o.shadowOf && o.tier !== 'custom') {
-    const root = path.join(path.dirname(JOBS_DIR), 'pi-sessions');
-    try {
-      mkdirSync(root, { recursive: true, mode: 0o700 });
-      for (const d of readdirSync(root)) {   // what a killed runner left behind
-        const p = path.join(root, d);
-        try { if (Date.now() - statSync(p).mtimeMs > 3 * 3600_000) rmSync(p, { recursive: true, force: true }); } catch { /* gone */ }
-      }
-      sessionDir = path.join(root, runId);
-      mkdirSync(sessionDir, { recursive: true, mode: 0o700 });
-      piSessionDir = sessionDir;
-    } catch { sessionDir = null; }
-  }
-  // Extensions stay loaded (the provider is one) except the excluded ones below; --tools keeps the delegate to
-  // the core tools plus the user's pi.json `tools` — no subagents — and --no-session leaves no history.
-  const args = ['-p', '--mode', 'json', ...(sessionDir ? ['--session-dir', sessionDir] : ['--no-session']), '--model', full, '--tools', tools];
-  if (thinking) args.push('--thinking', thinking);
-  // The user's extra arguments, then the extensions they leave out of a runner run (pi.json `exclude`,
-  // MULTICLAUDE_PI_EXCLUDE; none by default — lib/models.mjs piExtensionArgs).
-  args.push(...piCfg.args);
-  const ext = piExtensionArgs(piCfg.exclude);
-  args.push(...ext.args);
-  // A shadow's shell, in every tier, runs behind the guard extension (scripts/pi-guard.ts): each command
-  // gets the environment allowlist, edit / write stay in the worktree, and under the guard tier — no OS
-  // sandbox — commands that log in, deploy, push or write outside are refused.
-  const guardExt = path.join(HERE, 'pi-guard.ts');
-  let guardEnvVar = null;
-  if (o.tier) {
-    args.push('-e', guardExt);
-    const envNames = String(process.env.MULTICLAUDE_SANDBOX_ENV || '').split(',').map((x) => x.trim()).filter(Boolean);
-    guardEnvVar = JSON.stringify({ writable: viewRoot ? [viewRoot] : [], commands: o.tier === 'guard', env: envNames });
-    jobWrite({ sandbox: o.tier });
-  }
-  if (ext.reason) progress(`! keeps every pi extension — ${ext.reason}`);
-  jobWrite({ piExcluded: ext.dropped.length ? ext.dropped : undefined });
-  progress(`▸ pi ${full}${thinking ? ' @ ' + thinking : ''}${o.shadowOf ? ` · shadow of ${o.shadowOf}` : ''}${o.edit ? ' · edit' : ' · no-edit'}${o.tier ? ` · ${TIER_LABEL[o.tier]}` : ''}${ext.dropped.length ? ` · without ${ext.dropped.join(', ')}` : ''} · rules ${piRulesId} · tools ${tools} · ${maxSteps ? `max ${maxSteps} steps` : 'no step cap'} · checkpoint every ${every || '—'} · "${preview(task, 70)}"`);
-
-  // One model server for every chat: take a machine-wide pi slot first (lib/pislots.mjs; a job of its
-  // own goes before a shadow). The wait is not part of the time limit or of the run's duration.
-  const cancelFile = jobFiles ? path.join(JOBS_DIR, `${jobFiles.id}.cancel`) : null;
-  const slot = await acquireSlot({
-    job: jobFiles ? jobFiles.id : `p${process.pid}`, shadow: !!o.shadowOf,
-    onWait: ({ running, ahead, limit }) => progress(`⏳ waiting for a pi slot — ${running}/${limit} running${ahead ? `, ${ahead} ahead` : ''} (limit: /multiclaude:shadow slots N)`),
-    cancelled: () => cancelled || (cancelFile && existsSync(cancelFile) && (cancelRun('request'), true)),
-  });
-  if (!slot) {
-    if (cancelled) await new Promise(() => {});   // cancelRun is finishing the run
-    finish({ answer: '', status: 'CAPACITY', tokens: 0, dur: '0.0', extra: 'hint=other-model-or-retry error="no free pi slot after 30 min"', code: 1 });
-  }
-  if (slot.waited > 5000) { progress(`⏳ got a pi slot after ${Math.round(slot.waited / 1000)}s`); jobWrite({ waited: Math.round(slot.waited / 1000) }); }
-  const runStart = Date.now();
-  // Writable in the sandbox: the shadow's worktree and its git dir (index, HEAD of the worktree). The
-  // repository's own .git stays read-only, so nothing there — refs, objects, config — can change.
-  let box = null;
-  if (o.tier === 'bwrap') {
-    const writable = [], mounts = [];
-    if (sessionDir) writable.push(sessionDir);
-    if (worktreePath && masked) {
-      // The worktree over the real checkout's path; its `.git` file pointed at a copy of the repository's
-      // git dir under the private /tmp (the real one sits inside the hidden checkout): read-only, except
-      // the worktree's own admin dir (its index and HEAD). git status / diff / log work; nothing in the
-      // repository — refs, objects, config — can change.
-      mounts.push({ src: worktreePath, dst: viewRoot, rw: o.edit });
-      const common = git(['rev-parse', '--path-format=absolute', '--git-common-dir'], worktreePath).stdout.trim();
-      const admin = git(['rev-parse', '--absolute-git-dir'], worktreePath).stdout.trim();
-      if (common && admin) {
-        const name = path.basename(admin), inner = '/tmp/.mc-git';
-        gitFile = path.join(path.dirname(worktreePath), `${runId}.gitfile`);
-        try { writeFileSync(gitFile, `gitdir: ${inner}/worktrees/${name}\n`); } catch { gitFile = null; }
-        if (gitFile) mounts.push({ src: gitFile, dst: path.join(viewRoot, '.git') }, { src: common, dst: inner }, { src: admin, dst: `${inner}/worktrees/${name}`, rw: true });
-      }
-      // The real checkout's dependency dirs (ignored, so not in the worktree) — read-only: a test run
-      // finds its .venv / node_modules as the real agent does, and cannot change them.
-      const deps = [];
-      for (const dir of new Set([viewRoot, viewCwd])) {
-        for (const d of ['.venv', 'venv', 'node_modules']) {
-          const real = path.join(dir, d), mine = path.join(worktreePath, path.relative(viewRoot, real));
-          try {
-            if (!statSync(real).isDirectory() || existsSync(mine)) continue;
-            mkdirSync(mine, { recursive: true });   // the mount point (an empty, ignored dir: in no patch)
-            mounts.push({ src: real, dst: real }); deps.push(path.relative(viewRoot, real) || d);
-          } catch { /* not there */ }
-        }
-      }
-      box = { cwd: viewCwd, mounts };
-      progress(`▸ sandbox: the shadow worktree (${shadowBase === 'snapshot' ? "the real agent's working tree" : 'the last commit'}) at ${viewRoot}${o.edit ? '' : ', read-only'}${deps.length ? ` · ${deps.join(', ')} read-only` : ''}`);
-      jobWrite({ masked: true, base: shadowBase });
-    } else if (worktreePath) {
-      writable.push(worktreePath);
-      const gd = git(['rev-parse', '--absolute-git-dir'], worktreePath);
-      if (gd.status === 0 && gd.stdout.trim()) writable.push(gd.stdout.trim());
-    }
-    // The scratchpad files the task names (lib/sandbox.mjs scratchPaths), read-only and as they were when
-    // the real agent got the task (`--as-of`, else this run's start): copies (freezeScratch) bound at the
-    // real paths, so what the real agent wrote there since — its results — stays out of the shadow.
-    const scratch = scratchPaths(task);
-    let frozen = [];
-    if (scratch.length) {
-      const asOf = o.asOf || start;
-      const root = path.join(path.dirname(JOBS_DIR), 'shadow-scratch');
-      try {
-        mkdirSync(root, { recursive: true, mode: 0o700 });
-        for (const d of readdirSync(root)) {   // what a killed runner left behind
-          const p = path.join(root, d);
-          try { if (Date.now() - statSync(p).mtimeMs > 3 * 3600_000) rmSync(p, { recursive: true, force: true }); } catch { /* gone */ }
-        }
-        scratchCopy = path.join(root, runId);
-        const fz = freezeScratch(scratch, { asOf, dest: scratchCopy });
-        frozen = fz.mounts;
-        progress(`▸ scratchpad bound read-only as of ${new Date(asOf).toISOString().slice(11, 19)} UTC: ${fz.copied} file${fz.copied === 1 ? '' : 's'}${fz.skipped ? `, ${fz.skipped} newer or unreadable left out` : ''}`);
-        jobWrite({ scratch, scratchAsOf: asOf, scratchCopied: fz.copied, scratchSkipped: fz.skipped });
-      } catch (e) { err(`dispatch: scratchpad copy failed — ${e.message}; not bound`); }
-    }
-    box = { ...(box || {}), bin: sandboxReady(), writable, readable: [path.dirname(guardExt)], mounts: [...((box && box.mounts) || []), ...frozen] };
-  }
-  // The judge of a shadow's time (lib/shadow.mjs; shadow.mjs judge runs it on AGY, Claude as fallback).
-  const judge = o.shadowOf && jobFiles && judgeOn() ? (w) => askJudge(w, { task, state: () => ({ steps, calls, spent, touched, trace, seen, texts, modelErrs, modelStreak, lastModelErr }) }) : null;
-  const { child, isTimedOut } = runChild(bin, [...piCfg.command.slice(1), ...args], { stdin: prompt, box, scrub: !!o.tier, extraEnv: guardEnvVar ? { MC_GUARD: guardEnvVar } : null, judge, outputIsWork: false });
-  const texts = [];          // assistant text per model call, in order
-  // `weighed` is what --max-tokens holds pi to: every call sends the whole context again, and the
-  // cached part of it costs about a tenth of fresh input — counted in full, a read-heavy task that is
-  // making progress hits the cap after ~10 calls (seen on the shadows: 75 % of the count was cache).
-  let weighed = 0;
-  let steps = 0, calls = 0, spent = 0, cost = 0, errStreak = 0, loop = null, apiError = null, stopReason = null, aborted = false, outside = null;
-  // Failed model calls (pi retries them itself): all of them, the ones in a row, the last error, when the
-  // last call came back. A streak that goes on (MODEL_ERR_MAX, or 2 with no answer for MODEL_ERR_MS) is a
-  // model server in trouble — the run stops as CAPACITY instead of waiting out its time limit (seen: four
-  // 300 s request timeouts in a row, each retry kept the run "working" and the judge extended it).
-  let modelErrs = 0, modelStreak = 0, lastModelErr = null, modelStop = null, lastGoodAt = runStart;
-  const usage = { input_tokens: 0, output_tokens: 0, thinking_tokens: 0, cache_read_tokens: 0 };
-  // Every model call and tool step with its timing: kept in the shadow record (time to first token = the
-  // first streamed piece after the request went out).
-  const trace = pairId ? (piTrace = []) : null;
-  let callAt = Date.now(), firstAt = null;
-  const open = new Map();    // toolCallId → its trace entry
-  const seen = new Map();    // tool name + args → count of calls in a row with the same result
-  const asked = new Map();   // toolCallId → that key, until the result is in
-  const lastResult = new Map();   // key → hash of its last result
-  const touched = new Set(); // files edited / written
-  const stopChild = () => {
-    try { child.kill('SIGTERM'); } catch { /* ignore */ }
-    setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* ignore */ } }, 5000).unref();
-  };
-  const trip = (why) => { if (loop) return; loop = why; progress(`✗ loop guard: ${why} — stopping the run`); stopChild(); };
-  const argOf = (a) => (a && (a.path || a.file_path || a.pattern || a.command || a.query)) || '';
-  const stderrLines = [];
-  readline.createInterface({ input: child.stderr }).on('line', (l) => {
-    if (!l.trim()) return;
-    stderrLines.push(l);
-    if (!o.quiet) err(`${el()} ⚠ ${preview(l, 200)}`);
-  });
-  readline.createInterface({ input: child.stdout }).on('line', (line) => {
-    line = line.trim(); if (!line.startsWith('{')) { if (line) stderrLines.push(line); return; }
-    let ev; try { ev = JSON.parse(line); } catch { return; }
-    switch (ev.type) {
-      case 'turn_start': callAt = Date.now(); firstAt = null; return;
-      case 'message_update': {
-        if (firstAt == null) firstAt = Date.now();
-        const e = ev.assistantMessageEvent;
-        if (!e || e.type !== 'error') lastStepAt = Date.now();   // streamed text / thinking is work
-        return;
-      }
-      case 'auto_retry_start':
-        progress(`↪ pi retries the model call (${ev.attempt ?? '?'}/${ev.maxAttempts ?? '?'})${ev.delayMs ? ` in ${Math.round(ev.delayMs / 1000)}s` : ''}`);
-        return;
-      case 'tool_execution_start': {
-        steps++;
-        const a = ev.args || {};
-        if (trace) { const t = { k: 'tool', tool: ev.toolName, args: a, at: Date.now() }; trace.push(t); if (ev.toolCallId) open.set(ev.toolCallId, t); }
-        progress(`⚙ ${ev.toolName}${argOf(a) ? ' ' + preview(argOf(a), 100) : ''}`);
-        if (/^(edit|write)$/.test(ev.toolName) && argOf(a)) touched.add(argOf(a));
-        // A shadow may write only inside its throwaway worktree. Without a shell tier pi runs with no
-        // guard, so a write that targets another place cannot be undone from here: stop the run and say
-        // which file. In a tier the guard extension (pi-guard.ts) refuses it before it runs — this event
-        // comes first — and allows the temp dir, as for the shell: pi gets the refusal and goes on.
-        if (o.shadowOf && worktreePath && /^(edit|write)$/.test(ev.toolName) && (a.path || a.file_path)) {
-          const target = path.resolve(viewCwd, String(a.path || a.file_path));
-          if (target !== viewRoot && !target.startsWith(viewRoot + path.sep)) {
-            if (!o.tier) { outside = target; trip(`a write outside the shadow worktree — ${target}`); return; }
-            if (!writableAt(target, viewCwd, [os.tmpdir()])) progress(`! ${ev.toolName} ${target} — outside the worktree, refused by the guard`);
-          }
-        }
-        const key = `${ev.toolName} ${JSON.stringify(a)}`;
-        const n = (seen.get(key) || 0) + 1; seen.set(key, n);
-        asked.set(ev.toolCallId ?? '', key);
-        if (n >= 3) trip(`same call ${n}× — ${ev.toolName} ${preview(argOf(a) || JSON.stringify(a), 80)}`);
-        else if (maxSteps && steps > maxSteps) trip(`${steps} tool steps > --max-steps ${maxSteps}`);
-        else if (every && steps % every === 0) {
-          const last = texts.filter(Boolean).slice(-1)[0];
-          progress(`⏸ checkpoint: ${steps} steps · ${calls} calls · ${nfmt(spent)} tokens · ${touched.size} file(s) edited${touched.size ? ' (' + [...touched].slice(-4).join(', ') + ')' : ''}${last ? ' · last said: ' + preview(last, 120) : ''}`);
-        }
-        return;
-      }
-      case 'tool_execution_end': {
-        lastStepAt = Date.now();
-        const t = ev.result && Array.isArray(ev.result.content) ? ev.result.content.map((c) => c.text || '').join(' ') : '';
-        // The same call with another result is a fresh look, not a loop: a file edited meanwhile, the tests after a fix.
-        const key = asked.get(ev.toolCallId ?? '');
-        if (key != null) {
-          asked.delete(ev.toolCallId ?? '');
-          const sum = createHash('sha1').update(`${ev.isError ? 'E' : 'O'}${t}`).digest('hex');
-          if (lastResult.has(key) && lastResult.get(key) !== sum) seen.set(key, 1);
-          lastResult.set(key, sum);
-        }
-        const tr = open.get(ev.toolCallId);
-        if (tr) { open.delete(ev.toolCallId); tr.ms = ev.durationMs ?? Date.now() - tr.at; tr.error = !!ev.isError; tr.result = t.slice(0, 2000); }
-        if (ev.isError) {
-          errStreak++;
-          progress(`✗ ${ev.toolName}: ${preview(t || 'error', 160)}`);
-          if (errStreak >= 4) trip(`${errStreak} tool errors in a row`);
-        } else errStreak = 0;
-        return;
-      }
-      case 'message_end': {
-        const m = ev.message;
-        if (!m || m.role !== 'assistant') return;
-        if (m.stopReason === 'error') {
-          apiError = m.errorMessage || 'model call failed';
-          modelErrs++; modelStreak++; lastModelErr = apiError;
-          if (trace) trace.push({ k: 'call', ttft: null, ms: Date.now() - callAt, in: null, out: null, think: null, cached: null, stop: 'error', text: preview(apiError, 300) });
-          progress(`✗ model error${modelStreak > 1 ? ` (${modelStreak} in a row)` : ''}: ${preview(apiError, 200)}`);
-          const quiet = Date.now() - lastGoodAt;
-          if (!modelStop && !loop && (modelStreak >= MODEL_ERR_MAX || (modelStreak >= 2 && quiet >= MODEL_ERR_MS))) {
-            modelStop = apiError;
-            progress(`✗ model calls keep failing — ${modelStreak} in a row, no answer for ${Math.round(quiet / 1000)}s — stopping the run`);
-            stopChild();
-          }
-          return;
-        }
-        // A call that came back: the errors before it were retried away.
-        modelStreak = 0; lastGoodAt = Date.now(); lastStepAt = Date.now(); apiError = null;
-        calls++;
-        stopReason = m.stopReason || stopReason;
-        const u = m.usage || {};
-        usage.input_tokens += u.input || 0; usage.output_tokens += u.output || 0;
-        usage.thinking_tokens += u.reasoning || 0; usage.cache_read_tokens += u.cacheRead || 0;
-        spent += u.totalTokens || (u.input || 0) + (u.output || 0);
-        weighed += u.input != null || u.output != null
-          ? (u.input || 0) + (u.output || 0) + (u.cacheWrite || 0) + (u.cacheRead || 0) / 10
-          : (u.totalTokens || 0);
-        cost += (u.cost && +u.cost.total) || 0;
-        const t = (Array.isArray(m.content) ? m.content : []).filter((c) => c.type === 'text').map((c) => c.text).join('').trim();
-        if (trace) trace.push({ k: 'call', ttft: firstAt != null ? firstAt - callAt : null, ms: m.durationMs ?? Date.now() - callAt, in: u.input ?? null, out: u.output ?? null, think: u.reasoning ?? null, cached: u.cacheRead ?? null, stop: m.stopReason || null, text: t });
-        const prev = texts.filter(Boolean).slice(-1)[0];
-        texts.push(t);
-        if (t) progress(`💬 ${preview(t, 200)}`);
-        if (t && t.length > 40 && t === prev && m.stopReason === 'toolUse') trip('the same reply twice');
-        if (budget && weighed > budget) trip(`${nfmt(Math.round(weighed))} tokens (cached input counted at 1/10) > --max-tokens ${nfmt(budget)}`);
-        return;
-      }
-      case 'agent_settled': aborted = !!ev.aborted; return;
-      default: return;
-    }
-  });
-  // ── salvage (shadows): a run stopped by its time limit or by the judge never wrote its final report — the
-  // answer a review reads would be whatever the model last said mid-task (seen: 10 of 20 failed shadows
-  // ended so, at the 40-min ceiling, still working). Resume its saved session once, with no tools, and ask
-  // for the report. Not after model errors (the server is the trouble) or a run that made no call.
-  const WRAP_UP = 'Time is up: no more tool calls are possible. Write your final report now, from what you have already found: what you checked, what you found, and what you could not finish. Do not claim anything you did not see.';
-  const salvage = (why) => new Promise((resolve) => {
-    let file = null;
-    try { file = sessionDir ? readdirSync(sessionDir).filter((f) => f.endsWith('.jsonl')).sort().pop() : null; } catch { /* none */ }
-    if (!file || !calls || modelStreak >= 2) { resolve(null); return; }
-    const sargs = ['-p', '--mode', 'json', '--session', path.join(sessionDir, file), '--no-tools', '--model', full];
-    if (thinking) sargs.push('--thinking', thinking);
-    sargs.push(...piCfg.args, ...ext.args);
-    progress(`↪ ${why}: asking pi for its final report — no tools, ≤ ${SALVAGE_SEC}s`);
-    const t0 = Date.now();
-    let ch;
-    try {
-      const { cmd, argv, env } = childLaunch(bin, [...piCfg.command.slice(1), ...sargs], { box, scrub: !!o.tier });
-      ch = spawn(cmd, argv, { cwd, env, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
-    } catch { resolve(null); return; }
-    let text = '', partial = '', done = false;
-    const stop = () => {
-      try { ch.kill('SIGTERM'); } catch { /* gone */ }
-      setTimeout(() => { try { ch.kill('SIGKILL'); } catch { /* gone */ } }, 3000).unref();
-    };
-    const kill = setTimeout(() => { progress(`! the final report took over ${SALVAGE_SEC}s — keeping what it wrote`); stop(); }, SALVAGE_SEC * 1000);
-    // runChild's watch on the cancel file ended with the run: a cancel request now stops the report.
-    const watch = setInterval(() => {
-      if (cancelFile && existsSync(cancelFile)) { try { unlinkSync(cancelFile); } catch { /* ignore */ } cancelRun('request'); }
-    }, 2000);
-    const end = () => {
-      if (done) return;
-      done = true; clearTimeout(kill); clearInterval(watch); salvaging = null;
-      const secs = Math.round((Date.now() - t0) / 1000);
-      resolve(text ? { text, full: true, secs } : partial.trim() ? { text: partial.trim(), full: false, secs } : null);
-    };
-    salvaging = { abort: (w) => { progress(`✗ cancelled (${w}) — the final report stops too`); stop(); } };
-    liveChild = ch;
-    readline.createInterface({ input: ch.stdout }).on('line', (line) => {
-      let ev; try { ev = JSON.parse(line.trim()); } catch { return; }
-      if (ev.type === 'message_update') {
-        const e = ev.assistantMessageEvent;
-        if (e && e.type === 'text_delta' && e.delta) partial += e.delta;
-        return;
-      }
-      if (ev.type !== 'message_end' || !ev.message || ev.message.role !== 'assistant' || ev.message.stopReason === 'error') return;
-      const m = ev.message, u = m.usage || {};
-      usage.input_tokens += u.input || 0; usage.output_tokens += u.output || 0;
-      usage.thinking_tokens += u.reasoning || 0; usage.cache_read_tokens += u.cacheRead || 0;
-      spent += u.totalTokens || (u.input || 0) + (u.output || 0);
-      cost += (u.cost && +u.cost.total) || 0;
-      const t = (Array.isArray(m.content) ? m.content : []).filter((c) => c.type === 'text').map((c) => c.text).join('').trim();
-      if (t) text = t;
-      partial = '';
-    });
-    ch.stdin.on('error', () => { /* it ended early */ });
-    ch.stdin.end(WRAP_UP);
-    ch.on('error', end);
-    ch.on('close', end);
-  });
-  // The salvaged report as the run's answer, marked as written afterwards; none → the narration, as before.
-  const withReport = (r, after, narration) => {
-    if (!r) return narration;
-    salvagedAs = r.full ? 'yes' : 'partial';
-    proofNotes.push(`salvaged=${salvagedAs}`, `salvage=${r.secs}s`);
-    jobWrite({ salvaged: salvagedAs });
-    progress(`↪ final report ${r.full ? 'written' : 'cut off — keeping the part streamed'} (${r.secs}s)`);
-    return `[final report written after ${after}, with no tools${r.full ? '' : ' — cut off before its end'}]\n\n${r.text}`;
-  };
-  child.on('error', (e) => { err(`dispatch: failed to launch pi: ${e.message}`); process.exit(127); });
-  child.on('close', async (code) => {
-    const dur = ((Date.now() - runStart) / 1000).toFixed(1);
-    const sc = { steps, calls, usage, cost, tokens: spent || (calls ? 0 : null), dur };
-    const scNow = () => ({ ...sc, usage, cost, tokens: spent || (calls ? 0 : null) });
-    const lastText = [...texts].reverse().find(Boolean) || '';
-    const narration = texts.filter(Boolean).join('\n\n');
-    if (lastText !== narration) saveNarration(narration);
-    const loopNote = `loop="${String(loop || '').replace(/"/g, "'")}" hint=narrow-the-task-or-reroute`;
-    if (outside) finish({ answer: `The shadow run was stopped: it called a write tool on a file outside its worktree.\n${outside}\nThat file may have been changed — check it (git diff / git status there).\n\n${narration}`, status: 'OUTSIDE', ...sc, extra: `outside="${outside.replace(/"/g, "'")}"`, code: 1 });
-    if (loop) finish({ answer: narration, status: 'LOOP', ...sc, extra: loopNote, code: 1 });
-    if (modelStop) {
-      const quota = QUOTA_RE.test(modelStop);
-      finish({ answer: narration, status: quota ? 'QUOTA' : 'CAPACITY', ...sc, extra: `${quota ? 'reroute=§5' : 'hint=other-model-or-retry'} model-errors=${modelErrs} error="${preview(modelStop, 200).replace(/"/g, "'")}"`, code: 1 });
-    }
-    if (isTimedOut()) {
-      const r = o.shadowOf && !cancelled ? await salvage('time limit reached') : null;
-      finish({ answer: withReport(r, 'the time limit stopped the run', narration), status: 'TIMEOUT', ...scNow(), code: 124 });
-    }
-    if (cancelled && cancelWhy === 'judge' && o.shadowOf) {
-      // A STOP for infra: the model server is the trouble, a report would not come either.
-      const stop = judgeLog.find((j) => j.verdict === 'STOP');
-      if (!stop || stop.cause !== 'infra') {
-        const r = await salvage('stopped by the judge');
-        if (r) finish({ answer: withReport(r, 'the judge stopped the run', narration), status: 'CANCELLED', ...scNow(), code: 130 });
-      }
-    }
-    if (apiError) {
-      const quota = QUOTA_RE.test(apiError), busy = !quota && (CAPACITY_RE.test(apiError) || PI_BUSY_RE.test(apiError));
-      finish({ answer: lastText, status: quota ? 'QUOTA' : busy ? 'CAPACITY' : 'FAILED', ...sc, extra: `${quota ? 'reroute=§5 ' : busy ? 'hint=other-model-or-retry ' : ''}error="${preview(apiError, 240).replace(/"/g, "'")}"`, code: 1 });
-    }
-    if (!calls) {
-      const tail = stderrLines.slice(-5).join('\n');
-      err(`dispatch: pi made no model call (exit ${code})${tail ? ':\n' + tail : ''}`);
-      finish({ answer: '', status: 'NO_RESULT', ...sc, extra: tail ? `error="${preview(tail, 240).replace(/"/g, "'")}"` : '', code: 1 });
-    }
-    if (aborted || stopReason === 'length' || stopReason === 'aborted') finish({ answer: narration, status: `PARTIAL/${aborted ? 'aborted' : stopReason}`, ...sc, code: 1 });
-    if (!lastText) finish({ answer: '', status: 'EMPTY', ...sc, code: 1 });
-    finish({ answer: lastText, status: 'SUCCESS', ...sc, extra: touched.size ? `edited=${touched.size}` : '', code: code && code !== 0 ? 1 : 0 });
-  });
+  pi.setup({ JOBS_DIR, o, jobFiles, runId, JUDGE_HOLD_MS, pairId, which_, taskPrompt, start, err, progress, jobWrite, preambleFor, viewCwd, cwd, viewRoot, preview, cancelRun, finish, worktreePath, masked, git, shadowBase, runChild, el, childLaunch, proofNotes, saveNarration, QUOTA_RE, judgeLog, CAPACITY_RE, live });
+  await pi.runPi();
 }

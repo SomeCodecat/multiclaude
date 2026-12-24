@@ -31,7 +31,7 @@ inside herdr, independent of the herdr-mascots flag.
   and retried on a conflict), the same mechanics as `mc-activity-*`. Only on a change, at most
   one write a second (a change inside that second is written by the next 1 s tick).
 - **Scrubbed:** every string in the document, at any depth, goes through the credential
-  scrubber of the shadow records (`scrub()` in `scripts/lib/shadow.mjs`: API keys, tokens,
+  scrubber of the shadow records (`scrub()` in `scripts/lib/scrub.mjs`: API keys, tokens,
   bearer headers, passwords in URLs …) before it is written. Plain text and code stay.
 - **`null`** = the session ended (exit, logout, a `-p` run done): the mod drops the card.
 - **Main chat only.** Subagent turns, their tool calls and permission asks, and Codex / AGY /
