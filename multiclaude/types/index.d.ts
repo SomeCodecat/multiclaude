@@ -55,6 +55,10 @@ export type Settings = {
   claude?: boolean
   /** Show the wallet rows in the status line; absent = on. Off writes ~/.cache/multiclaude/statusline.off, which the status-line script honours. */
   statusline?: boolean
+  /** Inside herdr: publish what every agent of this chat is doing (docs/herdr.md); absent = on. */
+  herdrActivity?: boolean
+  /** Inside herdr: publish the chat's last prompt, answer and open question; absent = on. */
+  herdrInbox?: boolean
   /** Start a pi shadow run beside every dispatch (Codex / AGY) and every Claude subagent, and record both results (addons/pi/shadow.mjs); absent = off. */
   shadow?: boolean
   /** Concurrent shadows per chat, clamped to 1–8; absent = 1. */

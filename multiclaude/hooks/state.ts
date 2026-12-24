@@ -21,6 +21,13 @@ export const jobs = atom({ plugin: 'multiclaude', key: 'jobs' } as const, [] as 
 })
 // Pane settings ($.store 'settings' across sessions; this atom is what the pane draws from).
 export const SETTINGS_KEY = 'settings'
+export type HerdrDoc = 'activity' | 'inbox' | 'status'
+// `sent`: the last one written, `at` left out ('' = none yet). `gap`: the shortest time between two writes from a hook;
+// a change inside it is written by the tick. `rest`: seconds the tick lets pass before the next write: after a failed
+// one (no hc, herdr-core down), and between two of the machine's status. `chain`: writes
+// go out in order, so a late one never lands after the null at the end.
+export type DocState = { on: boolean; sent: string; busy: boolean; dirty: boolean; wroteAt: number; rest: number; gap: number; chain: Promise<unknown> }
+const docState = (gap: number): DocState => ({ on: false, sent: '', busy: false, dirty: false, wroteAt: 0, rest: 0, gap, chain: Promise.resolve() })
 export const DEFAULT_SETTINGS: Settings = { openOnOrchestrate: true, openOnDispatch: true, autoClose: 0, show: 'all', tail: 2, steer: 'advise' }
 export const settings = atom({ plugin: 'multiclaude', key: 'settings' } as const, DEFAULT_SETTINGS, { shape: 'settings-2' })
 export const view = atom({ plugin: 'multiclaude', key: 'view' } as const, { tab: 'models' } as View, { shape: 'view-2' })
@@ -263,23 +270,11 @@ export const run = {
   claiming: false,
   walletsBusy: false,
   walletsNextAt: 0,
-  mascotsOn: false,
-  mascotsCheckAt: 0,
-  mascotsSent: '',   // the last document written ('' = none yet, 'null' = cleared)
-  mascotsBusy: false,
-  mascotsDirty: false,
+  // The documents for herdr (herdr.ts): which ones this chat may keep (asked once at session.start), and each one's state.
+  herdrDocs: [] as HerdrDoc[],
+  docs: { activity: docState(400), inbox: docState(1000), status: docState(0) } as Record<HerdrDoc, DocState>,
   mainLabel: 'chat',
   ctxPct: undefined as number | undefined,
-  // A change made from a hook is written right away when the last write is
-  // ≥ 400 ms old; otherwise the tick writes it. Keeps quick tools visible without a write storm.
-  mascotsWroteAt: 0,
-  inboxOn: false,
-  inboxSent: '',   // the last document written (`at` left out)
-  inboxBusy: false,
-  inboxDirty: false,
-  inboxWroteAt: 0,
-  inboxRetryAt: 0,   // after a failed write (no hc, herdr-core down): wait before the next try
-  inboxChain: Promise.resolve() as Promise<unknown>,   // writes in order: a late write never lands after the null
   inboxNextMeta: false,   // the next turn was started by a prompt the person did not type (a wake, a notice)
   inboxPlanFile: '',   // where the main chat's plan is kept (from its plan_mode rows); ExitPlanMode's input has no plan text
   usageBusy: false,

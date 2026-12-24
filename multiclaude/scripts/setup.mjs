@@ -209,11 +209,6 @@ if (MODE === 'addons') {
     console.log(`  ${add ? '+' : '-'} ${c.title}: ${add ? 'on' : 'off (records, rules and settings are kept)'}`);
     process.exit(0);
   }
-  if (c.name === 'herdr-mascots') {
-    const r = run(process.execPath, [path.join(HERE, 'herdr-activity.mjs'), add ? 'enable' : 'disable'], { timeout: 30000 });
-    process.stdout.write(r.stdout || ''); process.stderr.write(r.stderr || '');
-    process.exit(r.ok ? 0 : 1);
-  }
   if (c.name === 'ccstatusline') {
     if (add) process.exit(self('apply', '--quiet', '--ccstatusline') ? 0 : 1);
     if (!isCcstatusline(cur.statusLine)) { console.log('  · ccstatusline is not the status line — nothing to remove'); process.exit(0); }

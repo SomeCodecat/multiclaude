@@ -29,7 +29,7 @@ export async function setupTab($: EngineInterface, e: PaneRender, ui: Ui) {
     if (s.busy === r.id || (s.busy === 'all' && canRun.includes(r))) hint = 'working on it…'
     else if (fix?.kind === 'run') { hint = r.state === 'off' ? `press to ${fix.label} · ${r.why}` : `press to ${fix.label}`; if (!s.busy) onPress = () => { void askSetup($, r.id, ['fix', r.id]) } }
     else if (fix) { hint = `press to copy the ${fix.label} line${r.state === 'off' && r.group !== 'providers' ? ` · ${r.why}` : ''}`; onPress = () => { void $.ui.copy({ text: fix.text }).then(c => $.ui.toast(c.isCopied ? `copied: ${fix.text}` : `run this in a terminal: ${fix.text}`)).catch(() => undefined) } }
-    else if (!s.busy && (r.group === 'addons' || r.id === 'herdr-mascots')) {
+    else if (!s.busy && r.group === 'addons') {
       const c = confirmed($, `remove-${r.id}`, r.why, 'press again to remove it', () => { void askSetup($, r.id, ['addons', 'remove', r.id]) })
       hint = c.label; onPress = c.onPress
     }

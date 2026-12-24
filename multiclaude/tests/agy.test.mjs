@@ -147,7 +147,7 @@ test('shadow.mjs auto: the unrated pairs go to one AGY job, its verdicts become 
   assert.ok(!existsSync(path.join(dir, 'auto-review.lock')), 'the lock is dropped on the way out');
   const state = JSON.parse(readFileSync(path.join(dir, 'auto-review.json'), 'utf8'));
   assert.deepEqual([state.ok, state.rated, state.pairs, state.tried], [true, 1, 1, {}]);
-  // the job file marks it as background work for a viewer (docs/herdr-mascots.md)
+  // the job file marks it as background work for a viewer (docs/herdr.md)
   const jobsDir = path.join(home, 'cache', 'multiclaude', 'jobs');
   const job = JSON.parse(readFileSync(path.join(jobsDir, readdirSync(jobsDir).find((f) => /^[^.]+\.json$/.test(f))), 'utf8'));
   assert.equal(job.background, 'shadow-review');

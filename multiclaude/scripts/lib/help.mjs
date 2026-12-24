@@ -29,7 +29,7 @@ const NOTES = [
   { name: 'subagent steering', what: 'Settings, 0: off, advise (a cost hint) or enforce (a cheaper model when a top-tier chat names none).' },
   { pi: true, name: 'pi', what: 'An add-on on trial: small coding tasks on a model of your own. Claude checks on a pi job every 8 steps and grades each result.' },
   { pi: true, name: 'shadow runs', what: 'pi does the task another agent is doing, for the record only. Records and ratings stay in ~/.local/share/multiclaude/shadow, secrets removed.' },
-  { name: 'herdr', what: 'Inside herdr nothing opens by itself and the wallet rows stay hidden: herdr shows both.' },
+  { name: 'herdr', what: 'Inside herdr nothing opens by itself and the wallet rows stay hidden: herdr shows both. It gets what each agent does, the chat\'s inbox and the wallets to draw. Settings, 1 and 2 switch the first two off.' },
   { name: 'files', what: '~/.cache/multiclaude (jobs for 14 days, logs, figures) · ~/.local/share/multiclaude (accounts, ratings) · ~/.config/multiclaude (your own prices and settings)' },
 ];
 /** @returns {{ title: string, rows: { name: string, args?: string, what: string, pi?: boolean }[] }[]} */

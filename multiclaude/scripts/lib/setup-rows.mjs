@@ -11,7 +11,7 @@ import { piModels } from '../../addons/pi/models.mjs';
 import { piOn } from './addons.mjs';
 import { cacheDir } from './dirs.mjs';
 import { publish, readJson } from './files.mjs';
-import { HOME, herdrMascotsFlag, herdrPipe, inHerdr, isWin, isWsl, runAsync, which, wslenvMissing } from './mc.mjs';
+import { HOME, hcBin, herdrPipe, inHerdr, isWin, isWsl, runAsync, which, wslenvMissing } from './mc.mjs';
 import { agyRefusal, codexCatalog, repairCodexCatalog } from './models.mjs';
 import { CCS_CONFIG, CCS_TEMPLATE, LAUNCHER, WIDGET_CMD, ccsPlan, isCcstatusline, isOurStatusLine, launcherSource } from './statusline.mjs';
 import { vibeAccount, vibeCatalog } from './vibe.mjs';
@@ -34,7 +34,6 @@ export const ADDONS = [
   { name: 'codex-plugin', was: 'codex', id: 'codex@openai-codex', what: 'the Codex plugin (multiclaude talks to the CLI itself)' },
   { name: 'agy-plugin', was: 'agy', id: 'agy@claude-code-agy', what: 'the Antigravity plugin (multiclaude talks to the CLI itself)' },
   { name: 'ccstatusline', what: 'its own session line above the wallet rows' },
-  { name: 'herdr-mascots', group: 'herdr', what: 'shows in herdr what each agent is doing' },
 ];
 export const addonOf = (name) => ADDONS.find((a) => a.name === name || a.was === name) ?? null;
 
@@ -47,7 +46,7 @@ export function pluginState(id, settings = claudeFile('settings.json') || {}, in
 }
 
 // These have a row only while something is wrong; otherwise they are one of the healthy checks.
-export const ONLY_WHEN_WRONG = ['codex-list', 'settings', 'node-tools', 'files', 'wslenv', 'hc'];
+export const ONLY_WHEN_WRONG = ['codex-list', 'settings', 'node-tools', 'files', 'wslenv'];
 
 const row = (group, id, name, state, why = '', fix = null) => ({ id, group, name, state, why, fix });
 const press = (id, label) => ({ kind: 'run', label, text: `/multiclaude:setup fix ${id}` });
@@ -157,16 +156,13 @@ export function piLacks() {
 function addonRows(settings, installed) {
   const rows = [];
   for (const a of ADDONS) {
-    const group = a.group ?? 'addons', add = (label = 'add') => press(a.name, label);
+    const group = 'addons', add = (label = 'add') => press(a.name, label);
     if (a.name === 'pi') {
       const lacks = piLacks(), get = which('pi') ? paste('add a model', 'pi') : paste('install', 'npm install -g @earendil-works/pi-coding-agent');
       rows.push(!piOn() ? row(group, a.name, a.title, 'off', lacks ? `${a.what} (${lacks})` : a.what, lacks ? get : add('switch on'))
         : lacks ? row(group, a.name, a.title, 'needs-you', `on, but ${lacks}`, get) : row(group, a.name, a.title, 'ready', a.what));
     } else if (a.name === 'ccstatusline') rows.push(isCcstatusline(settings.statusLine) ? row(group, a.name, a.name, 'ready', a.what) : row(group, a.name, a.name, 'off', a.what, add()));
-    else if (a.name === 'herdr-mascots') {
-      const on = existsSync(herdrMascotsFlag());
-      if (on || inHerdr() || which('hc') || which('herdr-core')) rows.push(on ? row(group, a.name, a.name, 'ready', a.what) : row(group, a.name, a.name, 'off', a.what, add('switch on')));
-    } else {
+    else {
       const p = pluginState(a.id, settings, installed);
       rows.push(p.enabled ? row(group, a.name, a.name, 'ready', a.what) : row(group, a.name, a.name, 'off', p.installed ? `installed, switched off · ${a.what}` : a.what, add(p.installed ? 'switch on' : 'add')));
     }
@@ -174,20 +170,31 @@ function addonRows(settings, installed) {
   return rows;
 }
 
-// herdr reaches Claude Code in WSL only when Windows forwards its variables (WSLENV).
-function herdrRows(fine, notes) {
-  const rows = [], wsl = isWsl(), hc = wsl ? which('hc.exe') || which('herdr-core.exe') : null;
-  if (inHerdr()) fine.push(`inside herdr${process.env.HC_TERMINAL_ID ? ` (terminal ${process.env.HC_TERMINAL_ID})` : ''}: nothing opens by itself, no wallet rows in the status line`);
+/** The add-ons in use, by name. */
+export function addonsInUse(settings = claudeFile('settings.json') || {}, installed = claudeFile('plugins', 'installed_plugins.json')?.plugins || {}) {
+  return ADDONS.filter((a) => (a.name === 'pi' ? piOn() : a.name === 'ccstatusline' ? isCcstatusline(settings.statusLine) : pluginState(a.id, settings, installed).enabled)).map((a) => a.name);
+}
+
+// Works by itself inside herdr. What can go wrong: its command line is missing or silent, or Windows does not
+// forward herdr's variables to Claude Code in WSL (WSLENV).
+async function herdrRows(fine, notes) {
+  const rows = [], wsl = isWsl(), hc = hcBin(), says = 'publishes activity, inbox, quotas and who does what';
+  const asked = (why, fix) => rows.push(row('herdr', 'herdr', 'herdr', 'needs-you', why, fix));
+  if (!inHerdr()) { if (hc) rows.push(row('herdr', 'herdr', 'herdr', 'ready', `works by itself in a herdr pane: ${says}`)); }
+  else if (!hc && wsl && herdrPipe()) asked('hc.exe is not on PATH here, so herdr cannot be reached. Set appendWindowsPath = true in /etc/wsl.conf', paste('open the file', 'sudo nano /etc/wsl.conf'));
+  else if (!hc) asked('its command line, hc, is not on PATH here, so nothing reaches herdr', paste('look for it', isWin ? 'where.exe hc' : 'command -v hc herdr-core'));
+  else {
+    const r = await runAsync(process.execPath, [path.join(ROOT, 'scripts', 'herdr-activity.mjs'), 'status', '--json'], { timeout: 12_000 });
+    let s = null; try { s = JSON.parse(r.stdout); } catch { /* no answer */ }
+    if (s?.answers) rows.push(row('herdr', 'herdr', 'herdr', 'ready', `${says}; nothing opens by itself here`));
+    else asked(`hc does not answer${s?.error ? `: ${s.error}` : ''}`, paste('try it', 'hc connect'));
+  }
   if (isWin && inHerdr() && which('wsl')) {
     const missing = wslenvMissing([process.env.WSLENV, winUserEnv('WSLENV')].filter(Boolean).join(':'));
     if (missing.length) rows.push(row('herdr', 'wslenv', 'herdr in WSL', 'needs-you', 'Claude Code in WSL panes cannot tell that it runs inside herdr', press('wslenv', 'forward the variables')));
     else fine.push('herdr\'s variables reach WSL panes');
   }
   if (wsl && !inHerdr() && hc) notes.push('WSL next to a Windows herdr: if this shell runs in a herdr pane, run  /multiclaude:setup apply  in a Claude Code on Windows, restart herdr and open a new pane');
-  if (wsl && inHerdr() && herdrPipe()) {
-    if (hc) fine.push(`herdr is reached through ${path.basename(hc)}`);
-    else rows.push(row('herdr', 'hc', 'herdr in WSL', 'needs-you', 'hc.exe is not on PATH here: herdr cannot be reached. Set appendWindowsPath = true in /etc/wsl.conf', paste('open the file', 'sudo nano /etc/wsl.conf')));
-  }
   return rows;
 }
 
@@ -214,6 +221,6 @@ export async function setupStatus({ full = false, fresh = full } = {}) {
   const fine = [`node ${process.version}`], notes = [];
   const settings = claudeFile('settings.json') || {}, installed = claudeFile('plugins', 'installed_plugins.json')?.plugins || {};
   const [providers, claude] = await Promise.all([providerRows(fine, notes, fresh), claudeRows(fine, notes, full)]);
-  const rows = [...providers, ...claude, ...addonRows(settings, installed), ...herdrRows(fine, notes)];
+  const rows = [...providers, ...claude, ...addonRows(settings, installed), ...await herdrRows(fine, notes)];
   return { rows, fine, notes, ready: rows.some((r) => r.group === 'providers' && r.state === 'ready') };
 }

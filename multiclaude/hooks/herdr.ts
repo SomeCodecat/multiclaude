@@ -2,14 +2,79 @@ import type { EngineInterface } from 'claude-code'
 import type { Job } from '../types'
 import { agentRows } from './agents'
 import { isLive, readJobs, run } from './state'
-import type { Delegate } from './state'
+import type { Delegate, DocState, HerdrDoc } from './state'
 
-// ── herdr mascots (optional companion, docs/herdr-mascots.md) ──
-// Inside herdr, with the companion on (scripts/herdr-activity.mjs enable), every actor of
-// this chat — the chat itself, each Claude subagent, each external job — gets a
-// mascot-studio state from what it is doing. The 1 s tick writes the document
-// mc-activity-<HC_TERMINAL_ID> to herdr-core (only on a change, ≤ 1 write / s); a herdr-app
-// mod draws it. Time rules (done → idle → asleep) are the mod's; this side only reports.
+// ── herdr (docs/herdr.md) ──
+// Inside herdr three documents are kept in herdr-core for whatever draws them there: what every actor of this chat
+// is doing (mc-activity-<terminal>), what the chat last did and waits on (mc-inbox-<terminal>), and once per machine
+// the wallets, who does what and the add-ons (mc-status). They draw nothing here, so they are on by default; Settings
+// switches the first two off. One writer for all: only on a change, at most every `gap` ms, retried after a failure.
+const RETRY_S = 30, STATUS_S = 60
+export function writeDoc($: EngineInterface, name: HerdrDoc, value: unknown, key: string): Promise<unknown> {
+  const d = run.docs[name]
+  d.busy = true
+  d.wroteAt = Date.now()
+  if (name === 'status') d.rest = STATUS_S
+  const later = () => { if (value !== null) d.dirty = true; d.rest = RETRY_S }
+  const p = d.chain.then(async () => {
+    try {
+      const r = await $.process.run(['node', `${$.plugin.root}/scripts/herdr-activity.mjs`, 'set', ...(name === 'activity' ? [] : ['--doc', name])], { ...(name === 'status' ? {} : { stdin: JSON.stringify(value) }), timeoutMs: 30_000 })
+      if (r.exitCode === 0) d.sent = key
+      else later()
+    } catch { later() } finally { d.busy = false }
+  })
+  d.chain = p.catch(() => undefined)
+  return p
+}
+const mayWrite = (d: DocState) => d.on && !d.busy && d.rest <= 0
+// Session start: which documents this chat may keep. The environment does not change while it runs.
+export async function startHerdr($: EngineInterface, cwd: string) {
+  try {
+    const r = await $.process.run(['node', `${$.plugin.root}/scripts/herdr-activity.mjs`, '--documents'], { timeoutMs: 15_000 })
+    run.herdrDocs = r.exitCode === 0 ? r.stdout.trim().split(/\s+/).filter((x): x is HerdrDoc => x in run.docs) : []
+  } catch { run.herdrDocs = [] }
+  inbox.cwd = cwd
+  await syncHerdr($)
+}
+// Settings can change at any time, in this chat or another one: the tick calls this.
+export async function syncHerdr($: EngineInterface) {
+  const want = { activity: run.cfg.herdrActivity !== false, inbox: run.cfg.herdrInbox !== false, status: true }
+  for (const name of run.herdrDocs) {
+    const d = run.docs[name]
+    if (d.on === want[name]) continue
+    d.on = want[name]
+    if (!d.on) { d.sent = ''; actorsClear(name); void writeDoc($, name, null, 'null').catch(() => undefined) }
+    else if (name === 'activity') setActor('main', { state: 'greeting', detail: '' }, $)
+    else if (name === 'inbox') {
+      const [session, model] = await Promise.all([$.session.id().catch(() => ''), $.session.model().catch(() => '')])
+      setInbox($, { session: session || '', model: model || '' })
+    }
+  }
+}
+const actorsClear = (name: HerdrDoc) => { if (name === 'activity') { actors.clear(); thinkLater.clear() } }
+// The 1 s tick.
+export async function publishHerdr($: EngineInterface, poll: boolean) {
+  for (const d of Object.values(run.docs)) if (d.rest > 0) d.rest--
+  await syncHerdr($)
+  await Promise.all([publishActivity($, poll), publishInbox($), mayWrite(run.docs.status) ? writeDoc($, 'status', undefined, '') : undefined])
+}
+// The session ends: its two documents go, the machine's stays. After a /clear or a resume the same terminal goes
+// on under a new session id with no session.start: both start over.
+export async function endHerdr($: EngineInterface, goesOn: boolean) {
+  if (goesOn) {
+    if (run.docs.activity.on) { actorsClear('activity'); setActor('main', { state: 'greeting', detail: '' }, $) }
+    if (run.docs.inbox.on) setInbox($, { session: await $.session.id().catch(() => ''), prompt: '', promptFrom: 'unknown', outcome: '', final: '', ask: null },
+      { n: 0, state: 'ended', startedAt: null, endedAt: null, reason: null })
+    return
+  }
+  const open = (['activity', 'inbox'] as const).filter(n => run.docs[n].on)
+  run.herdrDocs = []
+  for (const d of Object.values(run.docs)) { d.on = false; d.sent = '' }
+  await Promise.all(open.map(n => writeDoc($, n, null, 'null').catch(() => undefined)))
+}
+
+// ── activity: every actor of this chat — the chat, each Claude subagent, each job — with what it is doing.
+// Time rules (done → idle → asleep) are the drawing side's; this side only reports.
 export type MascotActor = {
   id: string; kind: 'main' | 'subagent' | Delegate; parent: string | null
   tier?: string; family?: string
@@ -25,7 +90,6 @@ export const jobSince = new Map<string, { state: string; since: number }>()
 // stays up at least this long before the actor goes back to thinking (a newer state replaces it).
 export const MASCOT_HOLD_MS = 1500
 export const thinkLater = new Map<string, { at: number; since: number }>()
-export const MASCOT_MIN_GAP_MS = 400
 export const TEST_CMD = /\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?test\b|\b(?:pytest|vitest|jest|mocha|go\s+test|cargo\s+test|dotnet\s+test|plugin\s+test|rspec|phpunit|tox|ctest)\b/i
 export const COMMIT_CMD = /\bgit\s+(?:commit|push|tag)\b|\bgh\s+(?:pr\s+create|release\s+create)\b/i
 export const SERVE_CMD = /\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:dev|start|serve)\b|\b(?:vite|next\s+(?:dev|start)|expo\s+start|http-server)\b/i
@@ -67,7 +131,8 @@ export const stepState = (step: string): string => {
 }
 export const actorOf = (agentId: string | undefined) => (agentId === undefined ? 'main' : agentRows.has(agentId) ? agentId : undefined)
 export function setActor(id: string | undefined, patch: Partial<MascotActor>, $: EngineInterface) {
-  if (!run.mascotsOn || !id) return
+  const d = run.docs.activity
+  if (!d.on || !id) return
   const now = Date.now()
   const a = actors.get(id) ?? {
     id, kind: id === 'main' ? 'main' : 'subagent', parent: id === 'main' ? null : 'main',
@@ -77,8 +142,8 @@ export function setActor(id: string | undefined, patch: Partial<MascotActor>, $:
   if (patch.state && patch.state !== a.state) nextA.since = now
   if (patch.detail !== undefined) nextA.detail = patch.detail.replace(/\s+/g, ' ').slice(0, 100)
   actors.set(id, nextA)
-  run.mascotsDirty = true
-  if (!run.mascotsBusy && now - run.mascotsWroteAt >= MASCOT_MIN_GAP_MS) void publishMascots($, false).catch(() => undefined)
+  d.dirty = true
+  if (!d.busy && now - d.wroteAt >= d.gap) void publishActivity($, false).catch(() => undefined)
 }
 export const jobActor = (j: Job, now: number): MascotActor | null => {
   if (j.source === 'agent' || j.delegate === 'claude') return null
@@ -100,31 +165,10 @@ export const jobActor = (j: Job, now: number): MascotActor | null => {
     ...(j.cwd ? { cwd: j.cwd } : {}),
   }
 }
-// Asked at session.start and every minute after (inside herdr only): the flag can be
-// switched from the Setup tab or another session.
-export async function checkMascots($: EngineInterface) {
-  run.mascotsCheckAt = Date.now() + 60_000
-  if (!run.inHerdr) { run.mascotsOn = false; return }
-  let on = false
-  try {
-    const r = await $.process.run(['node', `${$.plugin.root}/scripts/herdr-activity.mjs`, '--enabled'], { timeoutMs: 15_000 })
-    on = r.exitCode === 0 && r.stdout.trim() === 'on'
-  } catch { /* stays off */ }
-  if (on && !run.mascotsOn) { run.mascotsOn = true; setActor('main', { state: 'greeting', detail: '' }, $) }
-  else if (!on && run.mascotsOn) { run.mascotsOn = false; actors.clear(); await writeMascots($, null) }
-}
-export async function writeMascots($: EngineInterface, doc: unknown, key = JSON.stringify(doc)) {
-  if (run.mascotsBusy || key === run.mascotsSent) return
-  run.mascotsBusy = true
-  run.mascotsWroteAt = Date.now()
-  try {
-    const r = await $.process.run(['node', `${$.plugin.root}/scripts/herdr-activity.mjs`, 'set'], { stdin: JSON.stringify(doc), timeoutMs: 15_000 })
-    if (r.exitCode === 0) run.mascotsSent = key
-  } catch { /* next tick tries again */ } finally { run.mascotsBusy = false }
-}
 // The tick: build the document (subagents + jobs from the jobs atom), write it when it changed.
-export async function publishMascots($: EngineInterface, poll: boolean) {
-  if (!run.mascotsOn || run.mascotsBusy) return
+async function publishActivity($: EngineInterface, poll: boolean) {
+  const d = run.docs.activity
+  if (!mayWrite(d)) return
   // A tool that ended inside its hold goes back to thinking now, unless something newer came.
   for (const [id, p] of thinkLater) {
     if (Date.now() < p.at) continue
@@ -132,8 +176,8 @@ export async function publishMascots($: EngineInterface, poll: boolean) {
     const a = actors.get(id)
     if (a && a.since === p.since && a.ended == null) setActor(id, { state: 'thinking', detail: '' }, $)
   }
-  if (!run.mascotsDirty && !poll) return
-  run.mascotsDirty = false
+  if (!d.dirty && !poll) return
+  d.dirty = false
   const now = Date.now()
   for (const [id, a] of actors) if (a.ended && now - a.ended > 60_000) actors.delete(id)
   const list = await readJobs($).catch(() => [] as Job[])
@@ -144,16 +188,11 @@ export async function publishMascots($: EngineInterface, poll: boolean) {
     ...(run.ctxPct !== undefined ? { context: { usedPct: run.ctxPct } } : {}),
   }
   const key = JSON.stringify({ ...doc, at: 0 })
-  if (key === run.mascotsSent) return
-  await writeMascots($, doc, key)
+  if (key === d.sent || d.busy || !d.on) return
+  await writeDoc($, 'activity', doc, key)
 }
-// ── herdr inbox (docs/herdr-inbox.md) ──
-// Inside herdr (HC_TERMINAL_ID set), independent of the mascots flag: the main chat's last
-// prompt, what its last ended turn answered, and what it is waiting on from the person (a
-// question, a permission, a plan) go to the herdr-core document mc-inbox-<HC_TERMINAL_ID>; a
-// herdr-app mod lists one card per chat. It draws nothing here, so it is on by default
-// (MULTICLAUDE_INBOX=0 turns it off). Main chat only: subagents and delegate jobs leave it alone.
-// Written only on a change, at most once a second; null at session.end.
+// ── inbox: the main chat's last prompt, what its last ended turn answered, and what it waits on from the person
+// (a question, a permission, a plan). Subagents and jobs leave it alone.
 export type InboxAsk =
   | { kind: 'question'; since: number; questions: unknown[] }
   | { kind: 'permission'; since: number; tool: string; detail: string }
@@ -163,7 +202,6 @@ export type InboxBody = {
   session: string; cwd: string; model: string; turn: InboxTurn
   prompt: string; promptFrom: 'person' | 'peer' | 'unknown'; outcome: string; final: string; ask: InboxAsk | null
 }
-export const INBOX_MIN_GAP_MS = 1000
 export const inbox: InboxBody = {
   session: '', cwd: '', model: '', turn: { n: 0, state: 'ended', startedAt: null, endedAt: null, reason: null },
   prompt: '', promptFrom: 'unknown', outcome: '', final: '', ask: null,
@@ -190,11 +228,12 @@ export const askDetail = (input: unknown): string => {
   return s.replace(/\s+/g, ' ').trim().slice(0, 300)
 }
 export function setInbox($: EngineInterface, patch: Partial<InboxBody>, turn?: Partial<InboxTurn>) {
-  if (!run.inboxOn) return
+  const d = run.docs.inbox
+  if (!d.on) return
   Object.assign(inbox, patch)
   if (turn) inbox.turn = { ...inbox.turn, ...turn }
-  run.inboxDirty = true
-  if (!run.inboxBusy && Date.now() - run.inboxWroteAt >= INBOX_MIN_GAP_MS) void publishInbox($).catch(() => undefined)
+  d.dirty = true
+  if (!d.busy && Date.now() - d.wroteAt >= d.gap) void publishInbox($).catch(() => undefined)
 }
 export function openAsk($: EngineInterface, ask: InboxAsk) {
   return setInbox($, { ask }, { state: 'waiting' })
@@ -202,47 +241,17 @@ export function openAsk($: EngineInterface, ask: InboxAsk) {
 export function closeAsk($: EngineInterface, kind?: InboxAsk['kind']) {
   if (inbox.ask && (!kind || inbox.ask.kind === kind)) setInbox($, { ask: null }, inbox.turn.state === 'waiting' ? { state: 'working' } : undefined)
 }
-// Asked once at session.start (inside herdr only): HC_TERMINAL_ID and MULTICLAUDE_INBOX do not change while the session runs.
-export async function checkInbox($: EngineInterface, cwd: string) {
-  if (!run.inHerdr) { run.inboxOn = false; return }
-  let on = false
-  try {
-    const r = await $.process.run(['node', `${$.plugin.root}/scripts/herdr-activity.mjs`, '--inbox-enabled'], { timeoutMs: 15_000 })
-    on = r.exitCode === 0 && r.stdout.trim() === 'on'
-  } catch { /* stays off */ }
-  if (!on) { run.inboxOn = false; return }
-  run.inboxOn = true
-  const [session, model] = await Promise.all([
-    $.session.id().catch(() => ''),
-    $.session.model().catch(() => ''),
-  ])
-  setInbox($, { session: session || '', cwd, model: model || '' })
-}
-export function writeInbox($: EngineInterface, doc: unknown, key: string) {
-  run.inboxBusy = true
-  run.inboxWroteAt = Date.now()
-  const p = run.inboxChain.then(async () => {
-    try {
-      const r = await $.process.run(['node', `${$.plugin.root}/scripts/herdr-activity.mjs`, 'set', '--doc', 'inbox'], { stdin: JSON.stringify(doc), timeoutMs: 15_000 })
-      if (r.exitCode === 0) run.inboxSent = key
-      else { run.inboxDirty = doc !== null; run.inboxRetryAt = Date.now() + 30_000 }
-    } catch { run.inboxDirty = doc !== null; run.inboxRetryAt = Date.now() + 30_000 } finally { run.inboxBusy = false }
-  })
-  run.inboxChain = p.catch(() => undefined)
-  return p
-}
-// From a hook (when the last write is ≥ 1 s old) and from the 1 s tick.
-export async function publishInbox($: EngineInterface) {
-  if (!run.inboxOn || run.inboxBusy || !run.inboxDirty || Date.now() < run.inboxRetryAt) return
-  run.inboxDirty = false
+async function publishInbox($: EngineInterface) {
+  const d = run.docs.inbox
+  if (!mayWrite(d) || !d.dirty) return
+  d.dirty = false
   const doc = { v: 1, terminal: '', at: Date.now(), ...inbox }
   const key = JSON.stringify({ ...doc, at: 0 })
-  if (key === run.inboxSent) return
-  await writeInbox($, doc, key)
+  if (key !== d.sent) await writeDoc($, 'inbox', doc, key)
 }
 // What the shared hooks call (main chat only; each a no-op while the inbox is off, never throws).
 export function inboxTurnStart($: EngineInterface, text: string) {
-  if (!run.inboxOn) return
+  if (!run.docs.inbox.on) return
   try {
     // A continued turn ("" here) keeps the prompt that started the work; the last outcome stays until the turn ends.
     const from: InboxBody['promptFrom'] = PEER_NOTE.test(text) ? 'peer' : run.inboxNextMeta ? 'unknown' : 'person'
@@ -255,11 +264,11 @@ export function inboxTurnStart($: EngineInterface, text: string) {
 // A real call of the main chat put to the person (a bare $.tool.check query has no tool_use_id).
 // A question or a plan is the tool.call's to report.
 export function inboxCheck($: EngineInterface, tool: string, input: unknown, useId: string | undefined, decision: string) {
-  if (!run.inboxOn || !useId || decision !== 'ask' || /^(?:AskUserQuestion|ExitPlanMode)$/.test(tool)) return
+  if (!run.docs.inbox.on || !useId || decision !== 'ask' || /^(?:AskUserQuestion|ExitPlanMode)$/.test(tool)) return
   try { openAsk($, { kind: 'permission', since: Date.now(), tool, detail: askDetail(input) }) } catch { /* never block a check */ }
 }
 export function inboxCallStart($: EngineInterface, tool: string, rec: Record<string, unknown>) {
-  if (!run.inboxOn) return
+  if (!run.docs.inbox.on) return
   try {
     closeAsk($, 'permission')   // a new call: an earlier permission ask was answered
     if (tool === 'AskUserQuestion') openAsk($, { kind: 'question', since: Date.now(), questions: Array.isArray(rec.questions) ? rec.questions as unknown[] : [] })
@@ -277,9 +286,9 @@ export function inboxCallStart($: EngineInterface, tool: string, rec: Record<str
   } catch { /* the tool runs regardless */ }
 }
 // The call returned: answered, approved and run, or refused.
-export function inboxCallEnd($: EngineInterface) { if (run.inboxOn) try { closeAsk($) } catch { /* never change the result */ } }
+export function inboxCallEnd($: EngineInterface) { if (run.docs.inbox.on) try { closeAsk($) } catch { /* never change the result */ } }
 export async function inboxTurnEnd($: EngineInterface, answer: string, reason: string, model?: string) {
-  if (!run.inboxOn) return
+  if (!run.docs.inbox.on) return
   try {
     let text = answer.trim()
     if (!text) {

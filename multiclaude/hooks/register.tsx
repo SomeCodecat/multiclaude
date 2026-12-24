@@ -26,7 +26,7 @@
 import type { Register } from 'claude-code'
 import type { Job, Settings, UsagePeriod, UsageView } from '../types'
 import { FORWARDER, agentRows, agentStepAt, agentUsd, isAgentRow, orchestrateAsked, priceAgent, reconcileAgents, steerModel, stepOf, topFamily } from './agents'
-import { MASCOT_HOLD_MS, actorOf, actors, checkInbox, checkMascots, inboxCallEnd, inboxCallStart, inboxCheck, inboxTurnEnd, inboxTurnStart, publishInbox, publishMascots, setActor, setInbox, thinkLater, toolState, writeInbox, writeMascots } from './herdr'
+import { MASCOT_HOLD_MS, actorOf, actors, endHerdr, inboxCallEnd, inboxCallStart, inboxCheck, inboxTurnEnd, inboxTurnStart, publishHerdr, setActor, startHerdr, thinkLater, toolState } from './herdr'
 import { enqueueDispatch, latestId } from './dispatch'
 import { answerOf, cancelJob, extendJob, jobFileStatus, listAllJobs, maybeAutoClose, pump, resultLines, scanRunnerJobs, transcriptOf } from './jobs'
 import type { DispatchInput } from './dispatch'
@@ -109,8 +109,7 @@ export const register: Register = on => {
     } catch { run.inHerdr = false }
     run.mainLabel = (e.cwd ?? '').split(/[\\/]/).filter(Boolean).pop() || 'chat'
     if (shadowsOn()) void checkPi($)
-    if (run.inHerdr) void checkMascots($)
-    if (run.inHerdr) void checkInbox($, e.cwd ?? '')
+    if (run.inHerdr) void startHerdr($, e.cwd ?? '').catch(() => undefined)
     if (run.cfg.statusline === false) void syncWalletRows($)   // the flag file follows the saved setting (a cleared cache dir, another machine)
     void syncSteer($)
     // Onboarding: until the person has run /multiclaude:setup once, say plainly
@@ -138,9 +137,7 @@ export const register: Register = on => {
       if (shadowsOn() && run.piReady === false && Date.now() >= run.piCheckAt) { run.piCheckAt = Date.now() + 300_000; void checkPi($) }
       if (run.autoReviewAsked && !run.autoReviewBusy) { const a = run.autoReviewAsked; run.autoReviewAsked = null; void autoReview($, a) }
       else if (shadowsOn() && run.cfg.shadowAutoReview !== false && tick % 600 === 120) void autoReview($)
-      if (run.inHerdr && Date.now() >= run.mascotsCheckAt) void checkMascots($)
-      if (run.mascotsOn) void publishMascots($, tick % 2 === 0).catch(() => undefined)
-      if (run.inboxOn) void publishInbox($).catch(() => undefined)
+      if (run.herdrDocs.length) void publishHerdr($, tick % 2 === 0).catch(() => undefined)
       readAsked($)
       runLater($)
       if (run.tabDue || --run.setupIn <= 0 || Date.now() >= Math.min(run.walletsNextAt, run.usageNextAt)) void refreshShown($).catch(() => undefined)
@@ -231,10 +228,10 @@ export const register: Register = on => {
       }
     }
     // herdr inbox: a question / plan the chat puts to the person (a no-op unless the inbox is on)
-    const ib = run.inboxOn && id === undefined
+    const ib = run.docs.inbox.on && id === undefined
     if (ib) inboxCallStart($, e.tool, e as unknown as Record<string, unknown>)
-    // herdr mascots: what the chat / this subagent is doing (a no-op unless the companion is on)
-    const mid = run.mascotsOn ? actorOf(id) : undefined
+    // herdr activity: what the chat / this subagent is doing (a no-op while that is off)
+    const mid = run.docs.activity.on ? actorOf(id) : undefined
     if (!mid) { const r = await next(e); if (ib) inboxCallEnd($); return r }
     try { const rec = e as unknown as Record<string, unknown>; setActor(mid, { state: toolState(e.tool, rec), detail: stepOf(rec) }, $) } catch { /* the tool runs regardless */ }
     const r = await next(e)
@@ -282,38 +279,38 @@ export const register: Register = on => {
         })
       }
     }
-    // herdr mascots: the chat finished its turn
-    if (run.mascotsOn && e.agentId === undefined) {
+    // herdr activity: the chat finished its turn
+    if (run.docs.activity.on && e.agentId === undefined) {
       const reason = 'reason' in e ? e.reason : 'refusal'
       const state = e.isAborted || reason === 'aborted' ? 'idle' : reason === 'answer' ? ((run.ctxPct ?? 0) >= 80 ? 'context-nearly-full' : 'done') : 'error'
       setActor('main', { state, detail: '', ...(e.usage?.model ? { model: e.usage.model } : {}) }, $)
     }
     // herdr inbox: what the chat answered
-    if (run.inboxOn && e.agentId === undefined) await inboxTurnEnd($, String(e.answer ?? ''), e.isAborted ? 'aborted' : 'reason' in e ? e.reason : 'refusal', e.usage?.model)
+    if (run.docs.inbox.on && e.agentId === undefined) await inboxTurnEnd($, String(e.answer ?? ''), e.isAborted ? 'aborted' : 'reason' in e ? e.reason : 'refusal', e.usage?.model)
     return next(e)
   }).catch(($, e, next) => next(e))
 
-  // ── herdr mascots: turns, permission asks, compaction, context, typing (no-ops unless the companion is on) ──
+  // ── herdr activity: turns, permission asks, compaction, context, typing (no-ops while that is off) ──
   on('tool.check', async ($, e, next) => {
     const r = await next(e)
     try {
-      const id = run.mascotsOn ? actorOf(e.agentId) : undefined
+      const id = run.docs.activity.on ? actorOf(e.agentId) : undefined
       if (id && r.decision === 'ask') setActor(id, { state: 'waiting-for-you', detail: `permission: ${e.tool}` }, $)
     } catch { /* never block a check */ }
-    if (run.inboxOn && e.agentId === undefined) inboxCheck($, e.tool, e.input, e.tool_use_id, r.decision)
+    if (run.docs.inbox.on && e.agentId === undefined) inboxCheck($, e.tool, e.input, e.tool_use_id, r.decision)
     return r
   })
 
   on('turn.start', async ($, e, next) => {
     const r = await next(e)
-    const id = run.mascotsOn ? actorOf(e.agentId) : undefined
+    const id = run.docs.activity.on ? actorOf(e.agentId) : undefined
     if (id) setActor(id, { state: 'thinking', detail: '', ended: null }, $)
-    if (run.inboxOn && e.agentId === undefined) inboxTurnStart($, String(e.text ?? ''))
+    if (run.docs.inbox.on && e.agentId === undefined) inboxTurnStart($, String(e.text ?? ''))
     return r
   }).catch(($, e, next) => next(e))
 
   on('session.compact', async ($, e, next) => {
-    const id = run.mascotsOn ? actorOf(e.agentId) : undefined
+    const id = run.docs.activity.on ? actorOf(e.agentId) : undefined
     if (id) setActor(id, { state: 'compacting', detail: '' }, $)
     const r = await next(e)
     if (id) setActor(id, { state: 'thinking' }, $)
@@ -322,40 +319,33 @@ export const register: Register = on => {
 
   on('session.measure', async ($, e, next) => {
     const pct = e.context?.percent
-    if (typeof pct === 'number' && Math.round(pct) !== run.ctxPct) { run.ctxPct = Math.round(pct); if (run.mascotsOn) run.mascotsDirty = true }
+    if (typeof pct === 'number' && Math.round(pct) !== run.ctxPct) { run.ctxPct = Math.round(pct); run.docs.activity.dirty = true }
     return next(e)
   }).catch(($, e, next) => next(e))
 
   // The person typing in the prompt box while the chat waits.
   on('prompt.edit', async ($, e, next) => {
-    const a = run.mascotsOn ? actors.get('main') : undefined
+    const a = run.docs.activity.on ? actors.get('main') : undefined
     if (a && /^(?:idle|done|greeting|context-nearly-full|error)$/.test(a.state)) setActor('main', { state: 'typing', detail: '' }, $)
     return next(e)
   }).catch(($, e, next) => next(e))
 
   on('session.end', async ($, e, next) => {
-    if (run.mascotsOn) { run.mascotsOn = false; run.mascotsSent = ''; await writeMascots($, null).catch(() => undefined) }
-    // herdr inbox: a /clear or a resume goes on in the same terminal under a new session id (no session.start
-    // follows): the card starts over. Any other end takes it away.
-    if (run.inboxOn && (e.reason === 'clear' || e.reason === 'resume')) {
-      const r = await next(e)
-      setInbox($, { session: await $.session.id().catch(() => ''), prompt: '', promptFrom: 'unknown', outcome: '', final: '', ask: null },
-        { n: 0, state: 'ended', startedAt: null, endedAt: null, reason: null })
-      return r
-    }
-    if (run.inboxOn) { run.inboxOn = false; run.inboxSent = ''; await writeInbox($, null, 'null').catch(() => undefined) }
+    const goesOn = e.reason === 'clear' || e.reason === 'resume'
+    if (goesOn) { const r = await next(e); await endHerdr($, true); return r }
+    await endHerdr($, false)
     return next(e)
   }).catch(($, e, next) => next(e))
 
   // ── herdr inbox: a prompt the person did not type (a wake, a notice) starts the next turn ──
   on('prompt.submit', async ($, e, next) => {
-    if (run.inboxOn && !e.command) run.inboxNextMeta = e.isMeta === true
+    if (run.docs.inbox.on && !e.command) run.inboxNextMeta = e.isMeta === true
     return next(e)
   }).catch(($, e, next) => next(e))
 
   // ── herdr inbox: where the main chat keeps its plan (the plan-mode reminder names the file) ──
   on('prompt.attachment', async ($, e, next) => {
-    if (run.inboxOn && e.agentId === undefined && (e.type === 'plan_mode' || e.type === 'plan_mode_reentry') && e.detail?.planFilePath) run.inboxPlanFile = e.detail.planFilePath
+    if (run.docs.inbox.on && e.agentId === undefined && (e.type === 'plan_mode' || e.type === 'plan_mode_reentry') && e.detail?.planFilePath) run.inboxPlanFile = e.detail.planFilePath
     return next(e)
   }).catch(($, e, next) => next(e))
 

@@ -159,7 +159,9 @@ and a backup is written first (`settings.json.multiclaude-<time>.bak`).
 | **ccstatusline** | A configurable session line above the quota rows. |
 
 **herdr.** Inside herdr the window and the quota rows stay closed, because herdr shows them itself.
-Contracts: [activity](docs/herdr-mascots.md), [inbox](docs/herdr-inbox.md). Under a Windows herdr with Claude Code in
+It gets three documents to draw from: what each
+agent does, the chat's inbox, and the quotas with who does what ([the contract](docs/herdr.md)). They are on by
+default; Settings switches the first two off. Under a Windows herdr with Claude Code in
 WSL, Setup on Windows adds the variables herdr needs (`WSLENV`); restart herdr afterwards.
 
 **Update:**

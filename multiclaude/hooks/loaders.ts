@@ -2,7 +2,6 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 import type { Job, Wallets, PiSpend, Usage, UsageRow, UsagePeriod, UsageView, Routing, Setup } from '../types'
 import { isAgentRow } from './agents'
-import { checkMascots } from './herdr'
 import { readAddons } from './shadows'
 import { later, run } from './state'
 import { usd } from '../scripts/lib/format.mjs'
@@ -162,7 +161,6 @@ export async function askSetup($: EngineInterface, id: string, args: string[]) {
 }
 /** An add-on switched on or off counts in this session right away, from a key press or a typed command. */
 export async function syncAddons($: EngineInterface, args: string[]) {
-  if (args.includes('herdr-mascots') || args.includes('all')) await checkMascots($)
   if (args.includes('pi') || args.includes('all')) await readAddons($)
 }
 export async function runSetupAsked($: EngineInterface, id: string, args: string[]) {

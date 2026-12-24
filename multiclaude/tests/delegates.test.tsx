@@ -617,7 +617,7 @@ test('the Setup tab: a key per row fixes or removes, f fixes all, v lists the he
       SETUP_ROW('codex', 'providers', 'needs-you', { kind: 'paste', label: 'sign in', text: 'codex login' }),
       SETUP_ROW('statusline', 'claude', 'needs-you', { kind: 'run', label: 'add it', text: '/multiclaude:setup fix statusline' }),
       SETUP_ROW('superpowers', 'addons', 'ready'), SETUP_ROW('claude-mem', 'addons', 'off', { kind: 'run', label: 'add', text: 'x' }),
-      SETUP_ROW('herdr-mascots', 'herdr', 'off', { kind: 'run', label: 'switch on', text: 'x' })]) : 'done\n'
+      SETUP_ROW('herdr', 'herdr', 'ready')]) : 'done\n'
     return { value: { exitCode: 0, stdout: out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
@@ -669,7 +669,7 @@ test('the Setup tab sees a sign-in by itself and stops looking when another tab 
   await ui.unmount()
 })
 
-test('herdr-mascots: inside herdr with the companion on, each actor\'s activity is written to herdr-core', async ($, on) => {
+test('herdr activity: inside herdr, without switching anything on, what each actor does is written to herdr-core', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000 })
   const docs: { actors: { id: string; kind: string; state: string; detail: string; ended: number | null }[] }[] = []
   on('tool.register', (_, e) => ({ value: { tool: `mcp__multiclaude__${e.name}` } }))
@@ -681,7 +681,7 @@ test('herdr-mascots: inside herdr with the companion on, each actor\'s activity 
   on('ui.toast', () => ({ value: undefined }))
   on('ui.status', () => ({ value: undefined }))
   on('process.run', (_, e) => {
-    const out = e.argv.includes('--herdr') ? 'herdr\n' : e.argv.includes('--enabled') ? 'on\n' : ''
+    const out = e.argv.includes('--herdr') ? 'herdr\n' : e.argv.includes('--documents') ? 'activity\n' : ''
     if (e.argv.some(a => a.endsWith('herdr-activity.mjs')) && e.argv.at(-1) === 'set') docs.push(JSON.parse(String(e.init?.stdin)))
     return { value: { exitCode: 0, stdout: out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
@@ -692,6 +692,7 @@ test('herdr-mascots: inside herdr with the companion on, each actor\'s activity 
   on('tool.call', async (_, e) => { if (e.tool === 'Bash') await bashDone; return { result: 'ok' } })
   on('tool.check', (_, e) => ({ decision: e.tool === 'Edit' ? 'ask' : 'allow' }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('session.end', (_, e) => ({ sessionId: e.sessionId }))
   await $.session.start({ cwd: '/home/x/myrepo', surface: 'terminal', isInteractive: true })
   const last = () => docs.at(-1)!
   const main = () => last().actors.find(a => a.id === 'main')!
@@ -728,6 +729,15 @@ test('herdr-mascots: inside herdr with the companion on, each actor\'s activity 
   const n = docs.length
   await clock.advance(4_000)
   expect(docs.length).toBe(n)
+
+  // a /clear goes on in the same terminal: the chat starts over, nothing is taken away
+  await $.session.end({ reason: 'clear', sessionId: 's1' } as never)
+  await clock.advance(1_000)
+  expect(last().actors.map(a => a.id)).toEqual(['main'])
+  expect(main().state).toBe('greeting')
+  // the end of the session takes the document away
+  await $.session.end({ reason: 'prompt_input_exit', sessionId: 's1' } as never)
+  expect(docs.at(-1)).toBeNull()
 })
 
 test('a Vibe runner job shows its tier, details and family and publishes its id without effort to herdr', async ($, on) => {
@@ -737,7 +747,7 @@ test('a Vibe runner job shows its tier, details and family and publishes its id 
   const meta = { id: 'jtree', delegate: 'vibe', model: 'grove-oak-2-fast', tier: 'oak-fast', family: 'oak', publisher: 'grove',
     effort: 'high', label: 'rename', status: 'running', startedAt: Date.now(), updatedAt: Date.now() }
   on('process.run', (_, e) => {
-    const stdout = e.argv.includes('--jobs-dir') ? '/jobs' : e.argv.includes('--herdr') ? 'herdr' : e.argv.includes('--enabled') ? 'on' : ''
+    const stdout = e.argv.includes('--jobs-dir') ? '/jobs' : e.argv.includes('--herdr') ? 'herdr' : e.argv.includes('--documents') ? 'activity' : ''
     if (e.argv.some(a => a.endsWith('herdr-activity.mjs')) && e.argv.at(-1) === 'set') docs.push(JSON.parse(String(e.init?.stdin)))
     return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
@@ -756,23 +766,70 @@ test('a Vibe runner job shows its tier, details and family and publishes its id 
   await ui.unmount()
 })
 
-test('herdr-mascots: off by default — nothing is written to herdr-core', async ($, on) => {
+test('herdr: the two settings switch activity and inbox off and on in a running chat; the machine\'s status goes out once a minute', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000 })
-  let sets = 0
+  const stored: Record<string, unknown> = { onboarded: 1 }, sets: [string, unknown][] = [], names: string[] = []
   on('tool.register', (_, e) => ({ value: { tool: `mcp__multiclaude__${e.name}` } }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('store.get', (_, e) => ({ value: e.key === 'onboarded' ? 1 : undefined }))
+  on('session.id', () => ({ value: 's1' }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('store.get', (_, e) => ({ value: stored[e.key] as never }))
+  on('store.set', (_, e) => { stored[e.key] = e.value; return { value: undefined } })
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('ui.status', () => ({ value: undefined }))
   on('process.run', (_, e) => {
-    if (e.argv.at(-1) === 'set') sets++
-    const out = e.argv.includes('--herdr') ? 'herdr\n' : e.argv.includes('--enabled') ? 'off\n' : ''
+    const a = [...e.argv]
+    if (a.some(x => x.endsWith('herdr-activity.mjs')) && a.includes('set')) {
+      const doc = a.includes('--doc') ? String(a.at(-1)) : 'activity'
+      names.push(doc); if (doc !== 'status') sets.push([doc, JSON.parse(String(e.init?.stdin))])
+    }
+    const out = a.includes('--herdr') ? 'herdr\n' : a.includes('--documents') ? 'activity inbox status\n' : ''
     return { value: { exitCode: 0, stdout: out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
-  on('tool.call', () => ({ result: 'ok' }))
-  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  await $.tool.call({ tool: 'Read', file_path: '/x' } as never)
+  await $.session.start({ cwd: '/w', surface: 'terminal', isInteractive: true })
   await clock.advance(3_000)
-  expect(sets).toBe(0)
+  const last = (doc: string) => sets.filter(x => x[0] === doc).at(-1)?.[1] as { actors?: unknown[]; turn?: unknown } | null | undefined
+  expect(last('activity')?.actors?.length).toBe(1)
+  expect(last('inbox')?.turn).toBeDefined()
+  await $.command.run({ command: 'multiclaude', args: 'settings' })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /on hold/ })).toBeUndefined()
+  await ui.press({ key: 'set-1' }); await ui.press({ key: 'set-2' })
+  await clock.advance(3_000)
+  expect(stored.settings).toMatchObject({ herdrActivity: false, herdrInbox: false })
+  expect([last('activity'), last('inbox')]).toEqual([null, null])
+  const quiet = sets.length
+  await $.turn.start({ text: 'hi', turnId: 'a' } as never)
+  await clock.advance(3_000)
+  expect(sets.length).toBe(quiet)
+  await ui.press({ key: 'set-1' }); await ui.press({ key: 'set-2' })
+  await clock.advance(3_000)
+  expect(last('activity')?.actors?.length).toBe(1)
+  expect(last('inbox')?.turn).toBeDefined()
+  for (let i = 0; i < 180; i++) await clock.advance(1_000)
+  const status = names.filter(n => n === 'status').length
+  expect(status).toBeGreaterThanOrEqual(3)
+  expect(status).toBeLessThanOrEqual(5)
+  await ui.unmount()
+})
+
+test('herdr down: a failed write is tried again after half a minute, not every second', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000 })
+  ENGINE(on, [], {}, true, [], true)
+  let tries = 0
+  on('process.run', (_, e) => {
+    const a = [...e.argv], set = a.some(x => x.endsWith('herdr-activity.mjs')) && a.includes('set')
+    if (set && !a.includes('--doc')) tries++
+    return { value: { exitCode: set ? 1 : 0, stdout: a.includes('--herdr') ? 'herdr' : a.includes('--documents') ? 'activity inbox status' : '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const seconds = async (n: number) => { for (let i = 0; i < n; i++) await clock.advance(1_000) }
+  await seconds(20)
+  expect(tries).toBe(1)
+  await seconds(15)
+  expect(tries).toBe(2)
 })
 
 test('the 80 % timeout wake fires again after each extension; a timeout says how it ended', async ($, on) => {
@@ -1390,7 +1447,7 @@ const INBOX_ENGINE = (on: Parameters<Parameters<typeof test>[1]>[1], docs: unkno
   on('ui.toast', () => ({ value: undefined }))
   on('ui.status', () => ({ value: undefined }))
   on('process.run', (_, e) => {
-    const out = e.argv.includes('--herdr') ? 'herdr\n' : e.argv.includes('--inbox-enabled') ? `${inbox}\n` : e.argv.includes('--enabled') ? 'off\n' : ''
+    const out = e.argv.includes('--herdr') ? 'herdr\n' : e.argv.includes('--documents') ? (inbox === 'on' ? 'inbox\n' : '\n') : ''
     if (e.argv.some(a => a.endsWith('herdr-activity.mjs')) && e.argv.includes('set')) {
       expect(e.argv.slice(-3)).toEqual(['set', '--doc', 'inbox'])   // the mascots are off here: every write is the inbox
       docs.push(JSON.parse(String(e.init?.stdin)))

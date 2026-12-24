@@ -5,7 +5,6 @@ import { existsSync, statSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawnable } from './spawn.mjs';
-import { configDir } from './dirs.mjs';
 
 export const HOME = os.homedir();
 export const isWin = process.platform === 'win32';
@@ -39,10 +38,12 @@ export function wslenvMissing(value = process.env.WSLENV || '') {
   return WSLENV_HC.filter((e) => !have.has(e.split('/')[0]));
 }
 
-// The herdr-mascots companion (docs/herdr-mascots.md) is on while this flag file exists:
-// <config>/multiclaude/herdr-mascots.on — XDG_CONFIG_HOME or ~/.config, %APPDATA% on Windows.
-// scripts/herdr-activity.mjs enable|disable writes / removes it (setup addons add|remove).
-export const herdrMascotsFlag = (env = process.env) => path.join(configDir(env), 'herdr-mascots.on');
+// herdr's own command line. Under WSL with herdr's Windows named pipe only the Windows hc.exe reaches
+// that core; a Linux hc would talk to a different, local one.
+export const hcBin = () => {
+  const win = () => which('hc.exe') || which('herdr-core.exe');
+  return isWsl() && herdrPipe() ? win() : which('hc') || which('herdr-core') || (isWsl() ? win() : null);
+};
 
 // Cross-platform `command -v`: search PATH, then the folders CLIs install to that a minimal
 // hook PATH may miss, honoring PATHEXT on Windows. Returns absolute path or null.
