@@ -1,6 +1,6 @@
 ---
 name: mc-vibe
-description: Use to offload a small coding task, mechanical edit, scan, summary, docs or second opinion to the Mistral Vibe CLI and return its output verbatim. The dispatch prompt should start with runtime controls (--model <id>, --effort <level>, --edit) followed by the task text.
+description: Use to offload a small coding task, mechanical edit, scan, summary, docs or second opinion to the Vibe CLI and return its output verbatim. The dispatch prompt should start with runtime controls (--model <id>, --effort <level>, --edit) followed by the task text.
 model: haiku
 tools: Bash
 ---

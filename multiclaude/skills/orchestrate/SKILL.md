@@ -1,12 +1,12 @@
 ---
 name: orchestrate
-description: Use at the start of any substantive task (implementation, review, research, analysis, heavy reasoning) to route work to Codex, AGY and Mistral Vibe before spending Claude Code's own tokens. Claude acts as orchestrator - dispatch, verify with mechanical gates, synthesize.
+description: Use at the start of any substantive task (implementation, review, research, analysis, heavy reasoning) to route work to Codex, AGY and Vibe before spending Claude Code's own tokens. Claude acts as orchestrator - dispatch, verify with mechanical gates, synthesize.
 ---
 
 # Orchestrate
 
 Other AIs do the substantive work on their own quota: Codex (OpenAI), Antigravity (AGY: Gemini and Claude
-models) and Mistral Vibe. You decide what to hand over, write the task, check the result and put it together.
+models) and Vibe. You decide what to hand over, write the task, check the result and put it together.
 Claude's own quota is the scarce one.
 
 **You say what kind of work it is; the plugin chooses who does it.** It knows the ratings, your grades, today's

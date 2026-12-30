@@ -60,7 +60,7 @@ export async function walletsTab($: EngineInterface, e: PaneRender, ui: Ui) {
         {w.vibe ? (
           <Box flexDirection="column">
             {gap(ui)}
-            {section(ui, w.vibe.name || 'Mistral Vibe', w.vibe.pct == null ? `budget unknown${w.vibe.signedIn === false ? ' · signed out' : w.vibe.budgetError ? ` · read failed: ${w.vibe.budgetError.kind}` : ''}` : `per month${w.vibe.reset ? ` · resets ${new Date(w.vibe.reset).toISOString().slice(0, 10)}` : ''}${w.vibe.payg ? ' · PAYG on' : ''}${w.vibe.exhausted ? ' · used up' : ''}${w.vibe.stale ? ` · read ${w.vibe.budgetAt ? shortAgo(w.vibe.budgetAt) : 'earlier'}` : ''}`)}
+            {section(ui, w.vibe.name || 'Vibe', w.vibe.pct == null ? `budget unknown${w.vibe.signedIn === false ? ' · signed out' : w.vibe.budgetError ? ` · read failed: ${w.vibe.budgetError.kind}` : ''}` : `per month${w.vibe.reset ? ` · resets ${new Date(w.vibe.reset).toISOString().slice(0, 10)}` : ''}${w.vibe.payg ? ' · PAYG on' : ''}${w.vibe.exhausted ? ' · used up' : ''}${w.vibe.stale ? ` · read ${w.vibe.budgetAt ? shortAgo(w.vibe.budgetAt) : 'earlier'}` : ''}`)}
             {w.vibe.pct == null
               ? <Text wrap="wrap">{` today ${w.vibe.today.runs} runs · ${tokens(w.vibe.today.tokens)} tokens / 7 days ${w.vibe.d7.runs} runs · ${tokens(w.vibe.d7.tokens)} tokens`}</Text>
               : <Box flexDirection="row"><Text>{cell(' all models', NAME)}</Text>{meter(ui, w.vibe.pct, BAR, 'used')}<Text dimColor>{w.vibe.used != null && w.vibe.amount ? `  ${coin(w.vibe.currency)}${Math.round(w.vibe.used)} of ${coin(w.vibe.currency)}${Math.round(w.vibe.amount)}` : ''}</Text></Box>}

@@ -129,7 +129,7 @@ if (ag.email) p(`    account ${ag.email}`);
 // ── VIBE ──
 const vu = await vibeUsage();
 if (vu) {
-  p(); p('▌ VIBE  (Mistral Vibe — one monthly wallet for all models)');
+  p(); p('▌ VIBE  (one monthly wallet for all models)');
   if (vu.pct == null) p(barLine('monthly', EMPTY, 'n/a', vibeSummary(vu)));
   else {
     p(barLine('monthly', bar(vu.pct), `${vu.pct.toFixed(1)}%`, `${vu.exhausted ? 'EXHAUSTED · ' : ''}${vibeMoney(vu) ? vibeMoney(vu) + ' · ' : ''}reset ${vibeDate(vu.reset)} · PAYG ${vu.payg ? 'on' : 'off'}`));

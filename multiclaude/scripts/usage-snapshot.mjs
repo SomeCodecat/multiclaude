@@ -339,7 +339,7 @@ if (isJson) {
   try { f = settleFacts(JSON.parse(readFileSync(factsFile, 'utf8'))); } catch { /* cold */ }
   if (freshOf) f = settleFacts(await freshWallet(freshOf, f));
   const fAge = f?.at ? Math.round((Date.now() - f.at) / 1000) : null;
-  if (f?.vibe) f.vibe.name = 'Mistral Vibe';   // also for caches written before the wallet had a name
+  if (f?.vibe) f.vibe.name = 'Vibe';   // also for caches written before the wallet had a name
   if (f?.pi && !piOn()) delete f.pi;   // figures kept from before the add-on was switched off
   console.log(JSON.stringify({ ...(f || {}), ageSec: fAge, ttlSec: TTL }));
   if (!isForce && (!f?.at || age > TTL || fAge > TTL)) startRefresh();

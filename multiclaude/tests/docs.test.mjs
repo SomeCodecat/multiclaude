@@ -61,3 +61,11 @@ test('no private claude.ai link in any file of the repository', (t) => {
   if (r.status > 1) return t.skip('no git here');
   assert.equal(r.stdout.split('\n').filter((l) => l && !l.startsWith('multiclaude/tests/docs.test.mjs')).join('\n'), '');
 });
+
+test('the provider is called Vibe, without its maker in front, everywhere a person, Claude or herdr reads it', (t) => {
+  const r = spawnSync('git', ['ls-files', '-z'], { cwd: REPO, encoding: 'utf8' });
+  if (r.status !== 0) return t.skip('not a git checkout');
+  // the rating rounds keep what people wrote and what was searched for; `mistral-vibe` is the package's own name
+  const files = r.stdout.split('\0').filter((f) => f && !f.startsWith('docs/ratings/') && !f.endsWith('tests/docs.test.mjs') && existsSync(path.join(REPO, f)));
+  assert.deepEqual(files.filter((f) => /Mistral\s+Vibe/i.test(readFileSync(path.join(REPO, f), 'utf8'))), []);
+});

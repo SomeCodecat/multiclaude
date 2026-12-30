@@ -217,7 +217,7 @@ test('the Wallets tab draws the Claude pool, each account and the AGY pools', as
   ENGINE(on, [], {}, true)
   on('process.run', (_, e) => {
     const out = e.argv.some(a => /addons\.mjs/.test(a)) ? '{"pi":true}' : e.argv.some(a => /usage-snapshot/.test(a))
-      ? JSON.stringify({ ageSec: 12, claude: { pool: 2, fiveHour: 20, sevenDay: 40, active: '2', auto: true }, codex: { windows: [{ label: '5h', pct: 7, reset: Date.now() + 65 * 60_000 }, { label: 'wk', pct: 63, reset: Date.now() + 9000_000 }] }, agy: { gemini: { fiveHour: 5, weekly: 18, fiveHourReset: Date.now() + 125 * 60_000, exhausted: false } }, vibe: { name: 'Mistral Vibe', pct: 36, reset: Date.parse('2099-01-03T00:00:00Z'), payg: true }, pi: { installed: true, unlimited: true, today: { usd: 0.2, runs: 1, tokens: 38054, approx: false }, d7: { usd: 1.354, runs: 6, tokens: 250000, approx: true } } })
+      ? JSON.stringify({ ageSec: 12, claude: { pool: 2, fiveHour: 20, sevenDay: 40, active: '2', auto: true }, codex: { windows: [{ label: '5h', pct: 7, reset: Date.now() + 65 * 60_000 }, { label: 'wk', pct: 63, reset: Date.now() + 9000_000 }] }, agy: { gemini: { fiveHour: 5, weekly: 18, fiveHourReset: Date.now() + 125 * 60_000, exhausted: false } }, vibe: { name: 'Vibe', pct: 36, reset: Date.parse('2099-01-03T00:00:00Z'), payg: true }, pi: { installed: true, unlimited: true, today: { usd: 0.2, runs: 1, tokens: 38054, approx: false }, d7: { usd: 1.354, runs: 6, tokens: 250000, approx: true } } })
       : e.argv.some(a => /accounts\.mjs/.test(a))
         ? JSON.stringify({ accounts: [{ slot: '1', email: 'a@x', active: false, disabled: false, usage: { fiveHour: { pct: 0 }, sevenDay: { pct: 73 } } }, { slot: '2', email: 'b@x', active: true, disabled: false, usage: { fiveHour: { pct: 39 }, sevenDay: { pct: 6 } } }] })
         : ''
@@ -233,7 +233,7 @@ test('the Wallets tab draws the Claude pool, each account and the AGY pools', as
     expect(await ui.find({ type: 'Text', text: /gemini/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /1h0[45]/ })).toBeDefined()    // Codex 5 h is back in
     expect(await ui.find({ type: 'Text', text: /2h0[45]/ })).toBeDefined()    // AGY 5 h
-    expect((await ui.findAll({ type: 'Text', text: /^Mistral Vibe$/ })).length).toBe(1)
+    expect((await ui.findAll({ type: 'Text', text: /^Vibe$/ })).length).toBe(1)
     expect(await ui.find({ type: 'Text', text: /per month · resets 2099-01-03 · PAYG on/ })).toBeDefined()
     // pi has no quota: the spend instead: $ reported by the provider, ≈$ when a run was priced at list price
     expect(await ui.find({ type: 'Text', text: /no quota/ })).toBeDefined()
