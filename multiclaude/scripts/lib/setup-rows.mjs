@@ -26,16 +26,15 @@ const INSTALL = {
   agy: isWin ? 'irm https://antigravity.google/cli/install.ps1 | iex' : 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
   vibe: 'uv tool install mistral-vibe',
 };
-// Optional extras. `id` = the plugin and the marketplace the template adds it from; `was` = its older name here.
+// Optional extras. `id` = the plugin and the marketplace the template adds it from. The providers' own plugins (codex, agy)
+// are none: multiclaude runs the CLIs itself, and their rescue agents spend Claude's quota.
 export const ADDONS = [
   { name: 'pi', title: 'pi and shadow runs', what: 'a model of your own for small coding tasks, on trial; shadow runs compare it with the others' },
   { name: 'superpowers', id: 'superpowers@superpowers-marketplace', what: 'workflow skills: brainstorming, plans, tests first' },
   { name: 'claude-mem', id: 'claude-mem@thedotmack', what: 'memory across sessions' },
-  { name: 'codex-plugin', was: 'codex', id: 'codex@openai-codex', what: 'the Codex plugin (multiclaude talks to the CLI itself)' },
-  { name: 'agy-plugin', was: 'agy', id: 'agy@claude-code-agy', what: 'the Antigravity plugin (multiclaude talks to the CLI itself)' },
   { name: 'ccstatusline', what: 'its own session line above the wallet rows' },
 ];
-export const addonOf = (name) => ADDONS.find((a) => a.name === name || a.was === name) ?? null;
+export const addonOf = (name) => ADDONS.find((a) => a.name === name) ?? null;
 
 /** A plugin under whatever marketplace the person has it from: { id, enabled, installed }. */
 export function pluginState(id, settings = claudeFile('settings.json') || {}, installed = claudeFile('plugins', 'installed_plugins.json')?.plugins || {}) {

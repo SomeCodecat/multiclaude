@@ -141,15 +141,14 @@ test('fix all does what a press can do and leaves sign-ins to the person', { ski
   assert.match(said.stdout + said.stderr, /yourself.*agy/);
 });
 
-test('addons add / remove, companions as the old word for it, and the old names', { skip }, (t) => {
+test('addons add / remove, companions as the old word for it', { skip }, (t) => {
   const h = home(t, ['codex', 'claude']);
   h.settings({ enabledPlugins: { 'claude-mem@some-fork': true } });
-  for (const a of [['addons', 'add', 'superpowers'], ['companions', 'add', 'codex'], ['addons', 'remove', 'claude-mem']]) {
+  for (const a of [['companions', 'add', 'superpowers'], ['addons', 'remove', 'claude-mem']]) {
     const r = h.go(...a); assert.equal(r.status, 0, r.stdout + r.stderr);
   }
   const calls = readFileSync(h.dir + '/claude-calls', 'utf8');
   assert.match(calls, /plugin install superpowers@superpowers-marketplace/);
-  assert.match(calls, /plugin install codex@openai-codex/);
   assert.match(calls, /plugin uninstall claude-mem@some-fork/);
   assert.notEqual(h.go('addons', 'add', 'nope').status, 0);
 });
