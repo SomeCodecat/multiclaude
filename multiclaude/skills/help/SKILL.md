@@ -30,7 +30,7 @@ show the person the reference below, as is.
 
 - **Delegates:** `1`–`9` open a job · `b` back · `x` cancel · `e` +5 min · `s` settings (open on orchestrate / on dispatch, idle close, jobs listed, live lines, Claude subagents, `7` wallet rows in the status line, `8` shadow Codex, AGY and subagents with pi, `9` parallel shadows, `0` subagent steering) · `t` scorecard (`p` period) · `c` clear finished · `h` help
 - **Wallets:** `r` refresh · `1`–`9` switch Claude account · `p` period · `i` in / out split · `h` help
-- **Setup:** `1`–`6` install / remove a companion (superpowers, claude-mem, codex and agy plugins, ccstatusline; under **herdr**: herdr-mascots) · `r` refresh · `h` help
+- **Setup:** `1`–`4` install / remove a companion (superpowers, claude-mem, ccstatusline; under **herdr**: herdr-mascots) · `r` refresh · `h` help
 - **Help:** `d` Delegates · `w` Wallets
 - Hotkeys work while the pane has focus (`ctrl+x tab` moves focus into a pane).
 

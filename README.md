@@ -132,10 +132,8 @@ Claude Code and they install on launch.
 `/multiclaude:setup companions` opens a pane that lists every optional
 companion with its state, one line each:
 
-- **superpowers** (workflow skills), **claude-mem** (memory), the **codex**
-  and **agy** plugins (multiclaude talks to the CLIs directly; the plugins are
-  extras), and **ccstatusline** (its configurable session line on top of our
-  wallet rows).
+- **superpowers** (workflow skills), **claude-mem** (memory) and
+  **ccstatusline** (its configurable session line on top of our wallet rows).
 - The row's **number** installs the companion when it is absent and removes it
   when it is present. **r** refreshes, **h** opens the help.
 

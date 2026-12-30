@@ -1271,8 +1271,8 @@ async function inboxTurnEnd($: EngineInterface, answer: string, reason: string, 
   } catch { /* the turn has ended regardless */ }
 }
 // ── Setup pane: the companions menu (/multiclaude:setup companions). setup.mjs
-// `companions --json` lists the optional extras (superpowers, claude-mem, the codex
-// and agy plugins, ccstatusline; under "herdr" the herdr-mascots publisher) with their state; a key installs or removes one
+// `companions --json` lists the optional extras (superpowers, claude-mem,
+// ccstatusline; under "herdr" the herdr-mascots publisher) with their state; a key installs or removes one
 // through `setup.mjs companions add|remove <name>` (plugins via the claude CLI,
 // ccstatusline via apply --ccstatusline / our own status line back). Plugin
 // changes load at the next Claude Code start; the pane says so.
@@ -1621,7 +1621,7 @@ const HELP_COMMANDS: HelpRow[] = [
 const HELP_KEYS: HelpRow[] = [
   { name: 'Delegates', what: '1–9 open a job · b back · x cancel · e +5 min · s settings (… 7 wallet rows in the status line on/off · 8 shadow Codex, AGY and subagents with pi · 9 parallel shadows · 0 subagent steering) · t scorecard (p period) · c clear finished · h help' },
   { name: 'Wallets', what: 'r refresh · 1–9 switch Claude account · p period · i in / out split · h help' },
-  { name: 'Setup', what: '1–6 install / remove a companion (superpowers, claude-mem, codex and agy plugins, ccstatusline; herdr: herdr-mascots) · r refresh · h help' },
+  { name: 'Setup', what: '1–4 install / remove a companion (superpowers, claude-mem, ccstatusline; herdr: herdr-mascots) · r refresh · h help' },
   { name: 'Help', what: 'd Delegates · w Wallets' },
   { name: 'focus', what: 'ctrl+x tab moves focus into a pane; its hotkeys work while it has focus' },
 ]

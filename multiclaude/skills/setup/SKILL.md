@@ -50,7 +50,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs"
   - warms the ccusage cache.
 - **`companions`** — the optional extras, one at a time. Typed as
   `/multiclaude:setup companions` the hooks module opens a pane: superpowers,
-  claude-mem, the codex and agy plugins and ccstatusline, and under **herdr**
+  claude-mem and ccstatusline, and under **herdr**
   herdr-mascots, each with its state
   and a number key that installs it when absent or removes it when present
   (`r` refresh, `h` help). The script behind it:
@@ -86,13 +86,13 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" apply --dry-run       # list what
 node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" apply                 # multiclaude's own wiring + status line
 node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" apply --no-statusline # … without the status line
 node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" apply --ccstatusline   # … with the ccstatusline companion on top, our wallet rows under it
-node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" apply --companions    # + the optional companions: superpowers, claude-mem, codex, agy plugins
+node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" apply --companions    # + the optional companions: superpowers, claude-mem
 node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" apply --preferences   # + setup/preferences.json keys the user lacks
 node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" apply --full          # --companions + --preferences
 node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" apply --set env.X=1   # the ONLY way to overwrite a value
 node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" apply --ttl 600       # shortcut for --set env.MULTICLAUDE_USAGE_TTL
 node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" companions [--json]   # the companions and their state (the menu's data)
-node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" companions add <name>     # install one: superpowers | claude-mem | codex | agy | ccstatusline
+node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" companions add <name>     # install one: superpowers | claude-mem | ccstatusline
 node "${CLAUDE_PLUGIN_ROOT}/scripts/setup.mjs" companions remove <name>  # remove one
 ```
 

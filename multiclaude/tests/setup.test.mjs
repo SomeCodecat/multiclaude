@@ -4,7 +4,7 @@
 // count. Every other CLI is stubbed so the whole check runs hermetically and fast.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -70,4 +70,17 @@ test('setup check: node+git in a login shell passes; a missing tool is a note na
   const fails = (s) => (s.match(/✗/g) || []).length;
   assert.equal(fails(none), fails(both));
   assert.equal(fails(nodeOnly), fails(both));
+});
+
+test('the providers\' own Claude Code plugins are neither offered nor enabled: multiclaude runs their CLIs itself', (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'mc-setup-'));
+  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
+  const env = { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, 'config') };
+  const r = spawnSync(process.execPath, [SETUP, 'companions', '--json'], { env, encoding: 'utf8', timeout: 30_000 });
+  assert.ifError(r.error);
+  assert.deepEqual(JSON.parse(r.stdout).companions.map((c) => c.name), ['superpowers', 'claude-mem', 'ccstatusline', 'herdr-mascots']);
+
+  const template = JSON.parse(readFileSync(new URL('../setup/settings.json', import.meta.url), 'utf8'));
+  assert.deepEqual(Object.keys(template.enabledPlugins), ['superpowers@superpowers-marketplace', 'claude-mem@thedotmack', 'multiclaude@multiclaude']);
+  assert.deepEqual(Object.keys(template.extraKnownMarketplaces), ['superpowers-marketplace', 'thedotmack', 'multiclaude']);
 });

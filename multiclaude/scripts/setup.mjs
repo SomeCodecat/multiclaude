@@ -23,7 +23,7 @@
 //   setup.mjs apply --ccstatusline       … with ccstatusline on top (its configurable
 //                                        session line; our wallet rows under it)
 //   setup.mjs apply --companions         + enable the optional companion plugins
-//                                        (superpowers, claude-mem, codex, agy) and
+//                                        (superpowers, claude-mem) and
 //                                        their marketplaces; nothing here needs them
 //   setup.mjs apply --preferences        + setup/preferences.json (env,
 //                                        theme, effort …) — only keys you lack
@@ -251,8 +251,6 @@ const PLUGINS = 'plugins & status line', HERDR = 'herdr';
 const COMPANION_LIST = [
   { name: 'superpowers', section: PLUGINS, id: 'superpowers@superpowers-marketplace', what: 'workflow skills: brainstorming, plans, TDD' },
   { name: 'claude-mem', section: PLUGINS, id: 'claude-mem@thedotmack', what: 'cross-session memory' },
-  { name: 'codex', section: PLUGINS, id: 'codex@openai-codex', what: 'the Codex plugin (multiclaude uses the CLI; the plugin is extra)' },
-  { name: 'agy', section: PLUGINS, id: 'agy@claude-code-agy', what: 'the Antigravity plugin (multiclaude uses the CLI; the plugin is extra)' },
   { name: 'ccstatusline', section: PLUGINS, what: 'a configurable session line on top of the wallet rows' },
   { name: 'herdr-mascots', section: HERDR, what: 'a live mascot per agent in herdr: what the chat, each subagent and each Codex / AGY job is doing (needs the herdr-app mod, docs/herdr-mascots.md)' },
 ];
