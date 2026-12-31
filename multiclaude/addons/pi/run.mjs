@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { writeRating } from '../../scripts/lib/ratings.mjs';
+import { stepOf } from '../../scripts/lib/transcript.mjs';
 import { createHash } from 'node:crypto';
 import { piConfig } from './piconfig.mjs';
 import { which, nfmt } from '../../scripts/lib/mc.mjs';
@@ -21,11 +22,11 @@ import os from 'node:os';
 export { shellTier, piConfig, sandboxEnv, sandboxArgs, judgeCeiling, resolvePiBands, piModels, PI_THINKING };
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-let JOBS_DIR, o, jobFiles, runId, JUDGE_HOLD_MS, pairId, which_, taskPrompt, start, err, progress, jobWrite, preambleFor, viewCwd, cwd, viewRoot, preview, cancelRun, finish, worktreePath, masked, git, shadowBase, runChild, el, childLaunch, proofNotes, saveNarration, QUOTA_RE, judgeLog, CAPACITY_RE;
+let JOBS_DIR, o, jobFiles, runId, JUDGE_HOLD_MS, pairId, which_, taskPrompt, start, err, progress, warned, jobWrite, preambleFor, viewCwd, cwd, viewRoot, preview, cancelRun, finish, worktreePath, masked, git, shadowBase, runChild, el, childLaunch, proofNotes, saveNarration, QUOTA_RE, judgeLog, CAPACITY_RE;
 // What both sides change while a run goes on (one object, shared).
 let live;
 export function setup(runner) {
-  ({ JOBS_DIR, o, jobFiles, runId, JUDGE_HOLD_MS, pairId, which_, taskPrompt, start, err, progress, jobWrite, preambleFor, viewCwd, cwd, viewRoot, preview, cancelRun, finish, worktreePath, masked, git, shadowBase, runChild, el, childLaunch, proofNotes, saveNarration, QUOTA_RE, judgeLog, CAPACITY_RE, live } = runner);
+  ({ JOBS_DIR, o, jobFiles, runId, JUDGE_HOLD_MS, pairId, which_, taskPrompt, start, err, progress, warned, jobWrite, preambleFor, viewCwd, cwd, viewRoot, preview, cancelRun, finish, worktreePath, masked, git, shadowBase, runChild, el, childLaunch, proofNotes, saveNarration, QUOTA_RE, judgeLog, CAPACITY_RE, live } = runner);
 }
 
 const MODEL_ERR_MAX = 4;        // pi: failed model calls in a row that stop the run (CAPACITY) …
@@ -283,7 +284,7 @@ export async function runPi() {
   readline.createInterface({ input: child.stderr }).on('line', (l) => {
     if (!l.trim()) return;
     stderrLines.push(l);
-    if (!o.quiet) err(`${el()} ⚠ ${preview(l, 200)}`);
+    warned(l);
   });
   readline.createInterface({ input: child.stdout }).on('line', (line) => {
     line = line.trim(); if (!line.startsWith('{')) { if (line) stderrLines.push(line); return; }
@@ -303,7 +304,8 @@ export async function runPi() {
         steps++;
         const a = ev.args || {};
         if (trace) { const t = { k: 'tool', tool: ev.toolName, args: a, at: Date.now() }; trace.push(t); if (ev.toolCallId) open.set(ev.toolCallId, t); }
-        progress(`⚙ ${ev.toolName}${argOf(a) ? ' ' + preview(argOf(a), 100) : ''}`);
+        live.transcript.add('do', { id: ev.toolCallId, ...stepOf(ev.toolName, a) });
+        progress(`⚙ ${ev.toolName}${argOf(a) ? ' ' + preview(argOf(a), 100) : ''}`, false);
         if (/^(edit|write)$/.test(ev.toolName) && argOf(a)) touched.add(argOf(a));
         // A shadow may write only inside its throwaway worktree. Without a shell tier pi runs with no
         // guard, so a write that targets another place cannot be undone from here: stop the run and say
@@ -340,9 +342,10 @@ export async function runPi() {
         }
         const tr = open.get(ev.toolCallId);
         if (tr) { open.delete(ev.toolCallId); tr.ms = ev.durationMs ?? Date.now() - tr.at; tr.error = !!ev.isError; tr.result = t.slice(0, 2000); }
+        live.transcript.add('out', { id: ev.toolCallId, text: t, ok: !ev.isError, ms: ev.durationMs });
         if (ev.isError) {
           errStreak++;
-          progress(`✗ ${ev.toolName}: ${preview(t || 'error', 160)}`);
+          progress(`✗ ${ev.toolName}: ${preview(t || 'error', 160)}`, false);
           if (errStreak >= 4) trip(`${errStreak} tool errors in a row`);
         } else errStreak = 0;
         return;
@@ -379,7 +382,7 @@ export async function runPi() {
         if (trace) trace.push({ k: 'call', ttft: firstAt != null ? firstAt - callAt : null, ms: m.durationMs ?? Date.now() - callAt, in: u.input ?? null, out: u.output ?? null, think: u.reasoning ?? null, cached: u.cacheRead ?? null, stop: m.stopReason || null, text: t });
         const prev = texts.filter(Boolean).slice(-1)[0];
         texts.push(t);
-        if (t) progress(`💬 ${preview(t, 200)}`);
+        if (t) { live.transcript.add('say', { text: t }); progress(`💬 ${preview(t, 200)}`, false); }
         if (t && t.length > 40 && t === prev && m.stopReason === 'toolUse') trip('the same reply twice');
         if (budget && weighed > budget) trip(`${nfmt(Math.round(weighed))} tokens (cached input counted at 1/10) > --max-tokens ${nfmt(budget)}`);
         return;

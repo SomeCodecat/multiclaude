@@ -122,9 +122,10 @@ import { findVibeModel, resolveVibeTiers, vibeEffort, vibeAccount, vibeDownText 
 import { loadPrices, runCost } from './lib/prices.mjs';
 import { treeSnap, snapCommit, patchBetween, SNAP_SUBJECT } from './lib/snap.mjs';
 import { closeWorktree, markWorktree } from './lib/worktree.mjs';
+import { deleteJobs, pruneJobs } from './lib/jobfiles.mjs';
+import { argOf, openTranscript, shellText, stepOf } from './lib/transcript.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const JOB_RETENTION_DAYS = 14;
 const CLAUDE_POOL_DEFAULT_BUDGET = 350_000;
 // Prepended to agy prompts (not codex: its harness already reads in ranges).
 // Observed: two Sonnet edit jobs `cat` whole files 5 at a time, ~50 steps each,
@@ -197,6 +198,7 @@ const live = {
   // report it never wrote. While that runs, `salvaging.abort()` ends it.
   salvaging: null, salvagedAs: null, piSessionDir: null, scratchCopy: null, gitFile: null,
   piTrace: null, piRulesId: null,
+  transcript: { add() {} },   // everything the delegate does, in full (lib/transcript.mjs); real once the job has its files
 };
 // ── tracked-job files (--job): the Jobs tab and dispatch_status read these,
 // whichever way the runner was launched (tool, Bash, workflow node, forwarder).
@@ -225,7 +227,8 @@ const logFailure = (rec) => log(FAILURES_LOG, rec);
 // are gone after 14 days, this stays).
 const RUNS_LOG = path.join(path.dirname(JOBS_DIR), 'runs.jsonl');
 const POOL_USE_LOG = path.join(path.dirname(JOBS_DIR), 'pool-use.jsonl');
-const err = (s) => { process.stderr.write(s + '\n'); jobLog(s); if (jobFiles && !s.startsWith('[dispatch ')) jobWrite({ step: s.replace(/^\[\+\d+s\]\s*/, '') }); };
+// `quiet` (--quiet) keeps a line off the screen, never out of the job's steps.
+const err = (s, quiet = false) => { if (!quiet) process.stderr.write(s + '\n'); jobLog(s); if (jobFiles && !s.startsWith('[dispatch ')) jobWrite({ step: s.replace(/^\[\+\d+s\]\s*/, '') }); };
 const AGY_ARGV_CAP = 120 * 1024;   // MAX_ARG_STRLEN is 128 KiB on Linux; keep margin
 // A quota / rate-limit failure is NOT a quality failure — orchestrate §5 re-routes
 // on it without spending a rework hop. Tag it so the proof line says QUOTA.
@@ -245,9 +248,11 @@ if (argv[0] === '--extend') {   // --extend <job id> <seconds>: the running runn
   process.stdout.write(`job ${id}: +${sec}s requested\n`); process.exit(0);
 }
 if (argv[0] === '--cancel') {   // --cancel <job id>: the running runner picks it up within 2 s and ends as CANCELLED
-  const id = String(argv[1] || '').replace(/[^A-Za-z0-9_.-]+/g, '_');
+  let id = String(argv[1] || '').replace(/[^A-Za-z0-9_.-]+/g, '_');
   if (!id) { process.stderr.write('usage: dispatch.mjs --cancel <job id>\n'); process.exit(2); }
-  const job = readJson(path.join(JOBS_DIR, `${id}.json`));
+  let job = readJson(path.join(JOBS_DIR, `${id}.json`));
+  // Another provider took it over: the job goes on under a new id.
+  for (let i = 0, to; i < 4 && job?.movedTo && (to = readJson(path.join(JOBS_DIR, `${job.movedTo}.json`))); i++) { id = job.movedTo; job = to; }
   if (!job) { process.stderr.write(`dispatch: no job ${id} under ${JOBS_DIR}\n`); process.exit(1); }
   if (job.status !== 'running') { process.stdout.write(`job ${id} is ${job.status} — nothing to cancel\n`); process.exit(0); }
   // Its runner is gone without a final status (killed where a kill is not a signal — Windows —, a crash,
@@ -267,6 +272,19 @@ if (argv[0] === '--cancel') {   // --cancel <job id>: the running runner picks i
 if (argv[0] === '--take' || argv[0] === '--drop') {   // an automatic edit job's worktree: bring its changes into the checkout, or throw them away
   const r = closeWorktree(path.join(JOBS_DIR, `${String(argv[1] || '').replace(/[^A-Za-z0-9_.-]+/g, '_')}.json`), argv[0] === '--take');
   (r.ok ? process.stdout : process.stderr).write(r.text + '\n'); process.exit(r.ok ? 0 : 1);
+}
+if (argv[0] === '--delete') {   // --delete <job id>|finished [--transcripts] [--anyway] [--json]
+  const which = String(argv[1] || '').replace(/[^A-Za-z0-9_.-]+/g, '_'), only = argv.includes('--transcripts') ? 'transcripts' : null;
+  if (!which || which.startsWith('-')) { process.stderr.write('usage: dispatch.mjs --delete <job id>|finished [--transcripts] [--anyway]\n'); process.exit(2); }
+  // A job file is where the usage of Antigravity, Vibe and pi is counted from: count first, then delete.
+  if (!only && !argv.includes('--anyway')) {
+    const c = spawnSync(process.execPath, [path.join(HERE, 'tracker.mjs'), 'today', '--json'], { encoding: 'utf8', timeout: 300_000, windowsHide: true, maxBuffer: 64 << 20 });
+    if (c.status !== 0) { process.stderr.write(`dispatch: nothing was deleted, because counting the tokens of these jobs failed: ${(c.stderr || c.error?.message || 'no answer').trim().split('\n').pop()}\n  --anyway deletes them uncounted\n`); process.exit(1); }
+  }
+  const r = deleteJobs(which, { only });
+  if (argv.includes('--json')) process.stdout.write(JSON.stringify(r) + '\n');
+  else process.stdout.write([`${r.gone} ${only ? 'transcript' : 'job'}${r.gone === 1 ? '' : 's'} deleted, ${(r.bytes / 1e6).toFixed(1)} MB`, r.running && `${r.running} still running`, r.kept && `${r.kept} kept: their changes wait in a worktree (--take or --drop them first)`].filter(Boolean).join(' · ') + '\n');
+  process.exit(which !== 'finished' && !r.gone ? 1 : 0);
 }
 if (argv[0] === 'auto') {   // the plugin chooses who does it and hands it on when refused: for a caller without the dispatch tool
   const { runAuto } = await import('./lib/auto.mjs');
@@ -476,24 +494,16 @@ if (o.worktree && o.shadowOf) {
   if (o.fromTree) markWorktree(worktreePath, runId);
   cwd = path.join(worktreePath, path.relative(root, cwd));
 }
-// Prune job files past retention (keeps a long session auditable, bounds the dir).
-function pruneJobs() {
-  try {
-    const cutoff = Date.now() - JOB_RETENTION_DAYS * 86400_000;
-    for (const f of readdirSync(JOBS_DIR)) {
-      const p = path.join(JOBS_DIR, f);
-      try { if (statSync(p).mtimeMs < cutoff) unlinkSync(p); } catch { /* ignore */ }
-    }
-  } catch { /* ignore */ }
-}
 if (o.job) {
   const id = runId;
   try { mkdirSync(JOBS_DIR, { recursive: true }); } catch { /* ignore */ }
   pruneJobs();
   jobFiles = { id, json: path.join(JOBS_DIR, `${id}.json`), log: path.join(JOBS_DIR, `${id}.log`), md: path.join(JOBS_DIR, `${id}.md`) };
   try { writeFileSync(jobFiles.log, ''); } catch { /* ignore */ }
+  live.transcript = openTranscript(id, { start });
   jobMeta = { id, delegate: which_, model: o.model, ...vibeFields, effort: o.effort, label: (o.label || live.prompt.replace(/\s+/g, ' ').slice(0, 60)).slice(0, 60), status: 'running', startedAt: start, pid: process.pid, session: process.env.MC_SESSION_ID || process.env.CLAUDE_CODE_SESSION_ID || null, project, cwd, timeout: timeoutSec, step: 'starting…', proof: '', ...(o.shadowOf ? { shadowOf: o.shadowOf } : {}), ...(o.reference ? { reference: true } : {}), ...(o.work ? { work: o.work } : {}), ...(o.auto ? { auto: true } : {}), ...(worktreeBase ? { worktree: worktreePath, base: worktreeBase, repo: worktreeRepo } : {}), ...(o.background ? { background: o.background } : {}), ...(snapError ? { snapError } : {}), ...(o.asOf ? { asOf: o.asOf } : {}) };
   jobWrite();
+  live.transcript.add('start', { delegate: which_, model: o.model, effort: o.effort, label: jobMeta.label, cwd, task: taskPrompt });
   if (o.job === 'auto') process.stderr.write(`dispatch: job id ${id} (files under ${JOBS_DIR})\n`);
 }
 // An exit before the delegate ran (no CLI, unknown model, a crash here): the job is over, and a worktree
@@ -629,7 +639,15 @@ const tokFmt = (u) => {
 // A step of the run (a tool call, a command, a reply) — not the runner's own ▸ / ⏱ / ! / ↪ notes —
 // keeps the run "still working" for the automatic extension at 80% of the timeout.
 // A failed model call is no work done: a run whose calls keep timing out is not "still working".
-const progress = (s) => { if (!/^[▸⏱⏳!↪]|^✗ model/u.test(s)) live.lastStepAt = Date.now(); if (!o.quiet) err(`${el()} ${s}`); };
+// The line goes to the job's steps, also when --quiet keeps it off the screen. `kept` = false when the transcript
+// has the whole of it already (a tool call, a reply); otherwise the line is one of the runner's own notes there.
+const progress = (s, kept = true) => {
+  if (!/^[▸⏱⏳!↪]|^✗ model/u.test(s)) live.lastStepAt = Date.now();
+  if (kept && !/^▸/.test(s)) live.transcript.add('note', { text: s });
+  err(`${el()} ${s}`, o.quiet);
+};
+const warned = (l) => { live.transcript.add('warn', { text: l }); err(`${el()} ⚠ ${preview(l, 200)}`, o.quiet); };
+const did = (tool, args, id) => live.transcript.add('do', { id, ...stepOf(tool, args) });
 const oneLine = (s) => String(s).replace(/\s+/g, ' ').trim();
 const preview = (s, n = 160) => { const t = oneLine(s); return t.length > n ? t.slice(0, n) + '…' : t; };
 
@@ -687,6 +705,7 @@ function finish({ answer, status, tokens, dur, steps, calls, usage, cost, extra 
   const level = o.effort ? (which_ === 'vibe' ? ' effort=' : '@') + o.effort : '';
   const proof = `[dispatch ${which_} model=${o.model}${level} status=${status} tokens=${tokens != null ? nfmt(tokens) : '?'}${tb ? ' ' + tb : ''} dur=${dur}s${steps != null ? ' steps=' + steps : ''}${calls != null ? ' calls=' + calls : ''}${extra ? ' ' + extra : ''}]`;
   err(proof);
+  live.transcript.add('end', { status, text: proof });
   if (code !== 0 && code !== 130 && !o.shadowOf) {
     const kv = (k) => { const m = new RegExp(`\\b${k}=(?:"([^"]*)"|(\\S+))`).exec(extra || ''); return m ? (m[1] ?? m[2]) : undefined; };
     logFailure({
@@ -959,7 +978,7 @@ if (which_ === 'agy') {
   readline.createInterface({ input: child.stderr }).on('line', (l) => {
     if (!l.trim()) return;
     stderrLines.push(l);
-    if (!o.quiet) err(`${el()} ⚠ ${preview(l, 200)}`);
+    warned(l);
     // The CLI asks for a login (the model list was still cached, or the login ran out): nobody
     // can answer a headless run, so stop instead of sitting out the timeout.
     if (!authSeen && /^\s*(Authentication required|Waiting for authentication)/i.test(l)) {
@@ -989,7 +1008,7 @@ if (which_ === 'agy') {
       // Narration: agy explains what it is doing between tool steps. Surface each
       // finished response step (the final answer is one too) as a 💬 line.
       if (s.text_delta) { text += s.text_delta; narr += s.text_delta; segs.push([s.step_index, s.text_delta]); }
-      if (s.state === 'DONE' && narr.trim()) { progress(`💬 ${preview(narr, 200)}`); narr = ''; }
+      if (s.state === 'DONE' && narr.trim()) { live.transcript.add('say', { text: narr.trim() }); progress(`💬 ${preview(narr, 200)}`, false); narr = ''; }
       return;
     }
     if (s.step_type === 'user_input') return;
@@ -997,9 +1016,16 @@ if (which_ === 'agy') {
       if (typeof s.step_index === 'number' && s.step_index > lastToolIdx) lastToolIdx = s.step_index;
       const name = s.tool_name || (s.tool_info && s.tool_info.name) || 'tool';
       const params = (s.tool_info && s.tool_info.parameters) || {};
-      const arg = params.CommandLine || params.AbsolutePath || params.TargetFile || params.Query || params.SearchPath || params.Url || '';
-      if (s.state === 'ACTIVE' && s.step_index !== lastStep) { lastStep = s.step_index; steps++; progress(`⚙ ${name}${arg ? ' ' + preview(arg, 100) : ''}`); }
-      else if (s.state === 'ERROR') progress(`✗ ${name}: ${preview((s.tool_info && s.tool_info.error && s.tool_info.error.message) || 'error', 160)}`);
+      const arg = argOf(params), ms = typeof s.duration_seconds === 'number' ? Math.round(s.duration_seconds * 1000) : null;
+      if (s.state === 'ACTIVE' && s.step_index !== lastStep) { lastStep = s.step_index; steps++; did(name, params, s.step_index); progress(`⚙ ${name}${arg ? ' ' + preview(arg, 100) : ''}`, false); }
+      else if (s.state === 'DONE') {
+        const said = String(s.tool_info?.output ?? ''), exit = /^Command exited with code (-?\d+)\./.exec(said);
+        live.transcript.add('out', { id: s.step_index, text: said.replace(/^Command exited with code -?\d+\.\s*(?:Command output:\n)?/, ''), ok: !exit || exit[1] === '0', exit: exit ? +exit[1] : null, ms });
+      } else if (s.state === 'ERROR') {
+        const why = (s.tool_info && s.tool_info.error && s.tool_info.error.message) || 'error';
+        live.transcript.add('out', { id: s.step_index, text: why, ok: false, ms });
+        progress(`✗ ${name}: ${preview(why, 160)}`, false);
+      }
       return;
     }
     if (s.state === 'ACTIVE' && s.step_index !== lastStep) { lastStep = s.step_index; progress(`· ${s.step_type}`); }
@@ -1080,20 +1106,25 @@ if (which_ === 'vibe') {
   readline.createInterface({ input: child.stderr }).on('line', (l) => {
     if (!l.trim() || /^Reading API keys from the system keyring/.test(l)) return;
     if (!/Tool call denied:/.test(l)) { errors.push(l); if (errors.length > 5) errors.shift(); }
-    if (!o.quiet) err(`${el()} ⚠ ${preview(l, 200)}`);
+    warned(l);
   });
   readline.createInterface({ input: child.stdout }).on('line', (line) => {
     let ev; try { ev = JSON.parse(line); } catch { return; }
     if (ev?.type === 'message' && ev.role === 'assistant' && ev.outcome?.type === 'committed' && Array.isArray(ev.content)) {
       const t = ev.content.filter((c) => c.type === 'text').map((c) => c.text).join('').trim();
       messages.push(t);
-      if (t) progress(`💬 ${preview(t, 200)}`);
+      if (t) { live.transcript.add('say', { text: t }); progress(`💬 ${preview(t, 200)}`, false); }
+    } else if (ev?.type === 'reasoning' && typeof ev.text === 'string') {
+      live.transcript.add('think', { text: ev.text.trim() });
     } else if (ev?.type === 'effect') {
       effects++;
       const d = ev.detail || {}, failed = ev.state?.status === 'failed';
       if (ev.state?.error?.code === 'tool_denied') refused++;
       const summary = d.display?.summary || d.input?.command || d.input?.filePath || '';
-      progress(`${failed ? '✗' : '⚙'} ${d.toolName || 'tool'} ${preview(summary, 120)}${failed && ev.state.error?.message ? ' — ' + preview(ev.state.error.message, 120) : ''}`);
+      did(d.toolName, d.input, ev.id);
+      const got = ev.state?.output;
+      live.transcript.add('out', { id: ev.id, text: ev.state?.error?.message || ev.state?.outputText || (typeof got?.content === 'string' ? got.content : ''), ok: !failed, ms: ev.state?.durationMs || null });
+      progress(`${failed ? '✗' : '⚙'} ${d.toolName || 'tool'} ${preview(summary, 120)}${failed && ev.state.error?.message ? ' — ' + preview(ev.state.error.message, 120) : ''}`, false);
     }
   });
   child.on('error', (e) => { startFailed = true; errors.push(`could not start vibe: ${e.message}`); });
@@ -1176,25 +1207,34 @@ if (which_ === 'codex') {
   progress(`▸ codex ${o.model}${o.effort ? ' @ ' + o.effort : ''} · ${sandbox} · "${preview(task, 70)}"`);
 
   const { child, isTimedOut } = runChild(bin, args, { stdin: live.prompt });
-  const answers = [];
+  const answers = [], finals = [];   // everything it said, and what it marked as the answer
   let usage = null, failed = null, steps = 0;
   const stderrLines = [];
   readline.createInterface({ input: child.stderr }).on('line', (l) => {
     if (/Reading additional input from stdin/.test(l)) return;
-    if (l.trim()) { stderrLines.push(l); if (!o.quiet) err(`${el()} ⚠ ${preview(l, 200)}`); }
+    if (l.trim()) { stderrLines.push(l); warned(l); }
   });
   const describe = (it) => {
     if (!it || typeof it !== 'object') return null;
     switch (it.type) {
       case 'agent_message': return null;
       case 'reasoning': return `▸ ${preview(it.text || it.summary || 'thinking…', 120)}`;
-      case 'command_execution': return `$ ${preview(it.command || it.cmd || '', 120)}${it.exit_code != null ? `  (exit ${it.exit_code})` : ''}`;
+      case 'command_execution': return `$ ${preview(shellText(it.command || it.cmd), 120)}${it.exit_code != null ? `  (exit ${it.exit_code})` : ''}`;
       case 'file_change': case 'patch': { const l = (it.changes || it.files || []).map((c) => c.path || c.file || c).filter(Boolean); return `± ${l.length ? l.join(', ') : 'files changed'}`; }
       case 'mcp_tool_call': return `⚙ ${[it.server, it.tool || it.name].filter(Boolean).join('.') || 'tool call'}`;
       case 'web_search': return `⌕ web: ${preview(it.query || '', 80)}`;
-      case 'todo_list': return null;
+      case 'todo_list': case 'tool_call': return null;   // a tool_call only frames the command inside it
       default: return `· ${it.type}`;
     }
+  };
+  // The same step for the transcript, whole. A command was entered when it began.
+  const keep = (it) => {
+    const T = live.transcript;
+    if (it.type === 'command_execution') T.add('out', { id: it.id, text: it.aggregated_output, ok: !it.exit_code, exit: it.exit_code });
+    else if (it.type === 'reasoning') T.add('think', { text: String(it.text || it.summary || '') });
+    else if (it.type === 'file_change' || it.type === 'patch') T.add('do', { verb: 'edit', text: (it.changes || it.files || []).map((c) => c.path || c.file || c).filter(Boolean).join(', ') });
+    else if (it.type === 'web_search') did('web_search', { query: it.query });
+    else if (it.type === 'mcp_tool_call') { did(`mcp__${it.server || 'mcp'}__${it.tool || it.name || 'tool'}`, it.arguments ?? {}, it.id); if (it.error) T.add('out', { id: it.id, text: String(it.error.message || it.error), ok: false }); }
   };
   readline.createInterface({ input: child.stdout }).on('line', (line) => {
     line = line.trim(); if (!line.startsWith('{')) return;
@@ -1203,10 +1243,15 @@ if (which_ === 'codex') {
       case 'turn.completed': if (ev.usage) usage = ev.usage; return;
       case 'turn.failed': failed = ev.error || ev; progress(`✗ turn failed: ${preview(JSON.stringify(ev.error || ev), 200)}`); return;
       case 'error': failed = ev; progress(`✗ error: ${preview(ev.message || JSON.stringify(ev), 200)}`); return;
+      case 'item.started': if (ev.item?.type === 'command_execution') did('shell', { command: ev.item.command || ev.item.cmd }, ev.item.id); return;
       case 'item.completed': {
         const it = ev.item;
-        if (it && it.type === 'agent_message' && typeof it.text === 'string') answers.push(it.text);
-        else { const d = describe(it); if (d) { progress(d); if (it && /^(command_execution|file_change|patch|mcp_tool_call|web_search)$/.test(it.type)) steps++; } }
+        if (it && it.type === 'agent_message' && typeof it.text === 'string') {
+          answers.push(it.text);
+          if (it.phase === 'final_answer') finals.push(it.text);
+          live.transcript.add('say', { text: it.text });
+          if (it.phase === 'commentary') progress(`💬 ${preview(it.text, 200)}`, false);
+        } else { const d = describe(it); if (d) { keep(it); progress(d, false); if (it && /^(command_execution|file_change|patch|mcp_tool_call|web_search)$/.test(it.type)) steps++; } }
         return;
       }
       default: return;
@@ -1243,7 +1288,7 @@ if (which_ === 'codex') {
     }
     if (code === 0 || code == null) {
       const last = answers.length > 1 ? answers[answers.length - 1].trim() : '';
-      const report = last.length >= 200 ? last : answers.length > 1 ? trimNarration(answer) : answer;
+      const report = finals.length ? finals.join('\n\n').trim() : last.length >= 200 ? last : answers.length > 1 ? trimNarration(answer) : answer;
       if (report !== answer) saveNarration(answer);
       finish({ answer: report, status: 'SUCCESS', ...common, code: 0 });
     }
@@ -1253,6 +1298,6 @@ if (which_ === 'codex') {
 }
 
 if (which_ === 'pi') {
-  pi.setup({ JOBS_DIR, o, jobFiles, runId, JUDGE_HOLD_MS, pairId, which_, taskPrompt, start, err, progress, jobWrite, preambleFor, viewCwd, cwd, viewRoot, preview, cancelRun, finish, worktreePath, masked, git, shadowBase, runChild, el, childLaunch, proofNotes, saveNarration, QUOTA_RE, judgeLog, CAPACITY_RE, live });
+  pi.setup({ JOBS_DIR, o, jobFiles, runId, JUDGE_HOLD_MS, pairId, which_, taskPrompt, start, err, progress, warned, jobWrite, preambleFor, viewCwd, cwd, viewRoot, preview, cancelRun, finish, worktreePath, masked, git, shadowBase, runChild, el, childLaunch, proofNotes, saveNarration, QUOTA_RE, judgeLog, CAPACITY_RE, live });
   await pi.runPi();
 }

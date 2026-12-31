@@ -205,6 +205,8 @@ test('Vibe: committed answer, progress, export totals, one standalone record, ca
   assert.equal(path.dirname(dir), s.cache);
   assert.ok(!existsSync(dir) && !existsSync(s.job('shadow-request')));
   assert.match(readFileSync(s.job('narration.md'), 'utf8'), /Opening files/);
+  const told = readFileSync(path.join(s.cache, 'transcripts', 'jtest.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).map((e) => [e.k, e.verb ?? e.text]);
+  assert.deepEqual([told[0][0], ...told.slice(1, 5).map((x) => x.join(' ')), told.at(-2).join(' '), told.at(-1)[0]], ['start', 'say Opening files.', 'think not the answer', 'do read', 'out ', 'say Final answer.', 'end']);
   const j = s.read(s.job()), run = s.read(path.join(s.cache, 'runs.jsonl')), rec = s.read(s.records);
   assert.deepEqual([j.model, j.effort, j.costKind, run.tokens, run.steps, run.cost], ['pine', 'max', 'list', 1245, 3, 0.0057]);
   assert.deepEqual([rec.role, rec.job, rec.delegate, rec.prompt, rec.answer], ['trial', run.job, 'vibe', 'Review a.txt.', 'Final answer.']);

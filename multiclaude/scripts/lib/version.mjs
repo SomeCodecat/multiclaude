@@ -15,6 +15,7 @@ export const CONTRACTS = Object.freeze({
   inbox: 1,      // mc-inbox-<terminal> (hooks/herdr.ts)
   status: 1,     // mc-status (scripts/herdr-activity.mjs)
   jobs: 1,       // <cache>/multiclaude/jobs/<id>.json (scripts/dispatch.mjs)
+  transcripts: 1, // <cache>/multiclaude/transcripts/<id>.jsonl (scripts/lib/transcript.mjs)
 });
 
 // Fixed list of abilities a UI may call, one word per ability.
@@ -24,6 +25,7 @@ export const CAN = Object.freeze([
   'addons',        // scripts/setup.mjs addons [add|remove <name>]
   'cancel',        // scripts/dispatch.mjs --cancel <job>
   'delegation',    // scripts/routing.mjs delegation [status|on|off] --json
+  'delete',        // scripts/dispatch.mjs --delete <job>|finished [--transcripts] --json
   'extend',        // scripts/dispatch.mjs --extend <job> <seconds>
   'failures',      // scripts/failures.mjs --json
   'grade',         // scripts/scorecard.mjs grade <job> <pass|rework|fail>
@@ -37,6 +39,7 @@ export const CAN = Object.freeze([
   'usage',         // scripts/tracker.mjs --json
   'version',       // scripts/version.mjs --json
   'wallets',       // scripts/usage-snapshot.mjs --json --force
+  'watch',         // scripts/watch.mjs <job> | <transcript of a Claude helper>
   'work',          // scripts/dispatch.mjs <delegate> --work <kind>
 ]);
 

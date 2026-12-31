@@ -125,6 +125,7 @@ test('every word in `can` is accepted by its real script', (t) => {
     addons: ['setup.mjs', ['addons']],
     cancel: ['dispatch.mjs', ['--cancel', 'no-such-job']],
     delegation: ['routing.mjs', ['delegation', 'status', '--json']],
+    delete: ['dispatch.mjs', ['--delete', 'no-such-job', '--transcripts', '--json']],
     extend: ['dispatch.mjs', ['--extend', 'no-such-job', '60']],
     failures: ['failures.mjs', ['--json']],
     grade: ['scorecard.mjs', ['grade', 'no-such-job', 'pass']],
@@ -141,6 +142,7 @@ test('every word in `can` is accepted by its real script', (t) => {
     usage: ['tracker.mjs', ['today', '--json', '--no-scan']],
     version: ['version.mjs', ['--json']],
     wallets: ['usage-snapshot.mjs', ['--json']],
+    watch: ['watch.mjs', ['no-such-job', '--no-follow']],
     work: ['dispatch.mjs', ['codex', '--model', 'gpt-5-codex', '--work', 'feature', '--no-preflight']],
   };
 

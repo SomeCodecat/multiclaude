@@ -37,6 +37,18 @@ if (mode === 'quota') {   // the pool is spent: the run is refused before any wo
   console.log(JSON.stringify({ event: 'result', result: { status: 'FAILED', error: 'RESOURCE_EXHAUSTED: quota exceeded for this model', response: '' } }));
   process.exit(0);
 }
+if (mode === 'steps') {   // what agy 1.6.7 really sends for a read, a command that fails, and an answer in pieces
+  const prompt = (process.argv.find((a) => a.startsWith('--print=')) || '').slice(8);
+  if (!prompt) process.exit(0);
+  const say = (step_update) => console.log(JSON.stringify({ event: 'step_update', step_update }));
+  const tool = (step_index, name, parameters, output) => { say({ step_index, state: 'ACTIVE', step_type: 'tool', tool_name: name, tool_info: { name, parameters } }); say({ step_index, state: 'DONE', step_type: 'tool', tool_name: name, duration_seconds: 0.5, tool_info: { name, parameters, output } }); };
+  tool(2, 'read_file', { Path: '/w/note.txt' }, '1 lines, 31 bytes');
+  tool(3, 'run_command', { CommandLine: 'ls nope' }, 'Command exited with code 2.\\n\\nCommand output:\\nno such file\\n');
+  say({ step_index: 4, state: 'ACTIVE', step_type: 'agent_response', text_delta: 'It is ' });
+  say({ step_index: 4, state: 'DONE', step_type: 'agent_response', text_delta: 'teal.\\n', usage: { total_tokens: 9 } });
+  console.log(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: 'It is teal.\\n', usage: { total_tokens: 9 } } }));
+  process.exit(0);
+}
 if (mode === 'claimed') {   // the chat's module takes the shadow request while the run is going (shadow.mjs claim)
   const { execFileSync } = require('node:child_process');
   execFileSync(process.execPath, [process.env.SHADOW_CLI, 'claim', '--jobs-dir', process.env.JOBS, '--session', 'sess-1'], { stdio: 'ignore' });
@@ -86,6 +98,18 @@ test('agy signed out, model given: AUTH at once; the job file names project and 
   assert.equal(j.session, 'sess-1');
   assert.equal(j.project, s.project);
   assert.equal(j.cwd, s.work);
+});
+
+test('agy: the job\'s steps name the file, and its transcript holds what the command printed', { skip: !unix }, (t) => {
+  const s = sandbox(t, 'steps'), r = s.go('--model', 'fake-gem-flash', '--quiet'), id = s.job(r).id;
+  assert.equal(r.status, 0, r.stderr);
+  const dir = path.join(s.home, 'cache', 'multiclaude');
+  assert.match(readFileSync(path.join(dir, 'jobs', id + '.log'), 'utf8'), /⚙ read_file \/w\/note\.txt\n.*⚙ run_command ls nope\n/);
+  const got = readFileSync(path.join(dir, 'transcripts', id + '.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.k !== 'warn' && e.k !== 'note');
+  assert.deepEqual(got.slice(1, -1).map(({ t: _, ...e }) => e), [
+    { k: 'do', id: 2, verb: 'read', text: '/w/note.txt' }, { k: 'out', id: 2, text: '1 lines, 31 bytes', ok: true, ms: 500 },
+    { k: 'do', id: 3, verb: 'run', text: 'ls nope' }, { k: 'out', id: 3, text: 'no such file\n', ok: false, exit: 2, ms: 500 },
+    { k: 'say', text: 'It is teal.' }]);
 });
 
 test('agy asking for a login mid-run is stopped as AUTH, not left to the timeout', { skip: !unix }, (t) => {

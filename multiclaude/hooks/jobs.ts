@@ -346,7 +346,7 @@ export async function listAllJobs($: EngineInterface) {
   for (const e of entries) {
     try { rows.push(jobFileRow(JSON.parse(await $.fs.read(`${run.jobsDir}/${e.name}`)) as RunnerMeta, now)) } catch { /* partial write */ }
   }
-  return rows.length ? `${rows.length} job(s) in ${run.jobsDir} (answers in <id>.md, transcripts in <id>.log):\n${rows.join('\n')}` : 'no job files'
+  return rows.length ? `${rows.length} job(s) in ${run.jobsDir} (answers in <id>.md, steps in <id>.log):\n${rows.join('\n')}` : 'no job files'
 }
 function jobFileRow(m: RunnerMeta, now: number) {
   const when = new Date(m.startedAt).toISOString().slice(0, 16).replace('T', ' ')

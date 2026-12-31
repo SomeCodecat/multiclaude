@@ -39,7 +39,7 @@ pi is on trial, so the rules are stricter than for Codex, Antigravity and Vibe:
 - **Every rating is kept.** A grade goes to the scorecard and, with the run
   it judges (task, answer, patch, steps) and the version of the working rules
   that run got, into the ratings record described under Shadow runs. Job
-  files live 14 days; the ratings and the recorded runs stay.
+  files live 30 days; the ratings and the recorded runs stay.
 
 `/multiclaude results` turns the grades into a verdict per model (see
 [Verdicts](#verdicts)). Once it says NOT VIABLE, Claude stops sending work to pi and says so.

@@ -181,7 +181,7 @@ Then restart Claude Code. If it fails on `git@github.com` (no GitHub SSH key), r
   that did not run through multiclaude are missing for Antigravity and Vibe.
 - **Prices** come from the public LiteLLM table, fetched once a day (`MULTICLAUDE_PRICES=off` stops that). Add one it
   lacks in `~/.config/multiclaude/prices.json`, in USD per million tokens: `{"model-id": {"in": 1, "out": 5}}`.
-- **Your files.** Jobs and logs: `~/.cache/multiclaude` (jobs are kept 14 days). Settings: `~/.config/multiclaude`.
+- **Your files.** Jobs and logs: `~/.cache/multiclaude` (jobs are kept 30 days, their full transcripts 14 days and never more than 300 MB; the usage statistics stay). Settings: `~/.config/multiclaude`.
   Accounts and grades: `~/.local/share/multiclaude`. On Windows the last two are in
   `%APPDATA%\multiclaude`. Vibe jobs are also recorded with the accounts, with task and answer, credentials removed (`MULTICLAUDE_VIBE_RECORD=off`).
 - **Cheaper subagents.** When Claude starts a subagent without naming a model, it runs on the expensive model of the
