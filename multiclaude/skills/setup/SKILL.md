@@ -39,7 +39,7 @@ node "$S" apply                     # the plugin entry + the status line
   plugin version by itself. A status line of the user's own stays; the check
   then prints the commands that embed our rows in it.
 - Scopes: `--no-statusline`, `--ccstatusline` (its session line, our rows under
-  it), `--companions` (the four plugins), `--preferences` (env, theme, effort
+  it), `--companions` (superpowers and claude-mem), `--preferences` (env, theme, effort
   defaults the user lacks), `--full` (both). `--set key=value` is the only way
   to overwrite a value; `--ttl <s>` sets the usage cache time.
 

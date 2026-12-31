@@ -2,8 +2,6 @@
   "enabledPlugins": {
     "superpowers@superpowers-marketplace": true,
     "claude-mem@thedotmack": true,
-    "codex@openai-codex": true,
-    "agy@claude-code-agy": true,
     "multiclaude@multiclaude": true
   },
   "extraKnownMarketplaces": {
@@ -17,18 +15,6 @@
       "source": {
         "source": "github",
         "repo": "thedotmack/claude-mem"
-      }
-    },
-    "openai-codex": {
-      "source": {
-        "source": "github",
-        "repo": "openai/codex-plugin-cc"
-      }
-    },
-    "claude-code-agy": {
-      "source": {
-        "source": "git",
-        "url": "https://github.com/iicmaster/antigravity-plugins.git"
       }
     },
     "multiclaude": {

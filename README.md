@@ -155,7 +155,6 @@ and a backup is written first (`settings.json.multiclaude-<time>.bak`).
 |---|---|
 | **pi** | Test a self-hosted model on small coding tasks: every run is watched, checked and graded, and shadow runs repeat other agents' tasks for comparison. [Its own page](docs/pi.md). |
 | **superpowers**, **claude-mem** | Workflow skills; memory across sessions. |
-| **codex**, **agy** plugins | The providers' own plugins. multiclaude talks to their command lines directly. |
 | **ccstatusline** | A configurable session line above the quota rows. |
 
 **herdr.** Inside herdr the window and the quota rows stay closed, because herdr shows them itself.
