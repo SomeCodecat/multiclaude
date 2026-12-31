@@ -7,8 +7,8 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { HOME, run, runAsync, which } from './mc.mjs';
 import { cacheDir } from './dirs.mjs';
-import { mtimeMs, publish, readJson, readJsonl, sleep } from './files.mjs';
-import { usd } from './format.mjs';
+import { appendCapped, mtimeMs, publish, readJson, readJsonl, sleep } from './files.mjs';
+import { median, usd } from './format.mjs';
 import { spawnable } from './spawn.mjs';
 import { vibeAccount, vibeDate } from './vibe.mjs';
 import { loginStore } from './claudelogin.mjs';
@@ -17,6 +17,136 @@ import { loginStore } from './claudelogin.mjs';
 export const FULL_AT = 98;
 // How long the last good figures stand in for a read that fails.
 export const HOLD_MS = 30 * 60_000;
+const POOL_USE_DAYS = 14;
+const RESET_SLOP_MS = 5 * 60_000;
+const DEFAULT_POINTS_PER_JOB = 5;
+const MIN_LEARNED_RUNS = 5;
+const MARGIN = 1.2;          // jobs differ in size: a refused one goes elsewhere, one cut off halfway is wasted
+export const DEFAULT_TYPICAL_MS = 5 * 60_000;
+
+/** AGY model id → its quota pool (`argon`, `claude` or `gemini`). */
+export const poolOf = (id) => {
+  const s = String(id || '');
+  return /argon/i.test(s) ? 'argon' : /^(claude|gpt)/i.test(s) ? 'claude' : 'gemini';
+};
+
+const tsOf = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' ? Date.parse(v) : NaN);
+const roundPct = (n) => Math.round(n * 100) / 100;
+const sameReset = (a, b) => {
+  const ta = tsOf(a), tb = tsOf(b);
+  if (!Number.isFinite(ta) && !Number.isFinite(tb)) return true;
+  if (!Number.isFinite(ta) || !Number.isFinite(tb)) return false;
+  return Math.abs(ta - tb) <= RESET_SLOP_MS;
+};
+// Record live short-window readings to <cache>/multiclaude/pool-use.jsonl, skipping unchanged lines.
+function recordPoolUse(entries, file = cacheFile('pool-use.jsonl')) {
+  if (!entries?.length) return;
+  try {
+    const lastByPool = new Map();
+    for (const r of readJsonl(file)) if (r && r.pool) lastByPool.set(r.pool, r);
+    for (const e of entries) {
+      const prev = lastByPool.get(e.pool);
+      if (prev && prev.pct === e.pct && sameReset(prev.reset, e.reset)) continue;
+      appendCapped(file, JSON.stringify(e), { maxBytes: 2 * 1024 * 1024 });
+      lastByPool.set(e.pool, e);
+    }
+  } catch { /* never disturb the wallet reading */ }
+}
+
+/** Learned percentage points a job takes on `pool` over the last 14 days (clamped 1..25, default 5 when < 5 runs). */
+export function pointsPerJob({ readings = [], runs = [], pool, now = Date.now() } = {}) {
+  const cutoff = now - POOL_USE_DAYS * 86400_000;
+  const rs = (readings || [])
+    .map((r) => ({ at: tsOf(r?.at), pool: r?.pool, pct: r?.pct, reset: tsOf(r?.reset) }))
+    .filter((r) => r.pool === pool && Number.isFinite(r.at) && r.at >= cutoff && typeof r.pct === 'number' && Number.isFinite(r.pct))
+    .sort((a, b) => a.at - b.at);
+  const groups = [];
+  for (const r of rs) {
+    const g = groups[groups.length - 1];
+    if (g && Number.isFinite(g[0].reset) && Number.isFinite(r.reset) && Math.abs(r.reset - g[0].reset) <= RESET_SLOP_MS) g.push(r);
+    else groups.push([r]);
+  }
+  let delta = 0;
+  const spans = [];
+  for (const g of groups) {
+    if (g.length < 2) continue;
+    for (let i = 1; i < g.length; i++) {
+      const d = g[i].pct - g[i - 1].pct;
+      if (d > 0) delta += d;
+    }
+    spans.push([g[0].at, g[g.length - 1].at]);
+  }
+  if (!spans.length) return DEFAULT_POINTS_PER_JOB;
+  const runPool = (r) => (r?.delegate === 'agy' ? poolOf(r.model) : r?.delegate);
+  const poolRuns = (runs || [])
+    .filter((r) => runPool(r) === pool && !r.background && !(r.dur === 0 && !r.tokens))
+    .map((r) => tsOf(r.ts))
+    .filter((ts) => Number.isFinite(ts) && ts >= cutoff);
+  let count = 0;
+  for (const [first, last] of spans) {
+    for (const ts of poolRuns) if (ts >= first && ts <= last) count++;
+  }
+  if (count < MIN_LEARNED_RUNS) return DEFAULT_POINTS_PER_JOB;
+  return Math.max(1, Math.min(25, delta / count));
+}
+
+/** Median duration (ms) of finished runs on `pool`, or 5 minutes when unknown. */
+// Only lines that say whether they were background work: older ones do not, and most of those can be half-minute judges.
+export function typicalDurationMs({ runs = [], pool } = {}) {
+  const runPool = (r) => (r?.delegate === 'agy' ? poolOf(r.model) : r?.delegate);
+  const durs = (runs || [])
+    .filter((r) => runPool(r) === pool && r.background === null && r.status === 'SUCCESS' && typeof r.dur === 'number' && r.dur > 0)
+    .map((r) => r.dur * 1000);
+  return median(durs) ?? DEFAULT_TYPICAL_MS;
+}
+
+/** Filter running jobs to non-background jobs that started before `self` (startedAt, then id). */
+export function liveBefore(live, self) {
+  const list = (live || []).filter((j) => j && !j.background);
+  if (!self) return list;
+  const at = tsOf(self.startedAt) || 0, id = String(self.id ?? '');
+  return list.filter((j) => {
+    const jid = String(j.id ?? '');
+    if (id && jid === id) return false;
+    const jat = tsOf(j.startedAt) || 0;
+    return jat < at || (jat === at && jid < id);
+  });
+}
+
+const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+/** The jobs running on a pool, however they were started: [{ id, startedAt }]. Background jobs and pi's are small. */
+export function liveOnPool(pool, except = null, dir = cacheFile('jobs')) {
+  const out = [];
+  let files = []; try { files = readdirSync(dir).filter((f) => f.endsWith('.json')); } catch { /* no job yet */ }
+  for (const f of files) {
+    const m = readJson(path.join(dir, f));
+    if (!m || m.id === except || m.status !== 'running' || m.background || m.delegate === 'pi') continue;
+    if (!m.updatedAt || Date.now() - m.updatedAt > 15 * 60_000 || !m.pid || !pidAlive(m.pid)) continue;
+    if ((m.delegate === 'agy' ? poolOf(m.model) : m.delegate) === pool) out.push({ id: m.id, startedAt: m.startedAt || m.updatedAt });
+  }
+  return out;
+}
+
+/** What the running jobs still take, and whether another one fits. With no running job it always fits. */
+export function roomFor({ pct, perJob = DEFAULT_POINTS_PER_JOB, live = [], typicalMs = DEFAULT_TYPICAL_MS, now = Date.now(), self } = {}) {
+  if (typeof pct !== 'number' || !Number.isFinite(pct)) return { fits: true, expected: null };
+  const counted = liveBefore(live, self);
+  const durMs = typeof typicalMs === 'number' && typicalMs > 0 ? typicalMs : DEFAULT_TYPICAL_MS;
+  let need = 0;
+  const each = perJob * MARGIN;
+  for (const j of counted) {
+    const s = tsOf(j.startedAt);
+    const elapsed = Number.isFinite(s) ? Math.max(0, now - s) : 0;
+    need += each * Math.max(0.25, 1 - elapsed / durMs);
+  }
+  const expected = pct + need + each;
+  return { fits: !counted.length || expected <= 100, expected, need, more: Math.max(0, Math.floor((100 - pct - need) / each)) };
+}
+/** How many more jobs fit a pool's short window now, for the line Claude reads. */
+export function jobsThatFit(pool, pct, now = Date.now()) {
+  const runs = readJsonl(cacheFile('runs.jsonl'));
+  return roomFor({ pct, perJob: pointsPerJob({ readings: readJsonl(cacheFile('pool-use.jsonl')), runs, pool, now }), live: liveOnPool(pool), typicalMs: typicalDurationMs({ runs, pool }), now }).more;
+}
 
 // A live answer is shared between processes for a moment (<cache>/<name>.json, `{ at, value }`), so
 // several jobs started together ask the provider once. Relative resets are moved on by the age;
@@ -103,7 +233,7 @@ function codexLive({ timeout = 5000 } = {}) {
     say({ id: 1, method: 'initialize', params: { clientInfo: { name: 'multiclaude', title: 'multiclaude', version: '1' } } });
   });
 }
-const hasCredits = (c) => !!c && (c.unlimited === true || ((c.has_credits ?? c.hasCredits) === true && Number(c.balance) !== 0));
+export const hasCredits = (c) => !!c && (c.unlimited === true || ((c.has_credits ?? c.hasCredits) === true && Number(c.balance) !== 0));
 /** The live answer in the shape of codexUsage(). */
 export function codexFromLive(r, now = Date.now()) {
   const rl = r?.rateLimitsByLimitId?.codex || r?.rateLimits;
@@ -132,7 +262,14 @@ export async function codexWallet({ maxAgeMs = 0, timeout = 5000 } = {}) {
   const c = await shared(codexCache(), { maxAgeMs, timeout }, async (ms) => {
     const r = await codexLive({ timeout: ms });
     error = r.error;
-    return r.result ? codexFromLive(r.result) : null;
+    if (!r.result) return null;
+    const now = Date.now(), live = codexFromLive(r.result, now);
+    if (live) {
+      const w = (live.windows || []).filter((x) => typeof x.pct === 'number' && Number.isFinite(x.pct))
+        .sort((a, b) => (a.minutes ?? Infinity) - (b.minutes ?? Infinity))[0];
+      if (w) recordPoolUse([{ at: now, pool: 'codex', pct: roundPct(w.pct), reset: w.resetSec != null ? now + w.resetSec * 1000 : null }]);
+    }
+    return live;
   });
   if (c) return c;
   // The logs do not change while Codex is refused, so they would show the room of an earlier run:
@@ -356,7 +493,17 @@ export async function agyWallet({ maxAgeMs = 0, timeout = 30000 } = {}) {
   let failed;
   const u = await shared('agy-usage.json', { maxAgeMs, timeout }, async (ms) => {
     const a = agyFrom(await runAsync('agy', AGY_USAGE, { timeout: ms }));
-    if (a.proactive) return a;
+    if (a.proactive) {
+      const now = Date.now(), entries = [];
+      for (const [pool, p] of Object.entries(a.pools || {})) {
+        const w = p?.fiveHour;
+        if (w && typeof w.pct === 'number' && Number.isFinite(w.pct)) {
+          entries.push({ at: now, pool, pct: roundPct(w.pct), reset: w.resetSec != null ? now + w.resetSec * 1000 : null });
+        }
+      }
+      recordPoolUse(entries);
+      return a;
+    }
     failed = a; return null;
   });
   if (u) return u;

@@ -12,7 +12,8 @@ import { openWindow } from './window'
 export const WORK = ['feature', 'hard', 'review', 'research', 'small', 'ui']
 const NAME: Record<string, string> = { codex: 'Codex', agy: 'AGY', vibe: 'Vibe', pi: 'pi' }
 const MAX_MOVES = 2
-const AGY_PROMPT_MAX = 118_000   // its prompt is one command-line argument (~128 KB)
+// Its prompt is one command-line argument: ~128 KB, on Windows 32,767 characters for the whole line.
+function agyPromptMax($: EngineInterface): number { return /^[A-Za-z]:[\\/]/.test($.plugin.root) ? 24_000 : 118_000 }
 
 export type DispatchInput = {
   /** The kind of work: without `delegate` the plugin chooses who does it. */
@@ -40,8 +41,9 @@ type Picked = { order: Choice[]; left: { provider: string; why: string }[]; dele
 // costs a worktree, a wake and a turn, and several were dispatched in a row before the first
 // refusal came back. Two sources: the wallet itself, read live (`--fresh`; the cache when that fails), and
 // `quotaHit` — a job of this chat that just ended QUOTA, which the cache may not know yet.
-export const quotaHit = new Map<string, { at: number; until: number }>()   // pool → refused at, blocked until (ms)
+export const quotaHit = new Map<string, { at: number; until: number; room?: boolean }>()   // pool → refused at, blocked until (ms)
 export const QUOTA_HOLD_MS = 600_000   // a refusal that named no time
+export const ROOM_HOLD_MS = 180_000    // room=no: pool frees up when running jobs end, not at reset
 const NEAR_FULL = 90
 export type Headroom = {
   readAt?: Record<string, number> | null
@@ -68,8 +70,8 @@ async function walletGate($: EngineInterface, delegate: Job['delegate'], model: 
   try { f = await facts(['--fresh', pool], waitMs) } catch { try { f = await facts([], 1_500) } catch { /* the runner's preflight still stands */ } }
   const now = Date.now()
   for (const [k, t] of quotaHit) if (t.until <= now) quotaHit.delete(k)
-  // Codex itself said AFTER the refusal that there is room again (a reset used, credits bought): it is history.
-  if (pool === 'codex' && f.codex?.source === 'live' && !f.codex.exhausted && (f.readAt?.codex ?? 0) > (quotaHit.get('codex')?.at ?? 0)) quotaHit.delete('codex')
+  // Codex itself said AFTER the refusal that there is room again (a reset used, credits bought): it is history (not for room=no).
+  if (pool === 'codex' && f.codex?.source === 'live' && !f.codex.exhausted && !quotaHit.get('codex')?.room && (f.readAt?.codex ?? 0) > (quotaHit.get('codex')?.at ?? 0)) quotaHit.delete('codex')
   const pct = (n: number | null | undefined) => (n == null ? '?' : Math.round(n) + '%')
   const a = f.agy?.[pool]
   // undefined = not blocked · null = blocked, end unknown · number = blocked until then
@@ -107,7 +109,7 @@ async function pick($: EngineInterface, s: Spec, id: string): Promise<Picked | n
   if (s.sensitive) argv.push('--sensitive')
   if (s.reviewOf) argv.push('--review-of', s.reviewOf)
   const not = new Map<string, string>([...signedOut.keys()].map(k => [k, 'signed out']))
-  if (bytes(s.input.prompt) > AGY_PROMPT_MAX) not.set('agy', 'the prompt is too long for its command line')
+  if (bytes(s.input.prompt) > agyPromptMax($)) not.set('agy', 'the prompt is too long for its command line')
   for (const [k, why] of s.not) not.set(k, why)
   for (const [k, why] of not) argv.push('--not', `${k}:${why}`)
   if (otherDir(s.input.cwd)) argv.push('--cwd', String(s.input.cwd))   // that folder's switch counts too
@@ -276,7 +278,8 @@ export async function handOver($: EngineInterface, p: Pending, proof: string, di
   // Quota is one pool's; overload and a missing sign-in are the whole provider's.
   const pool = p.delegate === 'agy' ? /\bpool=(\w+)/.exec(proof)?.[1] ?? poolOf(/\bmodel=([^\s@]+)/.exec(proof)?.[1] ?? '') : p.delegate
   const next: Spec = { ...s, not: new Map(s.not), full: new Map(s.full), moves }
-  if (why === 'out of quota') next.full.set(pool, quotaHit.get(pool)?.until ?? Date.now() + QUOTA_HOLD_MS)
+  const hold = /\broom=no\b/.test(proof) ? ROOM_HOLD_MS : QUOTA_HOLD_MS
+  if (why === 'out of quota') next.full.set(pool, quotaHit.get(pool)?.until ?? Date.now() + hold)
   else next.not.set(p.delegate, why)
   const id = `${moves[0]?.id ?? p.id}-${moves.length + 1}`
   const between = { cancelled: false }

@@ -201,7 +201,7 @@ test('AGY does not answer: the hook line and the runner go by the last figures t
   const b = box(t, live(10, 40)), dead = { FAKE_AGY: 'dead' };
   b.facts('--force');
   b.go('usage-snapshot.mjs', ['--json', '--force'], dead);
-  assert.match(readFileSync(path.join(b.cache, 'usage.txt'), 'utf8'), /AGY gemini 5h 20%\/wk 50% · claude 5h 0%\/wk 100% EXHAUSTED.*as of \d\d:\d\d UTC/);
+  assert.match(readFileSync(path.join(b.cache, 'usage.txt'), 'utf8'), /AGY gemini 5h 20%\/wk 50% \(~\d+ more jobs fit\) · claude 5h 0%\/wk 100% EXHAUSTED.*as of \d\d:\d\d UTC/);
   const r = b.go('dispatch.mjs', ['agy', '--model', 'claude-test-high'], dead, 'do it');
   assert.match(r.stderr, /status=QUOTA .*preflight pool=claude until=/);
 });

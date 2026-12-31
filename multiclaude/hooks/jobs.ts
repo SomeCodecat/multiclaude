@@ -2,7 +2,7 @@ import type { EngineInterface } from 'claude-code'
 import type { Job } from '../types'
 import { claimShadowRequests, reviewJobs, shadowParallel, shadowQueue } from './shadows'
 import { CANCEL_GRACE_MS, MAX_RUNNING, PANE, TAIL_LINES, WAKE_INLINE_CHARS, answers, chatEnv, delegateOf, fmtDur, hardKill, isLive, jobModel, logPush, logs, otherDir, patchJob, poolOf, queue, readCleared, readJobs, run, running, stripStamp, updateCleared, updateJobs, started } from './state'
-import { QUOTA_HOLD_MS, handOver, handing, latestId, quotaHit } from './dispatch'
+import { QUOTA_HOLD_MS, ROOM_HOLD_MS, handOver, handing, latestId, quotaHit } from './dispatch'
 import type { Pending, RunnerMeta } from './state'
 
 // ── the runner (timer context: outlives every dispatch) ──
@@ -137,8 +137,10 @@ async function runOne($: EngineInterface, p: Pending) {
   $.ui.status(undefined)
   const diag = tail.filter(l => !l.startsWith('[+')).slice(-6).join('\n')
   if (/status=QUOTA/.test(proof) && p.delegate !== 'pi') {   // nothing more goes to this wallet until then
-    const until = Date.parse(/\buntil=([^\s\]]+)/.exec(proof)?.[1] ?? '')
-    quotaHit.set(p.delegate === 'agy' ? /\bpool=(\w+)/.exec(proof)?.[1] ?? poolOf(ran?.[1] ?? '') : p.delegate, { at: Date.now(), until: Number.isFinite(until) && until > Date.now() ? until : Date.now() + QUOTA_HOLD_MS })
+    const roomNo = /\broom=no\b/.test(proof)
+    const until = roomNo ? NaN : Date.parse(/\buntil=([^\s\]]+)/.exec(proof)?.[1] ?? '')
+    const hold = roomNo ? ROOM_HOLD_MS : QUOTA_HOLD_MS
+    quotaHit.set(p.delegate === 'agy' ? /\bpool=(\w+)/.exec(proof)?.[1] ?? poolOf(ran?.[1] ?? '') : p.delegate, { at: Date.now(), until: Number.isFinite(until) && until > Date.now() ? until : Date.now() + hold, ...(roomNo ? { room: true } : {}) })
   }
   let handed = stopped || status === 'done' ? '' : await handOver($, p, proof, diag)
   if (handed === 'moved') return

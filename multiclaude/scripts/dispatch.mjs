@@ -112,11 +112,11 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { run, which, nfmt } from './lib/mc.mjs';
 import { cacheDir } from './lib/dirs.mjs';
-import { appendCapped, publish, readJson } from './lib/files.mjs';
+import { appendCapped, publish, readJson, readJsonl } from './lib/files.mjs';
 import { untilUtc, usd } from './lib/format.mjs';
-import { spawnable } from './lib/spawn.mjs';
+import { spawnable, tooLongForWindows } from './lib/spawn.mjs';
 import { codexCatalog, codexCurrent, isCodexModel, agyModels, agyModelsFailure, agyDownText, isAgyModel, EFFORT_ORDER } from './lib/models.mjs';
-import { agyWallet, agyPoolState, codexState, codexWallet } from './lib/wallets.mjs';
+import { agyWallet, agyPoolState, codexState, codexWallet, hasCredits, liveBefore, liveOnPool, pointsPerJob, poolOf, roomFor, typicalDurationMs } from './lib/wallets.mjs';
 import { findVibeModel, resolveVibeTiers, vibeEffort, vibeAccount, vibeDownText } from './lib/vibe.mjs';
 import { loadPrices, runCost } from './lib/prices.mjs';
 import { treeSnap, snapCommit, patchBetween, SNAP_SUBJECT } from './lib/snap.mjs';
@@ -223,6 +223,7 @@ const logFailure = (rec) => log(FAILURES_LOG, rec);
 // reads it: outcome rates, duration and tokens per delegate × model; job files
 // are gone after 14 days, this stays).
 const RUNS_LOG = path.join(path.dirname(JOBS_DIR), 'runs.jsonl');
+const POOL_USE_LOG = path.join(path.dirname(JOBS_DIR), 'pool-use.jsonl');
 const err = (s) => { process.stderr.write(s + '\n'); jobLog(s); if (jobFiles && !s.startsWith('[dispatch ')) jobWrite({ step: s.replace(/^\[\+\d+s\]\s*/, '') }); };
 const AGY_ARGV_CAP = 120 * 1024;   // MAX_ARG_STRLEN is 128 KiB on Linux; keep margin
 // A quota / rate-limit failure is NOT a quality failure — orchestrate §5 re-routes
@@ -385,9 +386,9 @@ if (!live.prompt) { err('dispatch: empty prompt (pipe it on stdin, or --prompt-f
 let cwd = o.cd ? path.resolve(o.cd) : process.cwd();
 const taskCwd = cwd;   // where the task was given, before a worktree moves the run
 // Whose job this is: the project directory of the session that started it — handed over by the
-// module, else the directory the runner was started in. `cwd` is only where the delegate works
-// (--cd, a worktree) and may be anywhere; a reader groups jobs by `session` / `project`, never by `cwd`.
-const project = process.env.MC_PROJECT_DIR || process.env.CLAUDE_PROJECT_DIR || process.cwd();
+// module, else the resolved `--cd` directory when given, else the directory the runner started in.
+// `cwd` is only where the delegate works (--cd, a worktree) and may be anywhere; a reader groups jobs by `session` / `project`, never by `cwd`.
+const project = process.env.MC_PROJECT_DIR || process.env.CLAUDE_PROJECT_DIR || taskCwd;
 const timeoutSec = o.timeout || (which_ === 'codex' ? 900 : 600);
 const git = (args, dir = cwd) => spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', windowsHide: true, timeout: 30000 });
 const runId = (o.job && o.job !== 'auto' ? String(o.job) : `j${Date.now().toString(36).slice(-5)}${Math.random().toString(36).slice(2, 5)}`).replace(/[^A-Za-z0-9_.-]+/g, '_');
@@ -695,6 +696,7 @@ function finish({ answer, status, tokens, dur, steps, calls, usage, cost, extra 
       ts: new Date().toISOString(), session: process.env.MC_SESSION_ID || process.env.CLAUDE_CODE_SESSION_ID || null,
       job: jobFiles ? jobFiles.id : which_ === 'vibe' ? runId : null, delegate: which_, model: o.model, ...vibeFields, effort: o.effort || null, edit: !!o.edit,
       label: o.label || null, cwd, status, exitCode: code, tokens: tokens ?? null,
+      background: o.background || null,   // a judge or a review of shadows: small, so it says nothing about an ordinary job's size
       // the same task text on two models pairs them as a bake-off in the scorecard
       task: typeof taskPrompt === 'string' && taskPrompt ? createHash('sha1').update(taskPrompt).digest('hex').slice(0, 10) : null,
       in: u.input_tokens ?? null, out: u.output_tokens ?? null, think: u.thinking_tokens ?? null, cached: u.cache_read_tokens ?? u.cached_input_tokens ?? null,
@@ -833,22 +835,20 @@ function runChild(bin, args, { stdin = null, box = null, scrub = false, extraEnv
   child.on('close', () => { closed = true; clearInterval(t); });
   return { child, isTimedOut: () => timedOut };
 }
-// Other live runner jobs on the same pool (any launch path) — parallel agentic
-// runs drain a pool fast (3 Argon jobs: the weekly bucket in ~45 min).
-function liveOnPool(pool, poolOf) {
-  const out = [];
-  try {
-    for (const f of readdirSync(JOBS_DIR)) {
-      if (!f.endsWith('.json') || (jobFiles && f === `${jobFiles.id}.json`)) continue;
-      try {
-        const m = JSON.parse(readFileSync(path.join(JOBS_DIR, f), 'utf8'));
-        if (m.status !== 'running' || !m.updatedAt || Date.now() - m.updatedAt > 15 * 60_000) continue;
-        const p = m.delegate === 'agy' && poolOf ? poolOf(String(m.model || '')) : m.delegate;
-        if (p === pool) out.push(m.id);
-      } catch { /* partial write */ }
-    }
-  } catch { /* no jobs dir */ }
-  return out;
+function checkRoom(pool, windows) {
+  if (o.background || which_ === 'pi') return null;
+  const active = (windows || []).filter((w) => w && typeof w.pct === 'number' && Number.isFinite(w.pct) && !(w.resetSec != null && w.resetSec <= 0));
+  if (!active.length) return null;
+  const counted = liveBefore(liveOnPool(pool, runId), { id: runId, startedAt: start });
+  if (!counted.length) return null;
+  const now = Date.now(), readings = readJsonl(POOL_USE_LOG), runs = readJsonl(RUNS_LOG);
+  const perJob = pointsPerJob({ readings, runs, pool, now }), typicalMs = typicalDurationMs({ runs, pool });
+  let tight = null;
+  for (const w of active) {
+    const r = roomFor({ pct: w.pct, perJob, live: counted, typicalMs, now });
+    if (!tight || r.expected > tight.expected) tight = { ...r, pct: w.pct, running: counted.length, need: r.need };
+  }
+  return tight && !tight.fits ? tight : null;
 }
 
 // The delegate's final report: agy's `response` (and codex's message list) is
@@ -884,32 +884,40 @@ if (which_ === 'agy') {
   if (known === null) progress('! could not read `agy models` — skipping model validation');
   if (o.fallback && isAgyModel(rows, o.fallback) === false) { err(`dispatch: unknown --fallback model '${o.fallback}'`); process.exit(2); }
 
-  // ── preflight: is the model's pool already spent? (nothing has been paid yet)
-  const poolOf = (id) => (/argon/i.test(id) ? 'argon' : /^(claude|gpt)/i.test(id) ? 'claude' : 'gemini');
-  async function poolCheck(id) {
-    const u = await agyWallet({ maxAgeMs: 45_000, timeout: 20000 }), pool = poolOf(id);
-    if (!u.pools?.[pool]) return null;
-    return { pool, ...agyPoolState(u.pools[pool]) };
-  }
+  // ── preflight: is the model's pool already spent, or out of room for another job?
   if (o.preflight) {
-    let pc = await poolCheck(o.model);
-    if (pc && pc.exhausted && o.fallback) {
-      progress(`↪ ${pc.pool} pool exhausted (${Math.round(pc.pct)}% used) — falling back to ${o.fallback}`);
+    const u = await agyWallet({ maxAgeMs: 45_000, timeout: 20000 });
+    const poolCheck = (id) => {
+      const pool = poolOf(id), p = u.pools?.[pool];
+      if (!p) return null;
+      const st = agyPoolState(p);
+      return { pool, ...st, noRoom: st.exhausted ? null : checkRoom(pool, [p.fiveHour]) };
+    };
+    let pc = poolCheck(o.model);
+    if (pc && (pc.exhausted || pc.noRoom) && o.fallback) {
+      if (pc.exhausted) progress(`↪ ${pc.pool} pool exhausted (${Math.round(pc.pct)}% used) — falling back to ${o.fallback}`);
+      else progress(`↪ ${pc.pool} pool has no room (${Math.round(pc.noRoom.pct)}% used, ${pc.noRoom.running} running) — falling back to ${o.fallback}`);
       proofNotes.push(`fallback-from=${o.model}`);
       o.model = o.fallback;
       jobWrite({ model: o.model });
-      pc = await poolCheck(o.model);
+      pc = poolCheck(o.model);
     }
     if (pc && pc.exhausted) {
       const rs = pc.resetSec != null ? ` resets in ${Math.round(pc.resetSec / 60)}m` : '';
       err(`dispatch: AGY ${pc.pool} pool is exhausted (${Math.round(pc.pct)}% used${rs}) — not starting. Re-route per orchestrate §5, or pass --fallback <id>.`);
       finish({ answer: '', status: 'QUOTA', tokens: 0, dur: '0.0', extra: `preflight pool=${pc.pool}${pc.resetSec > 0 ? ` until=${new Date(Date.now() + pc.resetSec * 1000).toISOString()}` : ''} reroute=§5`, code: 1 });
     }
+    if (pc && pc.noRoom) {
+      const { pct, running, need } = pc.noRoom;
+      const jobs = running === 1 ? '1 running job still needs' : `${running} running jobs still need`;
+      err(`dispatch: AGY ${pc.pool} pool is ${Math.round(pct)}% used and ${jobs} about ${Math.round(need)}% — no room for another. Not starting. Re-route per orchestrate §5, or pass --fallback <id>.`);
+      finish({ answer: '', status: 'QUOTA', tokens: 0, dur: '0.0', extra: `preflight pool=${pc.pool} room=no used=${Math.round(pct)} running=${running} reroute=§5`, code: 1 });
+    }
     if (pc && pc.pct != null && pc.pct >= 90) progress(`! ${pc.pool} pool is ${Math.round(pc.pct)}% used — a long run may hit QUOTA`);
   }
   {
-    const pool = poolOf(o.model), others = liveOnPool(pool, poolOf);
-    if (others.length) { progress(`! ${others.length} other live job(s) on the AGY ${pool} pool (${others.join(', ')}) — they share one quota window`); proofNotes.push(`shared-pool=${pool}:${others.length}`); }
+    const pool = poolOf(o.model), others = liveOnPool(pool, runId);
+    if (others.length) { progress(`! ${others.length} other live job(s) on the AGY ${pool} pool (${others.map((j) => j.id).join(', ')}) — they share one quota window`); proofNotes.push(`shared-pool=${pool}:${others.length}`); }
   }
   const budget = o.maxTokens != null ? o.maxTokens : (poolOf(o.model) === 'claude' ? CLAUDE_POOL_DEFAULT_BUDGET : 0);
   const task = live.prompt;
@@ -926,6 +934,10 @@ if (which_ === 'agy') {
   if (o.effort) args.push('--effort', o.effort);
   if (o.edit) args.push('--dangerously-skip-permissions');
   else args.push('--settings', AGY_READ_SETTINGS);
+  if (process.platform === 'win32' && tooLongForWindows(bin, args)) {
+    err(`dispatch: prompt is ${Math.round(bytes / 1024)} KB — agy takes the prompt on the command line, and Windows allows about 32,000 characters there. Shorten it to about 24 KB, split it, or route it to codex (stdin, no cap).`);
+    process.exit(2);
+  }
   progress(`▸ agy ${o.model}${o.effort ? ' @ ' + o.effort : ''}${o.edit ? ' · edit' : ' · no-edit'} · ${Math.round(bytes / 1024)} KB prompt${budget ? ` · budget ${nfmt(budget)} tok` : ''} · "${preview(task, 70)}"`);
 
   const { child, isTimedOut } = runChild(bin, args);
@@ -1039,8 +1051,8 @@ if (which_ === 'vibe') {
       finish({ answer: '', status: 'QUOTA', tokens: 0, dur: '0.0', extra: `preflight pool=vibe${budget.reset ? ' until=' + new Date(budget.reset).toISOString() : ''} reroute=§5`, code: 1 });
     }
   }
-  const others = liveOnPool('vibe');
-  if (others.length) { progress(`! ${others.length} other live Vibe job(s) (${others.join(', ')}) — they share one monthly budget`); proofNotes.push(`shared-pool=vibe:${others.length}`); }
+  const others = liveOnPool('vibe', runId);
+  if (others.length) { progress(`! ${others.length} other live Vibe job(s) (${others.map((j) => j.id).join(', ')}) — they share one monthly budget`); proofNotes.push(`shared-pool=vibe:${others.length}`); }
   try {
     mkdirSync(path.dirname(JOBS_DIR), { recursive: true });
     vibeDir = mkdtempSync(path.join(path.dirname(JOBS_DIR), 'vibe-'));
@@ -1127,16 +1139,26 @@ if (which_ === 'codex') {
   // "You've hit your usage limit … try again at …", and the CLI logs it to its
   // session files (lib/wallets.mjs codexUsage → blocked). Refuse here instead.
   if (o.preflight) {
-    let cs = null; try { cs = codexState(await codexWallet({ maxAgeMs: 45_000 })); } catch { /* no data: let the run decide */ }
+    let cw = null, cs = null;
+    try { cw = await codexWallet({ maxAgeMs: 45_000 }); cs = codexState(cw); } catch { /* no data: let the run decide */ }
     if (cs && cs.out) {
       const when = untilUtc(cs.until);
       err(`dispatch: Codex is out of quota (${cs.why}${when}) — not starting. Re-route per orchestrate §5 (AGY), or retry after the reset.`);
       finish({ answer: '', status: 'QUOTA', tokens: 0, dur: '0.0', extra: `preflight pool=codex${cs.until ? ` until=${new Date(cs.until).toISOString()}` : ''} reroute=§5`, code: 1 });
     }
+    if (cw && cw.ok && !hasCredits(cw.credits)) {
+      const noRoom = checkRoom('codex', (cw.windows || []).filter((w) => w.label !== 'wk' && !(w.minutes >= 10000)));
+      if (noRoom) {
+        const { pct, running, need } = noRoom;
+        const jobs = running === 1 ? '1 running job still needs' : `${running} running jobs still need`;
+        err(`dispatch: Codex is ${Math.round(pct)}% used and ${jobs} about ${Math.round(need)}% — no room for another. Not starting. Re-route per orchestrate §5 (AGY), or wait for a running job to finish.`);
+        finish({ answer: '', status: 'QUOTA', tokens: 0, dur: '0.0', extra: `preflight pool=codex room=no used=${Math.round(pct)} running=${running} reroute=§5`, code: 1 });
+      }
+    }
   }
   {
-    const others = liveOnPool('codex', () => 'codex');
-    if (others.length) { progress(`! ${others.length} other live Codex job(s) (${others.join(', ')}) — they share one quota window`); proofNotes.push(`shared-pool=codex:${others.length}`); }
+    const others = liveOnPool('codex', runId);
+    if (others.length) { progress(`! ${others.length} other live Codex job(s) (${others.map((j) => j.id).join(', ')}) — they share one quota window`); proofNotes.push(`shared-pool=codex:${others.length}`); }
   }
   const task = live.prompt;
   if (o.preamble) live.prompt = preambleFor('codex', o.model, true) + live.prompt;

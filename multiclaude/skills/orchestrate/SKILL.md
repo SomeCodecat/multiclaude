@@ -81,7 +81,7 @@ The prompt is all the delegate knows: it does not see this conversation.
 - One bounded piece per job: one screen, one system, one numbered part. Split a feature with several parts.
 - Name what outside the checkout must not be touched. Not every provider runs in a sandbox.
 - Codex's sandbox blocks local sockets (`tsx` fails with `listen EPERM`): run such scripts yourself afterwards.
-- AGY takes at most about 120 KB of prompt. The plugin leaves it out above that.
+- AGY takes at most about 120 KB of prompt (24 KB on Windows). The plugin leaves it out above that.
 - Verbatim in every prompt: *"Ground every factual claim in files you actually read. If you cannot read a file or
   get a command's output that your answer depends on, say so with the exact error and do not fill the gap — never
   invent or guess file contents, signatures, schema, routes, or names. A tool missing from PATH or a failing
@@ -166,6 +166,9 @@ grades decide who gets this kind of work next. Not graded: a job refused for quo
 - The wallet line in your context (`[multiclaude wallets @ …]`; every % is used, not left) tells you how much to start:
   do not begin a long job shortly before a nearly full window ends, and send several jobs in one go rather than testing
   a wallet with the first.
+- **A batch has to fit.** The line says how many more jobs fit the 5-hour window (`~8 more jobs fit`): start no more than
+  that on one provider and give the rest to another. A job that no longer fits beside the running ones is refused with
+  `room=no`; nothing was started. A script that starts a batch asks `routing.mjs pick` per job.
 - Several Claude accounts are one wallet; the line shows the pool. Switch accounts only when the person asks:
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/accounts.mjs" switch [id]`. That moves the login of every running chat, so say
   which account is active now.
