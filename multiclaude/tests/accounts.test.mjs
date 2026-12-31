@@ -25,6 +25,26 @@ const acct = (slot, { active = false, five = 10, week = 0, resetIn = 7 * D, scop
 const snap = (accounts, auto = {}) => ({ accounts, unmanagedLive: null, config: { auto: { ...A.DEFAULT_CONFIG.auto, ...auto } } });
 const decide = (accounts, auto) => A.decide(snap(accounts, auto), {}, NOW);
 
+test('a week that ends in hours is used up first: the 90 % line does not leave its last points to expire', () => {
+  // the case it was built for: 90 % used, reset in 1 h 28 min; the other one has two days left
+  const old = (o) => acct(1, { week: 90, five: 24, resetIn: 1.47 * H, ...o }), other = (o) => acct(2, { week: 57, five: 8, resetIn: 2 * D, ...o });
+  const stay = decide([old({ active: true }), other()]);
+  assert.deepEqual([stay.action, stay.reason], ['hold', '#1 loses 7 points of its week in 1 h 28 min: used first']);
+  const back = decide([old(), other({ active: true })]);
+  assert.deepEqual([back.action, back.to, back.reason], ['switch', 1, 'ending week: #1 loses 7 points of its week in 1 h 28 min']);
+  // used up: on to the other one, and not back for a point or two
+  assert.equal(decide([old({ active: true, week: 97 }), other()]).to, 2);
+  assert.equal(decide([old({ week: 93 }), other({ active: true })]).action, 'hold');
+  // its 5h window is nearly full: nothing can be used there now
+  assert.equal(decide([old({ five: 80 }), other({ active: true })]).action, 'hold');
+  assert.equal(decide([old({ active: true, five: 91 }), other()]).to, 2);
+  // a line set for this account by hand holds
+  assert.equal(decide([old({ active: true, threshold: 90 }), other()]).to, 2);
+  // the line rises with the week: a day before the reset 90 % is the line, half a day before it 92 %
+  assert.equal(decide([acct(1, { active: true, week: 91, resetIn: D }), other()]).to, 2);
+  assert.equal(decide([acct(1, { active: true, week: 91, resetIn: 0.5 * D }), other({ week: 80 })]).action, 'hold');
+});
+
 test('weeklyPace: used % against the share of the week that has gone by', () => {
   const p = A.weeklyPace({ sevenDay: { pct: 24, resetsAt: NOW + 0.7 * D } }, { now: NOW });
   assert.equal(Math.round(p.gone), 90);
@@ -45,10 +65,10 @@ test('balance is the default strategy; auto-switch itself stays off by default',
 
 test('balance: quota that expires soon is used first — the account behind its weekly pace gets the login', () => {
   // Active: 69 % used, 2 days left (71 % of the week gone). Other: 24 % used, 5 h left.
-  const d = decide([acct(1, { week: 24, resetIn: 5 * H }), acct(2, { active: true, week: 69, resetIn: 2 * D })]);
+  const d = decide([acct(1, { week: 24, resetIn: 5.5 * H }), acct(2, { active: true, week: 69, resetIn: 2 * D })]);
   assert.equal(d.action, 'switch');
   assert.equal(d.to, 1);
-  assert.match(d.reason, /^balance: #1 24% used with 97% of its week gone, active #2 69% used with 71% of its week gone — 71 points apart$/);
+  assert.match(d.reason, /^balance: #1 24% used with 97% of its week gone, active #2 69% used with 71% of its week gone — 70 points apart$/);
 });
 
 test('balance: same reset day → the weekly usage itself is evened out, in steps of the gap', () => {
@@ -63,7 +83,7 @@ test('balance: same reset day → the weekly usage itself is evened out, in step
 
 test('balance: no move to an account whose 5h window is about to fill, or that is over its weekly line', () => {
   assert.equal(decide([acct(1, { active: true, week: 60 }), acct(2, { week: 10, five: 88 })]).action, 'hold');
-  assert.equal(decide([acct(1, { active: true, week: 99, resetIn: 6 * D, threshold: 100 }), acct(2, { week: 91, resetIn: 1 * H })]).action, 'hold');
+  assert.equal(decide([acct(1, { active: true, week: 99, resetIn: 6 * D, threshold: 100 }), acct(2, { week: 91, resetIn: 1 * H, threshold: 90 })]).action, 'hold');
 });
 
 test('balance keeps both weeks alive: neither account is used up while the other sits unused', () => {
@@ -149,7 +169,7 @@ test('a model in use moves the login to the account that still has that model', 
 });
 
 test('balance uses the overall pace when the Fable week has not started', () => {
-  const candidate = acct(1, { week: 24, resetIn: 5 * H, scoped: [{ name: 'Fable', pct: 0, resetsAt: null }] });
+  const candidate = acct(1, { week: 24, resetIn: 5.5 * H, scoped: [{ name: 'Fable', pct: 0, resetsAt: null }] });
   const active = acct(2, { active: true, week: 69, resetIn: 2 * D });
   const p = A.weeklyPace(candidate.usage, { models: ['fable'], now: NOW });
   assert.deepEqual(p, A.weeklyPace(candidate.usage, { now: NOW }));

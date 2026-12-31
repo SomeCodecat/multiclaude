@@ -128,8 +128,8 @@ A status line you already have is kept. Settings hides the quota rows.
 - `/multiclaude accounts` lists each account's 5-hour, weekly and per-model usage; `switch <number|email>` changes the
   login for every running chat.
 - **Automatic switching is off by default.** `config set auto.enabled true` turns it on: the login moves to the account
-  that is furthest behind an even weekly pace, so quota about to expire is used first, and away from one that is nearly
-  full. A model with a limit of its own (Fable) counts too while a chat uses it.
+  that is furthest behind an even weekly pace, and away from one that is nearly full. An account whose week ends within
+  5 hours is used up first, to 97 %. Several devices may share the accounts: each reads the same figures. A model with a limit of its own (Fable) counts too while a chat uses it.
 - `node <plugin>/scripts/accounts.mjs run 2` starts Claude Code as account 2 in one terminal only.
 
 The logins stay where Claude Code keeps them (`~/.claude/.credentials.json`, or the Windows Credential Manager). The

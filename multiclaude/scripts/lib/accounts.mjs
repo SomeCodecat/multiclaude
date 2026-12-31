@@ -548,9 +548,15 @@ export function weeklyPace(usage, { model = null, models = [], now = Date.now() 
   return all.filter(Boolean).sort((p, q) => q.ahead - p.ahead)[0] || null;
 }
 
-function lines(a, cfg, models = []) {
+// What is kept back below 100 % is lost at the reset. So the weekly line rises with the week: from the point where the
+// even pace passes it, it is the share of the week that has gone, up to LAST. Not on an account with a line of its own.
+// LAST leaves room for the minutes between two readings, in which other devices may use the same account.
+const LAST = 97, SOON_MS = 5 * 3600_000, WORTH = 3;
+function lines(a, cfg, models = [], now = Date.now()) {
   const th5 = a.threshold ?? cfg.threshold;
-  const thW = cfg.weeklyThreshold ?? (a.threshold ?? cfg.threshold);
+  const own = cfg.weeklyThreshold ?? (a.threshold ?? cfg.threshold);
+  const at = a.usage?.sevenDay?.resetsAt, gone = at && at > now ? (1 - (at - now) / WEEK_MS) * 100 : 0;
+  const thW = a.threshold != null ? own : Math.max(own, Math.min(LAST, gone));
   const u = a.usage || {};
   const w = [];
   if (u.fiveHour) w.push({ name: '5h', pct: u.fiveHour.pct, line: th5 });
@@ -560,7 +566,9 @@ function lines(a, cfg, models = []) {
   const room = w.length ? Math.min(...w.map(roomOf)) : -Infinity;
   const left = w.length ? Math.min(...w.map((x) => (100 - x.pct) * (x.share ?? 1))) : 0;
   const tight = w.reduce((m, x) => (!m || roomOf(x) < roomOf(m) ? x : m), null);
-  return { room, left, five: u.fiveHour ? th5 - u.fiveHour.pct : Infinity, tight, weeklyReset: u.sevenDay?.resetsAt || null };
+  // Its week ends within one 5h window and there is something to lose.
+  const ending = at > now && at - now <= SOON_MS && room >= WORTH ? { room, inMs: at - now } : null;
+  return { room, left, five: u.fiveHour ? th5 - u.fiveHour.pct : Infinity, tight, ending, weeklyReset: u.sevenDay?.resetsAt || null };
 }
 
 // A switch is not free: every running chat pays its whole context again on the new login. So a move
@@ -579,9 +587,9 @@ export function decide(snap, cfgOverride = {}, now = Date.now()) {
   // an account whose window for one of them is at its line is not a candidate.
   // Only accounts the login could be on: a busy or unread one with room must not keep a spent model guarded.
   const models = guardedModels(cfg, snap.inUse || [], [cur, ...cands]);
-  const L = lines(cur, cfg, models);
-  const desc = (a, l) => `#${a.slot} ${l.tight ? `${l.tight.name} ${Math.round(l.tight.pct)}%/${l.tight.line}%` : 'n/a'}`;
-  const scored = cands.map((a) => ({ a, l: lines(a, cfg, models), p: weeklyPace(a.usage, { models, now }) }));
+  const L = lines(cur, cfg, models, now);
+  const desc = (a, l) => `#${a.slot} ${l.tight ? `${l.tight.name} ${Math.round(l.tight.pct)}%/${Math.round(l.tight.line)}%` : 'n/a'}`;
+  const scored = cands.map((a) => ({ a, l: lines(a, cfg, models, now), p: weeklyPace(a.usage, { models, now }) }));
   const under = scored.filter((x) => x.l.room > 0);
   const balance = cfg.strategy === 'balance';
   const paced = (a, p) => `#${a.slot} ${p.name ? `${p.name} ` : ''}${Math.round(p.used)}% used with ${Math.round(p.gone)}% of its week gone`;
@@ -589,6 +597,13 @@ export function decide(snap, cfgOverride = {}, now = Date.now()) {
   const kept = models.length ? scored.filter((x) => x.l.room <= 0 && x.l.tight && models.includes(modelFamily(x.l.tight.name))) : [];
   const keptNote = kept.length ? ` (${kept.map((x) => `#${x.a.slot} ${x.l.tight.name} ${Math.round(x.l.tight.pct)}%`).join(', ')} — in use here)` : '';
 
+  if (balance) {
+    // Quota that is lost within hours goes first, before any evening out: what the others have is still there after it.
+    const loses = (a, l) => `#${a.slot} loses ${Math.round(l.ending.room)} points of its week in ${Math.floor(l.ending.inMs / 3600_000)} h ${Math.round(l.ending.inMs / 60_000) % 60} min`;
+    if (L.ending) return { action: 'hold', reason: `${loses(cur, L)}: used first` };
+    const first = under.filter((x) => x.l.ending && x.l.room > cfg.margin && x.l.five >= STAY_ROOM).sort((p, q) => p.l.ending.inMs - q.l.ending.inMs)[0];
+    if (first) return { action: 'switch', to: first.a.slot, reason: `ending week: ${loses(first.a, first.l)}` };
+  }
   if (balance && L.room > 0) {
     // Spread the work over the accounts' weeks: each should have used about as
     // much of its week as has gone by. Left alone, the active account is used up

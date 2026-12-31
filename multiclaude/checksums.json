@@ -47,7 +47,7 @@
     "scripts/dispatch.mjs": "346881f142afeef4687e4d68028e2c7a29e1bcfffc572b335e088d1a6d4c65e5",
     "scripts/failures.mjs": "46b969af5fa87f888685d6f35c3dbbd5266748df9869344bd90329741beafa84",
     "scripts/herdr-activity.mjs": "946e69b50e73f0c0c7dbe13c56869480640770888bf316b399ef0d47e6f18274",
-    "scripts/lib/accounts.mjs": "ccd11062337d9f2ac25dc123c96c9256e9ba5610b3696588592b68affe1c4799",
+    "scripts/lib/accounts.mjs": "9c5aecd66da0904c777caf488a693975b36ef779b63ee0eec10cec0d18c8aaf1",
     "scripts/lib/addons.mjs": "0c2f01e8e1529d38ad1ff58c91d8453042694088dfc81cd5978e2b3f9b88858d",
     "scripts/lib/auto.mjs": "45f844616602d233e947a32e3ba33af997de59aaba8151ae8317fa98ba1bfd95",
     "scripts/lib/claudelogin.mjs": "b326f4c0512c8b2d2b53720cd3f2669720dcf39276ada26d0247505cdd35f39d",
