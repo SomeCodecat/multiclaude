@@ -11,6 +11,7 @@ import { piModels } from '../../addons/pi/models.mjs';
 import { piOn } from './addons.mjs';
 import { cacheDir } from './dirs.mjs';
 import { publish, readJson } from './files.mjs';
+import { herdrAddon } from './herdr-addon.mjs';
 import { HOME, hcBin, herdrPipe, inHerdr, isWin, isWsl, runAsync, which, wslenvMissing } from './mc.mjs';
 import { agyRefusal, codexCatalog, repairCodexCatalog } from './models.mjs';
 import { CCS_CONFIG, CCS_TEMPLATE, LAUNCHER, WIDGET_CMD, ccsPlan, isCcstatusline, isOurStatusLine, launcherSource } from './statusline.mjs';
@@ -34,8 +35,9 @@ export const ADDONS = [
   { name: 'superpowers', id: 'superpowers@superpowers-marketplace', what: 'workflow skills: brainstorming, plans, tests first' },
   { name: 'claude-mem', id: 'claude-mem@thedotmack', what: 'memory across sessions' },
   { name: 'ccstatusline', what: 'its own session line above the wallet rows' },
+  { name: 'herdr-window', title: 'Herdr window', what: 'chats, jobs and limits inside the Herdr app' },   // `addons add herdr`; only where the app is
 ];
-export const addonOf = (name) => ADDONS.find((a) => a.name === name) ?? null;
+export const addonOf = (name) => ADDONS.find((a) => a.name === name || a.name === `${name}-window`) ?? null;
 
 /** A plugin under whatever marketplace the person has it from: { id, enabled, installed }. */
 export function pluginState(id, settings = claudeFile('settings.json') || {}, installed = claudeFile('plugins', 'installed_plugins.json')?.plugins || {}) {
@@ -181,6 +183,12 @@ function addonRows(settings, installed) {
       const lacks = piLacks(), get = which('pi') ? paste('add a model', 'pi') : paste('install', 'npm install -g @earendil-works/pi-coding-agent');
       rows.push(!piOn() ? row(group, a.name, a.title, 'off', lacks ? `${a.what} (${lacks})` : a.what, lacks ? get : add('switch on'))
         : lacks ? row(group, a.name, a.title, 'needs-you', `on, but ${lacks}`, get) : row(group, a.name, a.title, 'ready', a.what));
+    } else if (a.name === 'herdr-window') {
+      const h = herdrAddon(), say = (state, why, fix) => rows.push(row(group, a.name, a.title, state, why, fix));
+      if (h.state === 'off') say('off', a.what, add());
+      else if (h.state === 'own') say('off', `${a.what}. A multiclaude mod of your own is there: adding this one replaces it and keeps a copy`, add('replace it'));
+      else if (h.state === 'old') say('needs-you', `from multiclaude ${h.version ?? '?'}, a newer one is here${h.edited.length ? '; your changes to it are kept as a copy' : ''}`, add('renew it'));
+      else if (h.state !== 'none') say('ready', h.state === 'edited' ? `${a.what}, with changes of your own` : a.what);
     } else if (a.name === 'ccstatusline') rows.push(isCcstatusline(settings.statusLine) ? row(group, a.name, a.name, 'ready', a.what) : row(group, a.name, a.name, 'off', a.what, add()));
     else {
       const p = pluginState(a.id, settings, installed);
@@ -192,7 +200,7 @@ function addonRows(settings, installed) {
 
 /** The add-ons in use, by name. */
 export function addonsInUse(settings = claudeFile('settings.json') || {}, installed = claudeFile('plugins', 'installed_plugins.json')?.plugins || {}) {
-  return ADDONS.filter((a) => (a.name === 'pi' ? piOn() : a.name === 'ccstatusline' ? isCcstatusline(settings.statusLine) : pluginState(a.id, settings, installed).enabled)).map((a) => a.name);
+  return ADDONS.filter((a) => (a.name === 'pi' ? piOn() : a.name === 'ccstatusline' ? isCcstatusline(settings.statusLine) : a.name === 'herdr-window' ? ['ready', 'edited', 'old'].includes(herdrAddon().state) : pluginState(a.id, settings, installed).enabled)).map((a) => a.name);
 }
 
 // Works by itself inside herdr. What can go wrong: its command line is missing or silent, or Windows does not

@@ -1,0 +1,521 @@
+{
+ "asOf": "2026-12-24",
+ "delegation": {
+  "on": true,
+  "by": "default"
+ },
+ "kinds": {
+  "feature": {
+   "what": "features, ordinary bugs, refactors, tests",
+   "order": [
+    {
+     "provider": "agy",
+     "pool": "gemini",
+     "model": "gemini-4-neon-high",
+     "name": "Gemini 4 Neon",
+     "effort": "high",
+     "rating": 85,
+     "own": 9,
+     "passed": 7,
+     "why": "85 of 100 for feature, 9 own grades · its turn"
+    },
+    {
+     "provider": "codex",
+     "pool": "codex",
+     "model": "gpt-6.3-astra",
+     "name": "GPT-6.3 Astra",
+     "effort": "high",
+     "rating": 87,
+     "own": 4,
+     "passed": 4,
+     "why": "87 of 100 for feature, 4 own grades"
+    },
+    {
+     "provider": "vibe",
+     "pool": "vibe",
+     "model": "mistral-5-0-flash",
+     "name": "Mistral Flash 5",
+     "effort": "high",
+     "rating": 81,
+     "own": 69,
+     "passed": 43,
+     "why": "81 of 100 for feature, 69 own grades · saving its quota, last way out"
+    }
+   ],
+   "left": []
+  },
+  "hard": {
+   "what": "hard bugs, architecture, long runs",
+   "order": [
+    {
+     "provider": "agy",
+     "pool": "gemini",
+     "model": "gemini-4-neon-xhigh",
+     "name": "Gemini 4 Neon",
+     "effort": "xhigh",
+     "rating": 79,
+     "own": 0,
+     "passed": 0,
+     "why": "79 of 100 for hard"
+    },
+    {
+     "provider": "codex",
+     "pool": "codex",
+     "model": "gpt-6.3-astra",
+     "name": "GPT-6.3 Astra",
+     "effort": "xhigh",
+     "rating": 68,
+     "own": 0,
+     "passed": 0,
+     "why": "68 of 100 for hard"
+    },
+    {
+     "provider": "vibe",
+     "pool": "vibe",
+     "model": "zai-glm-5-3",
+     "name": "GLM 5.3",
+     "effort": "high",
+     "rating": 58,
+     "own": 0,
+     "passed": 0,
+     "why": "58 of 100 for hard · saving its quota, last way out"
+    }
+   ],
+   "left": []
+  },
+  "review": {
+   "what": "code and design review",
+   "order": [
+    {
+     "provider": "agy",
+     "pool": "gemini",
+     "model": "gemini-4-neon-high",
+     "name": "Gemini 4 Neon",
+     "effort": "high",
+     "rating": 87,
+     "own": 4,
+     "passed": 4,
+     "why": "87 of 100 for review, 4 own grades · its turn"
+    },
+    {
+     "provider": "codex",
+     "pool": "codex",
+     "model": "gpt-6.3-astra",
+     "name": "GPT-6.3 Astra",
+     "effort": "high",
+     "rating": 88,
+     "own": 0,
+     "passed": 0,
+     "why": "88 of 100 for review"
+    },
+    {
+     "provider": "vibe",
+     "pool": "vibe",
+     "model": "mistral-5-0-flash",
+     "name": "Mistral Flash 5",
+     "effort": "high",
+     "rating": 86,
+     "own": 4,
+     "passed": 4,
+     "why": "86 of 100 for review, 4 own grades · saving its quota, last way out"
+    }
+   ],
+   "left": []
+  },
+  "research": {
+   "what": "research, planning",
+   "order": [
+    {
+     "provider": "agy",
+     "pool": "gemini",
+     "model": "gemini-4-neon-high",
+     "name": "Gemini 4 Neon",
+     "effort": "high",
+     "rating": 89,
+     "own": 2,
+     "passed": 2,
+     "why": "89 of 100 for research, 2 own grades · its turn"
+    },
+    {
+     "provider": "vibe",
+     "pool": "vibe",
+     "model": "mistral-5-0-flash",
+     "name": "Mistral Flash 5",
+     "effort": "high",
+     "rating": 90,
+     "own": 6,
+     "passed": 6,
+     "why": "90 of 100 for research, 6 own grades"
+    },
+    {
+     "provider": "codex",
+     "pool": "codex",
+     "model": "gpt-6.3-astra",
+     "name": "GPT-6.3 Astra",
+     "effort": "high",
+     "rating": 64,
+     "own": 0,
+     "passed": 0,
+     "why": "64 of 100 for research"
+    }
+   ],
+   "left": []
+  },
+  "small": {
+   "what": "small edits, docs, summaries",
+   "order": [
+    {
+     "provider": "agy",
+     "pool": "gemini",
+     "model": "gemini-4-hydrogen-medium",
+     "name": "Gemini 4 Hydrogen",
+     "effort": "medium",
+     "rating": 86,
+     "own": 0,
+     "passed": 0,
+     "why": "86 of 100 for small · its turn"
+    },
+    {
+     "provider": "vibe",
+     "pool": "vibe",
+     "model": "mistral-5-0-flash",
+     "name": "Mistral Flash 5",
+     "effort": "low",
+     "rating": 89,
+     "own": 8,
+     "passed": 8,
+     "why": "89 of 100 for small, 8 own grades"
+    },
+    {
+     "provider": "codex",
+     "pool": "codex",
+     "model": "gpt-6-luna",
+     "name": "GPT-6 Luna",
+     "effort": "medium",
+     "rating": 81,
+     "own": 0,
+     "passed": 0,
+     "why": "81 of 100 for small"
+    }
+   ],
+   "left": []
+  },
+  "ui": {
+   "what": "user interfaces",
+   "order": [
+    {
+     "provider": "agy",
+     "pool": "gemini",
+     "model": "gemini-4-hydrogen-high",
+     "name": "Gemini 4 Hydrogen",
+     "effort": "high",
+     "rating": 78,
+     "own": 2,
+     "passed": 1,
+     "why": "78 of 100 for ui, 2 own grades · its turn"
+    },
+    {
+     "provider": "codex",
+     "pool": "codex",
+     "model": "gpt-6.3-astra",
+     "name": "GPT-6.3 Astra",
+     "effort": "high",
+     "rating": 89,
+     "own": 0,
+     "passed": 0,
+     "why": "89 of 100 for ui"
+    },
+    {
+     "provider": "vibe",
+     "pool": "vibe",
+     "model": "deepseek-v4-1-flash-1017",
+     "name": "DeepSeek V4.1 Flash",
+     "effort": "high",
+     "rating": 71,
+     "own": 0,
+     "passed": 0,
+     "why": "71 of 100 for ui · saving its quota, last way out"
+    }
+   ],
+   "left": []
+  }
+ },
+ "models": [
+  {
+   "id": "gpt-6.3-astra",
+   "provider": "codex",
+   "name": "GPT-6.3 Astra",
+   "good": "finding bugs, UI and 3D work",
+   "watch": "decides things on its own, drains the quota",
+   "ratings": {
+    "overall": 79,
+    "feature": 76,
+    "hard": 68,
+    "review": 88,
+    "research": 64,
+    "small": 76,
+    "ui": 89,
+    "reliability": 41,
+    "value": 65
+   },
+   "thin": [
+    "small"
+   ],
+   "people": 23,
+   "current": true
+  },
+  {
+   "id": "gpt-6.2-astra",
+   "provider": "codex",
+   "name": "GPT-6.2 Astra",
+   "good": "detailed reviews, scientific questions",
+   "watch": "stops early and says it is finished",
+   "ratings": {
+    "overall": 42,
+    "feature": 49,
+    "hard": 39,
+    "review": 75,
+    "research": 73,
+    "small": 40,
+    "ui": 36,
+    "reliability": 28,
+    "value": 40
+   },
+   "thin": [
+    "small"
+   ],
+   "people": 19,
+   "current": false
+  },
+  {
+   "id": "gpt-6.2-sol",
+   "provider": "codex",
+   "name": "GPT-6.2 Sol",
+   "good": "building from a clear specification",
+   "watch": "sloppy code, stops early",
+   "ratings": {
+    "overall": 52,
+    "feature": 64,
+    "hard": 36,
+    "review": 52,
+    "research": 56,
+    "small": 56,
+    "ui": 60,
+    "reliability": 37,
+    "value": 66
+   },
+   "thin": [
+    "small"
+   ],
+   "people": 25,
+   "current": true
+  },
+  {
+   "id": "gpt-6.1-terra",
+   "provider": "codex",
+   "name": "GPT-6.1 Terra",
+   "good": "computer use, browser tests, cheap reviews",
+   "watch": "stops early when it writes code",
+   "ratings": {
+    "overall": 50,
+    "feature": 56,
+    "hard": 25,
+    "review": 80,
+    "research": 53,
+    "small": 73,
+    "ui": 49,
+    "reliability": 35,
+    "value": 59
+   },
+   "thin": [
+    "review",
+    "research",
+    "ui"
+   ],
+   "people": 12,
+   "current": true
+  },
+  {
+   "id": "gpt-6-luna",
+   "provider": "codex",
+   "name": "GPT-6 Luna",
+   "good": "cheap, focused edits and background reviews",
+   "watch": "needs exact instructions, may claim tests it did not run",
+   "ratings": {
+    "overall": 65,
+    "feature": 72,
+    "hard": 38,
+    "review": 78,
+    "research": 45,
+    "small": 81,
+    "ui": 56,
+    "reliability": 43,
+    "value": 88
+   },
+   "thin": [
+    "review",
+    "ui"
+   ],
+   "people": 20,
+   "current": true
+  },
+  {
+   "id": "gemini-4-neon",
+   "provider": "agy",
+   "name": "Gemini 4 Neon",
+   "good": "nearly everything: planning, code, research, writing",
+   "watch": "reports success too early at times, weak visual taste",
+   "ratings": {
+    "overall": 87,
+    "feature": 78,
+    "hard": 79,
+    "review": 77,
+    "research": 84,
+    "small": 84,
+    "ui": 59,
+    "reliability": 53,
+    "value": 75
+   },
+   "thin": [],
+   "people": 50,
+   "current": true
+  },
+  {
+   "id": "gemini-4-carbon",
+   "provider": "agy",
+   "name": "Gemini 4 Carbon",
+   "good": "hard bugs, severe-bug reviews, planning",
+   "watch": "slow, drains the quota",
+   "ratings": {
+    "overall": 72,
+    "feature": 67,
+    "hard": 75,
+    "review": 78,
+    "research": 82,
+    "small": 75,
+    "ui": 56,
+    "reliability": 47,
+    "value": 37
+   },
+   "thin": [
+    "ui"
+   ],
+   "people": 15,
+   "current": true
+  },
+  {
+   "id": "gemini-4-hydrogen",
+   "provider": "agy",
+   "name": "Gemini 4 Hydrogen",
+   "good": "fast small edits, delegated work, UI",
+   "watch": "large refactors",
+   "ratings": {
+    "overall": 71,
+    "feature": 72,
+    "hard": 42,
+    "review": 62,
+    "research": 61,
+    "small": 86,
+    "ui": 79,
+    "reliability": 51,
+    "value": 78
+   },
+   "thin": [],
+   "people": 16,
+   "current": true
+  },
+  {
+   "id": "claude-opus-5.5",
+   "provider": "agy",
+   "name": "Claude Opus 5.5",
+   "good": "features, planning, polished UI",
+   "watch": "wordy, drifts from instructions",
+   "ratings": {
+    "overall": 78,
+    "feature": 77,
+    "hard": 68,
+    "review": 66,
+    "research": 81,
+    "small": 50,
+    "ui": 81,
+    "reliability": 46,
+    "value": 55
+   },
+   "thin": [],
+   "people": 36,
+   "current": true
+  },
+  {
+   "id": "claude-sonnet-5.5",
+   "provider": "agy",
+   "name": "Claude Sonnet 5.5",
+   "good": "building from a plan",
+   "watch": "long work on its own",
+   "ratings": {
+    "overall": 68,
+    "feature": 76,
+    "hard": 54,
+    "review": 65,
+    "research": 62,
+    "small": 62,
+    "ui": 68,
+    "reliability": 53,
+    "value": 60
+   },
+   "thin": [
+    "review",
+    "research",
+    "ui"
+   ],
+   "people": 12,
+   "current": true
+  },
+  {
+   "id": "mistral-flash-5",
+   "provider": "vibe",
+   "name": "Mistral Flash 5",
+   "good": "fast everyday code, bug finding",
+   "watch": "overcautious, weak at architecture",
+   "ratings": {
+    "overall": 77,
+    "feature": 80,
+    "hard": 54,
+    "review": 75,
+    "research": 77,
+    "small": 71,
+    "ui": 65,
+    "reliability": 58,
+    "value": 80
+   },
+   "thin": [
+    "ui"
+   ],
+   "people": 17,
+   "current": true
+  },
+  {
+   "id": "mistral-large-4",
+   "provider": "vibe",
+   "name": "Mistral Large 4",
+   "good": "reviews, clean prose",
+   "watch": "slow, weak at UI",
+   "ratings": {
+    "overall": 54,
+    "feature": 59,
+    "hard": 46,
+    "review": 81,
+    "research": 72,
+    "small": 59,
+    "ui": 35,
+    "reliability": 47,
+    "value": 34
+   },
+   "thin": [
+    "small",
+    "ui"
+   ],
+   "people": 20,
+   "current": false
+  }
+ ]
+}

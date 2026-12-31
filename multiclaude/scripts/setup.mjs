@@ -40,6 +40,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setPi } from './lib/addons.mjs';
 import { readJson, readText, writeAtomic } from './lib/files.mjs';
+import { addHerdr, removeHerdr } from './lib/herdr-addon.mjs';
 import { HOME, isWin, which, run, dateStamp, inHerdr, wslenvMissing } from './lib/mc.mjs';
 import { repairCodexCatalog } from './lib/models.mjs';
 import { ADDONS, ONLY_WHEN_WRONG, SETTINGS, addonOf, piLacks, pluginState, setupStatus } from './lib/setup-rows.mjs';
@@ -208,6 +209,10 @@ if (MODE === 'addons') {
     setPi(add);
     console.log(`  ${add ? '+' : '-'} ${c.title}: ${add ? 'on' : 'off (records, rules and settings are kept)'}`);
     process.exit(0);
+  }
+  if (c.name === 'herdr-window') {
+    try { for (const line of add ? addHerdr() : removeHerdr()) console.log(`  ${line}`); process.exit(0); }
+    catch (e) { console.log(`  ✗ ${e.message}`); process.exit(1); }
   }
   if (c.name === 'ccstatusline') {
     if (add) process.exit(self('apply', '--quiet', '--ccstatusline') ? 0 : 1);

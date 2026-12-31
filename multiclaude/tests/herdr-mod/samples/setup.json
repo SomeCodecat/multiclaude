@@ -1,0 +1,127 @@
+{
+ "rows": [
+  {
+   "id": "codex",
+   "group": "providers",
+   "name": "Codex",
+   "state": "ready",
+   "why": "0.179.0",
+   "fix": null
+  },
+  {
+   "id": "agy",
+   "group": "providers",
+   "name": "AGY",
+   "state": "ready",
+   "why": "1.6.4",
+   "fix": null
+  },
+  {
+   "id": "vibe",
+   "group": "providers",
+   "name": "Vibe",
+   "state": "ready",
+   "why": "signed in",
+   "fix": null
+  },
+  {
+   "id": "statusline",
+   "group": "claude",
+   "name": "Status line",
+   "state": "needs-you",
+   "why": "its launcher is missing (C:/Users/me\\AppData\\Roaming\\multiclaude\\statusline.mjs)",
+   "fix": {
+    "kind": "run",
+    "label": "(label)",
+    "text": "/multiclaude:setup fix statusline"
+   }
+  },
+  {
+   "id": "pi",
+   "group": "addons",
+   "name": "pi and shadow runs",
+   "state": "off",
+   "why": "a model of your own for small coding tasks, on trial; shadow runs compare it with the others (the pi CLI was not found)",
+   "fix": {
+    "kind": "paste",
+    "label": "(label)",
+    "text": "npm install -g @earendil-works/pi-coding-agent"
+   }
+  },
+  {
+   "id": "superpowers",
+   "group": "addons",
+   "name": "superpowers",
+   "state": "off",
+   "why": "workflow skills: brainstorming, plans, tests first",
+   "fix": {
+    "kind": "run",
+    "label": "(label)",
+    "text": "/multiclaude:setup fix superpowers"
+   }
+  },
+  {
+   "id": "claude-mem",
+   "group": "addons",
+   "name": "claude-mem",
+   "state": "ready",
+   "why": "memory across sessions",
+   "fix": null
+  },
+  {
+   "id": "codex-plugin",
+   "group": "addons",
+   "name": "codex-plugin",
+   "state": "off",
+   "why": "the Codex plugin (multiclaude talks to the CLI itself)",
+   "fix": {
+    "kind": "run",
+    "label": "(label)",
+    "text": "/multiclaude:setup fix codex-plugin"
+   }
+  },
+  {
+   "id": "agy-plugin",
+   "group": "addons",
+   "name": "agy-plugin",
+   "state": "off",
+   "why": "the Antigravity plugin (multiclaude talks to the CLI itself)",
+   "fix": {
+    "kind": "run",
+    "label": "(label)",
+    "text": "/multiclaude:setup fix agy-plugin"
+   }
+  },
+  {
+   "id": "ccstatusline",
+   "group": "addons",
+   "name": "ccstatusline",
+   "state": "off",
+   "why": "its own session line above the wallet rows",
+   "fix": {
+    "kind": "run",
+    "label": "(label)",
+    "text": "/multiclaude:setup fix ccstatusline"
+   }
+  },
+  {
+   "id": "herdr",
+   "group": "herdr",
+   "name": "herdr",
+   "state": "ready",
+   "why": "publishes activity, inbox, quotas and who does what; nothing opens by itself here",
+   "fix": null
+  }
+ ],
+ "fine": [
+  "node v26.12.1",
+  "Claude Code knows the plugin",
+  "bunx (runs ccusage)",
+  "all plugin files are there",
+  "Codex model list matches the installed version",
+  "AGY reports how full it is",
+  "herdr's variables reach WSL panes"
+ ],
+ "notes": [],
+ "ready": true
+}

@@ -91,7 +91,9 @@ The `state` value is a mascot-studio state id, so the mod maps it straight to `<
 | `context-nearly-full` | context ≥ 80 %, or a delegate hit its token budget |
 | `error` | a tool failed, or a job ended QUOTA / DENIED / PATCH_FAILED / TIMEOUT / LOOP / failed |
 | `done` | the actor finished (`ended` set) or the main turn ended |
-| `idle` | the main chat waits for the user |
+| `idle` | the person stopped the main turn (a turn that ended by itself is `done`) |
+| `typing` | the person writes in the prompt and no turn runs |
+| `using-tool` | a tool none of the rows above names |
 
 Time-based states are the **mod's** job (the publisher only writes on events):
 - `done` → play once (~5 s), then `idle` for `main`, then hide for every other actor.
@@ -186,8 +188,8 @@ newer ones**, so Windows and WSL behind one herdr-core do not undo each other.
   "addons": ["superpowers"],    // the optional extras in use, by name
   "plugin": {                   // null when the check failed
     "version": "2.22.5",
-    "contracts": { "activity": 1, "inbox": 1, "status": 1, "jobs": 1 },
-    "can": ["accounts", "addons", "cancel", "delegation", "extend", "failures", "grade", "herdr", "price", "routing", "scorecard", "setup-fix", "setup-status", "take-drop", "usage", "version", "wallets", "work"],
+    "contracts": { "activity": 1, "inbox": 1, "status": 1, "jobs": 1, "transcripts": 1 },
+    "can": ["accounts", "addons", "cancel", "delegation", "delete", "extend", "failures", "grade", "herdr", "price", "routing", "scorecard", "setup-fix", "setup-status", "take-drop", "usage", "version", "wallets", "watch", "work"],
     "files": "ok"               // ok | changed | missing | development | unknown
   }
 }
@@ -277,6 +279,34 @@ not "elsewhere". When `cwd` differs from `project`, show it as a secondary detai
 last three directories). The activity document's job actors carry `cwd` the same way — set only when
 it is not the chat's project.
 
+## The job file, and watching a job
+
+`<cache>/multiclaude/jobs/<id>.json` holds the facts of a runner job. Besides the fields above and those of the
+sections below:
+
+| Field | Meaning |
+|---|---|
+| `id`, `delegate`, `model`, `effort`, `label`, `work` | what runs: `work` is the kind of work, when Claude named one |
+| `status` | `queued`, `running`, `done`, `failed`, `timeout`, `cancelled` … |
+| `step` | what it does now, one line |
+| `startedAt`, `endedAt`, `updatedAt` | ms epoch |
+| `timeout` | the time limit in seconds **as it is now**: it grows when the job gets more time |
+| `tokens`, `cost`, `costKind` | at the end; `costKind` `reported` (billed) or `list` (API list price, show it with ≈) |
+| `proof`, `exitCode` | the proof line and how the runner ended |
+| `worktree`, `base`, `repo` | the job's own copy of the project, while its changes wait to be taken over |
+| `root` | the plugin copy that ran it: its `scripts/watch.mjs` is the viewer that fits |
+| `moving` | ms epoch: its provider refused, the next one is being looked for; `0`: nobody took it |
+| `movedTo` | the id of the job that took over. Show that one instead of this one |
+
+The files beside it: `<id>.log` (short steps) and `<id>.md` (the answer). They stay 30 days.
+
+**The transcript** `<cache>/multiclaude/transcripts/<id>.jsonl` has everything the job said and did, 14 days long. Do not
+parse it: `node <root>/scripts/watch.mjs <id> --no-title` in a terminal shows it as it grows and follows `movedTo`. The
+same works for a Claude helper with the path of its `agent-….jsonl`. Needs `watch` in `plugin.can`.
+
+**Deleting:** `dispatch.mjs --delete <id>|finished [--transcripts] [--json]`, with `--transcripts` only those. A running job
+and one whose changes still wait stay. Statistics are never touched.
+
 ## Vibe jobs
 
 A `vibe` job runs one model of the Vibe CLI. The runner calls such a model a **tier**:
@@ -337,7 +367,7 @@ Drawing rules:
 Some runner jobs are housekeeping that the plugin starts by itself. Today there are two: the
 **automatic shadow review** and the **shadow judge** (below the table). The first is the
 automatic review. While shadows are on, an open chat's module checks every 10 minutes.
-When 6 shadow pairs with a reference wait unrated (at most hourly), it starts **one AGY job**. That job
+When 6 shadow pairs with a reference wait unrated, or one has waited 24 hours (at most hourly), it starts **one AGY job**. That job
 rates the shadows and writes the ratings to the shadow records. It never wakes the chat and its
 answer is not shown there.
 
