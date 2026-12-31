@@ -106,7 +106,7 @@ function show(app, name) {
 
 /** Installs or renews it → the lines to print; throws with a reason a person can act on. */
 export function addHerdr(app = herdrApp()) {
-  if (!app) throw new Error('the Herdr app was not found here. Install it, start it once, then try again (on Windows with WSL: run this in a Claude Code on Windows)');
+  if (!app) throw new Error('Couldn’t find the Herdr app. Install it, open it once, then try again. With WSL, run this in Claude Code on Windows');
   const say = [], before = herdrAddon(app), rec = recordOf(app) ?? {}, want = shipped(), backup = under(app, 'mod-backups', `multiclaude-${stamp()}`);
   const keep = (from, to) => { cpSync(from, path.join(backup, to), { recursive: true }); return true; };
   let kept = false, fresh = 0;
@@ -122,20 +122,20 @@ export function addHerdr(app = herdrApp()) {
     }
   }
   for (const rel of Object.keys(rec.files ?? {})) if (!(rel in want)) rmSync(under(app, 'mods', rel), { force: true });
-  say.push(fresh ? `${before.state === 'off' ? '+' : '~'} the window, the chat list and the right column (${MODS.join(', ')})` : '· the window, the chat list and the right column are up to date');
+  say.push(fresh ? `${before.state === 'off' ? '+ Added' : '~ Updated'} the window, the chat list, and the right column (${MODS.join(', ')})` : '· The window, the chat list, and the right column are up to date');
 
   // The layout: one that has our blocks stays as it is, else a copy of the one that is shown, else of Herdr's own.
   const shown = readJson(under(app, 'shared.json'))?.layout ?? 'main', from = rec.from ?? shown;
   let name = [shown, LAYOUT].find((n) => hasBlocks(readJson(layoutFile(app, n)))), layoutHash = rec.layout ?? null;
   if (!name) {
     const base = [shown, 'main'].find((n) => withBlocks(readJson(layoutFile(app, n)) ?? {}));
-    if (!base) throw new Error('the mods are in place, but no layout has room for them. Add the blocks "chats", "delegates" and "wallets" of the mod "multiclaude" to a layout of yours');
+    if (!base) throw new Error('The window is installed, but none of your layouts has room for the chats and the right column. Add the blocks "chats", "delegates", and "wallets" of the mod "multiclaude" to a layout');
     if (existsSync(layoutFile(app, LAYOUT))) kept = keep(layoutFile(app, LAYOUT), `${LAYOUT}.layout.json`);
     name = LAYOUT;
     put(layoutFile(app, name), json(withBlocks(readJson(layoutFile(app, base)))));
     layoutHash = hash(layoutFile(app, name));
-    say.push(`+ the layout "${name}", a copy of "${base}" with multiclaude in it`);
-  } else say.push(`· your layout "${name}" has multiclaude in it already and stays as it is`);
+    say.push(`+ Added the layout "${name}", a copy of "${base}" with multiclaude in it`);
+  } else say.push(`· Your layout "${name}" already has multiclaude and stays as it is`);
 
   const keysFile = under(app, 'keys.json'), keys = readJson(keysFile), added = { ...rec.keys };
   if (keys?.global) {
@@ -144,14 +144,14 @@ export function addHerdr(app = herdrApp()) {
       if (next[key] === undefined) next[key] = added[key] = action;
       else if (next[key] !== action) taken.push(key);
     }
-    if (JSON.stringify(next) !== JSON.stringify(keys.global)) { put(keysFile, json({ ...keys, global: next })); say.push('+ keys: ctrl+shift+m opens the window, ctrl+shift+d hides the right column'); }
+    if (JSON.stringify(next) !== JSON.stringify(keys.global)) { put(keysFile, json({ ...keys, global: next })); say.push('+ Added keys: Ctrl+Shift+M opens the window, Ctrl+Shift+D hides or shows the right column'); }
     if (taken.length) say.push(`· ${taken.join(', ')} already ${taken.length === 1 ? 'does' : 'do'} something else and ${taken.length === 1 ? 'stays' : 'stay'} yours`);
   }
   put(under(app, 'mods', 'multiclaude', 'addon.json'), json({ version: readVersion(), from, layout: layoutHash, keys: added, files: want }));
 
   const how = show(app, name);
-  say.push(how === 'shown' ? '✓ Herdr shows it now' : how === 'ask' ? `· in Herdr, choose the layout "${name}" (ctrl+shift+l)` : '✓ Herdr shows it when it starts');
-  if (kept) say.push(`· what was there before is in ${backup}`);
+  say.push(how === 'shown' ? '✓ Herdr shows it now' : how === 'ask' ? `· In Herdr, press Ctrl+Shift+L and choose the layout "${name}"` : '✓ Herdr shows it the next time it starts');
+  if (kept) say.push(`· Your previous version is in ${backup}`);
   if (app.bin) for (const m of MODS) { const r = run(app.bin, ['check', under(app, 'mods', m)], { timeout: 20_000 }); if (!r.ok) say.push(`✗ Herdr has trouble with ${m}: ${(r.stdout + r.stderr).trim().split('\n').pop()}`); }
   return say;
 }
@@ -159,8 +159,8 @@ export function addHerdr(app = herdrApp()) {
 /** Takes it out again; the mods stay in Herdr's `mod-backups`. */
 export function removeHerdr(app = herdrApp()) {
   const { state } = herdrAddon(app);
-  if (state === 'none' || state === 'off') return ['· the Herdr add-on is not installed: nothing to remove'];
-  if (state === 'own') throw new Error('the multiclaude mod in Herdr did not come from this add-on, so it stays. Remove its folder yourself if you are done with it');
+  if (state === 'none' || state === 'off') return ['· The Herdr window isn’t installed, so there’s nothing to remove'];
+  if (state === 'own') throw new Error('This multiclaude mod didn’t come from the add-on, so it stays. To remove it, delete its folder in Herdr’s mods folder');
   const rec = recordOf(app), backup = under(app, 'mod-backups', `multiclaude-${stamp()}`), say = [];
   const back = existsSync(layoutFile(app, rec.from ?? 'main')) && !hasBlocks(readJson(layoutFile(app, rec.from ?? 'main'))) ? rec.from ?? 'main' : 'main';
   show(app, back);
@@ -175,6 +175,6 @@ export function removeHerdr(app = herdrApp()) {
     if (Object.keys(left).length !== Object.keys(keys.global).length) put(under(app, 'keys.json'), json({ ...keys, global: left }));
   }
   for (const m of MODS) { cpSync(under(app, 'mods', m), path.join(backup, m), { recursive: true }); rmSync(under(app, 'mods', m), { recursive: true, force: true }); }
-  say.push(`- the Herdr add-on is out, the layout is "${back}" again`, `· a copy is in ${backup}`);
+  say.push(`- Removed the Herdr window. Your layout is "${back}" again`, `· A copy is in ${backup}`);
   return say;
 }

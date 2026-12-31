@@ -197,7 +197,7 @@ await test("pi's copies hang under the job they repeat: a job, a Claude helper, 
   live(d.render(), "copy-win:c1").handlers.on_hover[0](true, cx);
   assert.match(text(at("copy-win:c1")), /\+5\smin Stop/); assert.equal(call(at("copy-win:c1"), "h"), 24);
   await hit(d, "copy-win:c4", cx);
-  assert.match(visible(d), /repeats this job for comparison\. Claude doesn’t use the result\./); assert.doesNotMatch(visible(d), /Ask Claude|hasn’t rated/);
+  assert.match(visible(d), /copies this job for comparison\. Claude doesn’t use the result\./); assert.doesNotMatch(visible(d), /Ask Claude|hasn’t rated/);
 
   const long = [...Array.from({ length: 20 }, (_, i) => ({ ...finished, id: "f" + i, endedAt: NOW + 1000 + i })), finished, pi("c7", finished.id)];
   assert.equal(data.group(long, { now: NOW }).finished[0].id, finished.id, "still being copied: never cut off a long list");

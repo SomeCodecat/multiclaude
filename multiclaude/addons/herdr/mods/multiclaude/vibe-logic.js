@@ -122,7 +122,7 @@ export function vibeWallet(v, now = Date.now()) {
     const err = vibeErrorText(v.budgetError);
     if (v.signedIn === false) {
       return { kind: "vibe", name, color: VIBE_COLOR, note: `signed out · ${counts}`,
-        tip: `${name}: signed out — run vibe --setup in a terminal to sign in · ${counts}${money ? " · " + money : ""}` };
+        tip: `${name}: signed out. To sign in, run vibe --setup in a terminal · ${counts}${money ? " · " + money : ""}` };
     }
     return { kind: "vibe", name, color: VIBE_COLOR, note: `budget unknown · ${counts}`,
       tip: `${name}: the monthly budget is unknown (${err || "not signed in, offline or disabled"}). Runs by the multiclaude runner, every tier: ${counts}${money ? " · " + money : ""}` };
@@ -132,13 +132,13 @@ export function vibeWallet(v, now = Date.now()) {
   const date = shortDate(v.reset);
   const err = stale ? vibeErrorText(v.budgetError) : "";
   const atAge = stale && typeof v.budgetAt === "number" ? ageText(now - v.budgetAt) : "";
-  const staleTip = stale ? `last good figures${atAge ? " (" + atAge + ")" : ""}${err ? " — " + err : ""}` : "";
+  const staleTip = stale ? `last known numbers${atAge ? " (" + atAge + ")" : ""}${err ? ": " + err : ""}` : "";
   const tip = [
     `${name}: ${vibePct(v.pct)}% of the monthly budget used${vibeMoney(v) ? " (" + vibeMoney(v) + ")" : ""}`,
     date ? `resets ${date}` : "no reset date",
     v.plan ? `plan ${v.plan}` : "",
     v.payg ? "pay-as-you-go on" : "",
-    exhausted ? "exhausted — runs are refused until the reset" : "",
+    exhausted ? "limit reached, new jobs go to other providers until it resets" : "",
     staleTip,
     counts,
     money,

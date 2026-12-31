@@ -8,7 +8,7 @@ pi's own model list and holds no provider, address or model name of its own.
 
 With the add-on on, the session check lists pi with
 three bands (`lo` / `med` / `hi`: pi's default model at three reasoning
-efforts — three model ids when the effort is part of the id, else one id run
+efforts, as three model ids when the effort is part of the id, else as one id run
 with `pi --thinking low | medium | xhigh`). multiclaude reads pi's own model list at run time and holds no
 provider, endpoint or model name of its own.
 
@@ -87,15 +87,15 @@ and uses the model's serving capacity.
   none. The real jobs keep their own six slots.
 - **A shell where it can be contained.** A shadow reads, edits when the real
   agent may edit, and gets a shell to look things up and check them (a
-  version, an image tag, a test) in one of three tiers — see *How pi starts*
-  below: the bubblewrap sandbox (Linux), your own sandbox command, or the
+  version, an image tag, a test) in one of three tiers (see *How pi starts*
+  below): the bubblewrap sandbox (Linux), your own sandbox command, or the
   guard, the weaker fallback with no OS sandbox. A read-only shadow with a
   shell works in a throwaway worktree too; outside a git repository it gets
   no shell. `shadowShell: "off"` takes the shell away.
 - **Works on a snapshot of the real agent's tree.** When the real agent
-  starts, the runner commits its working tree as it is — uncommitted and
-  untracked files included, ignored files (`.venv`, `node_modules`, build
-  output) left out — to a loose commit on top of `HEAD`. No branch, no ref,
+  starts, the runner commits its working tree as it is (uncommitted and
+  untracked files included, ignored files such as `.venv`, `node_modules` and build
+  output left out) to a loose commit on top of `HEAD`. No branch, no ref,
   the real index untouched; `git gc` removes it later. The shadow gets a
   detached throwaway worktree at that commit, removed after the run, and its
   patch is what it changed against the snapshot. A read-only shadow gets one
@@ -140,7 +140,7 @@ and uses the model's serving capacity.
   runs (under `~/.cache/multiclaude/pi-sessions/`, removed at the end). When
   its time limit or a judge `STOP` (any cause but `infra`) ends it before its
   final report, the runner resumes that session once with no tools and asks
-  for the report — what it checked, what it found, what it could not finish —
+  for the report (what it checked, what it found, what it could not finish)
   for at most 4 min. That report is the shadow's answer, marked as written
   after the stop; the status stays `TIMEOUT` / `CANCELLED` and the proof line
   says `salvaged=yes` (`partial` when it was cut off). Without it a stopped
@@ -163,9 +163,9 @@ and uses the model's serving capacity.
 **What is recorded** (`~/.local/share/multiclaude/shadow/records.jsonl`, this
 machine only, mode 0600, credentials scrubbed, 64 MB cap): for both sides the
 task text, the answer, the files changed and the patch, status, time, tokens
-and cost; for the shadow also every step — each model call with its time to
+and cost; for the shadow also every step (each model call with its time to
 first token, duration, input / output / cached tokens, each tool call with
-its arguments, duration and whether it failed — and the **version of the
+its arguments, duration and whether it failed) and the **version of the
 working rules** it got. A shadow's record also says what it started from
 (`base`: `snapshot` or `head`), whether it ran at the real path (`masked`),
 the judge's verdicts (`judge`), whether its final report was written after a
@@ -180,10 +180,10 @@ The file holds your code; treat it like the repositories it came from.
 folder, same rules), whoever gave it:
 
 - Claude's grade of a pi job (`dispatch_grade`: pass / rework / fail, the
-  cause, the task kind, the gates it ran, its note). pi runs of their own are recorded like shadows —
-  `MULTICLAUDE_PI_RECORD=off` keeps them out (`MULTICLAUDE_VIBE_RECORD=off` for Vibe) — so the rating stays attached to
+  cause, the task kind, the gates it ran, its note). pi runs of their own are recorded like shadows
+  (`MULTICLAUDE_PI_RECORD=off` keeps them out, `MULTICLAUDE_VIBE_RECORD=off` those of Vibe), so the rating stays attached to
   the run after the job file is gone.
-- the verdict a review gives each pair it reads — `/multiclaude shadow review`,
+- the verdict a review gives each pair it reads: `/multiclaude shadow review`,
   or the **automatic review** (below);
 - your own: `/multiclaude shadow rate <id> <pass|rework|fail> --cause <c> --kind <k> --note "…"`.
 
@@ -222,16 +222,16 @@ result wait unrated (at most once an hour, or as soon as one has waited a
 day), **one Antigravity job** at medium effort gets them and answers with
 verdict lines only, recorded as ratings by `review:<model>`. One review runs at
 a time on the machine; a pair shown twice without a verdict is left for you.
-**When Antigravity cannot answer** (pool spent — the runner refuses before any
-token is paid —, provider busy, signed out, not installed) the same prompt goes
+**When Antigravity cannot answer** (pool spent, which the runner notices before any
+token is paid, provider busy, signed out, not installed) the same prompt goes
 **once to Claude**: a headless `claude -p` on Haiku (Sonnet when Haiku is
-overloaded), with no tools and no settings — so no plugin, hook or CLAUDE.md —
+overloaded), with no tools and no settings (so no plugin, hook or CLAUDE.md)
 on the Claude login active at that moment, recorded as `review:<model>`. That
 is your Claude wallet; `MULTICLAUDE_REVIEW_CLAUDE=sonnet` (or
 `model,fallback`) picks other models, `=off` turns it off. When neither
 answers, the pairs are not counted as shown and the next round, an hour later,
 tries again.
-**The pairs' text — task prompts, answers, file names, step excerpts — goes
+**The pairs' text (task prompts, answers, file names, step excerpts) goes
 to that provider**, as with `review`. `/multiclaude shadow auto` says whether
 one is due, `/multiclaude shadow auto off` stops it (in every chat),
 `shadow.mjs auto --force` runs one now. The answers are kept under
@@ -240,20 +240,20 @@ its trial verdict; a hand rating or a review verdict is for tuning.
 
 **The loop.**
 
-1. `/multiclaude shadow` — per pi model × rules version: ok / stuck / failed,
+1. `/multiclaude shadow`: per pi model × rules version: ok / stuck / failed,
    median steps, tokens, time, first-token time, share of the input served from
    cache, spend, the ratings, and time / tokens / files in common against the
    real agent.
-2. `/multiclaude shadow pair <id>` — both answers, the shadow's steps and its
+2. `/multiclaude shadow pair <id>`: both answers, the shadow's steps and its
    ratings; `rate` adds yours. The most frequent cause is the next rule to
    write.
-3. `/multiclaude shadow review [N]` — one Antigravity job gives each unrated
+3. `/multiclaude shadow review [N]`: one Antigravity job gives each unrated
    pair a verdict (recorded as a rating) and proposes rule lines. **The
    pairs' text goes to that provider.**
 4. Put the rules you accept in `~/.config/multiclaude/pi-rules.md`, one
    `- rule` per line (30 at most). Every pi run gets them after the built-in
    ones (`/multiclaude shadow rules` prints the set and its version).
-5. A changed file is a new rules version: its row — ok, stuck, ratings —
+5. A changed file is a new rules version: its row (ok, stuck, ratings)
    shows whether it helped.
 
 *ok* and *stuck* are what the runner saw, not whether the answer was right;
@@ -322,9 +322,9 @@ no shell, `edit: true` pi has bash as pi gives it).
 
 | Tier | When | What holds |
 |---|---|---|
-| `bwrap` | Linux with `bwrap` usable | `/` read-only, private `/tmp`, `$HOME` empty except a short read-only allowlist (no `~/.ssh`, no CLI logins), agent and container sockets gone, the worktree the only writable place, an environment allowlist. Network stays. A shadow's worktree is mounted at the real checkout's path (the live checkout hidden, the repository read-only, the real `.venv` / `venv` / `node_modules` read-only beside it). The Claude Code scratchpad files the task names (`/tmp/claude-<uid>/<project>/<session>/…`) are bound back read-only — only those, never another session's, and as copies of what they held when the real agent started: what it wrote there later (its results) stays out. |
+| `bwrap` | Linux with `bwrap` usable | `/` read-only, private `/tmp`, `$HOME` empty except a short read-only allowlist (no `~/.ssh`, no CLI logins), agent and container sockets gone, the worktree the only writable place, an environment allowlist. Network stays. A shadow's worktree is mounted at the real checkout's path (the live checkout hidden, the repository read-only, the real `.venv` / `venv` / `node_modules` read-only beside it). The Claude Code scratchpad files the task names (`/tmp/claude-<uid>/<project>/<session>/…`) are bound back read-only: only those, never another session's, and as copies of what they held when the real agent started: what it wrote there later (its results) stays out. |
 | `custom` | `sandboxed: true` and a `command` other than plain `pi` | your sandbox command, as strong as you made it; the guard extension still refuses edits outside the worktree and strips each command's environment. |
-| `guard` | no sandbox available (Windows, macOS, Linux without `bwrap`) | **the weaker fallback.** No OS sandbox: commands run with your rights. A pi extension (`addons/pi/pi-guard.ts`) refuses edits outside the worktree, gives each command an environment allowlist (no tokens, no agent sockets), and refuses commands that log in, deploy, push, publish or change a remote system — ssh / scp, ansible, git push / remote, tea / gh / glab, docker / podman, kubectl / helm, terraform, cloud CLIs, vault / bw / gpg, sudo / runas, PowerShell remoting, a curl / `Invoke-WebRequest` that sends data or credentials — also behind `env`, `timeout`, `xargs`, `bash -c`, `pwsh -Command`, `eval` or `find -exec`, and redirects / `rm` / `mv` / `cp` / `sed -i` / `git -C` writes outside the worktree and the temp dir. |
+| `guard` | no sandbox available (Windows, macOS, Linux without `bwrap`) | **the weaker fallback.** No OS sandbox: commands run with your rights. A pi extension (`addons/pi/pi-guard.ts`) refuses edits outside the worktree, gives each command an environment allowlist (no tokens, no agent sockets), and refuses commands that log in, deploy, push, publish or change a remote system (ssh / scp, ansible, git push / remote, tea / gh / glab, docker / podman, kubectl / helm, terraform, cloud CLIs, vault / bw / gpg, sudo / runas, PowerShell remoting, a curl / `Invoke-WebRequest` that sends data or credentials), also behind `env`, `timeout`, `xargs`, `bash -c`, `pwsh -Command`, `eval` or `find -exec`, and redirects / `rm` / `mv` / `cp` / `sed -i` / `git -C` writes outside the worktree and the temp dir. |
 
 `shadowShell` modes: `auto` (default) takes `bwrap`, else `custom`, else the
 guard; `sandbox` takes `bwrap` or `custom` and gives no shell otherwise;
@@ -332,12 +332,12 @@ guard; `sandbox` takes `bwrap` or `custom` and gives no shell otherwise;
 rules, so its runs form their own rules version.
 
 **What the guard does not stop.** It reads command lines; it is not a
-boundary. Code it cannot see through — `python -c`, `node -e`, a script in
-the repository, a build tool — runs with your rights, can read any file you
+boundary. Code it cannot see through (`python -c`, `node -e`, a script in
+the repository, a build tool) runs with your rights, can read any file you
 can read (including `/proc/<pid>/environ` of your other processes) and can
 reach the network. pi is told not to work around a refusal, and the shadow
 starts from task text another agent got, but treat the guard as a filter
 for honest mistakes. Where you can, use `bwrap` or point `command` at a
 sandbox of your own. `MULTICLAUDE_SANDBOX_ENV` (names joined by `,`) adds
-variables a command may see in every tier — only add ones that are not
+variables a command may see in every tier; only add ones that are not
 secrets.

@@ -26,13 +26,13 @@ const find = (n, id) => (n.id === id ? n : (n.children ?? []).map((c) => find(c,
 test('no Herdr app: no add-on, and a reason instead of a crash', () => {
   assert.equal(herdrApp({ HERDR_APP_HOME: path.join(os.tmpdir(), 'mc-nothing-here') }), null);
   assert.equal(herdrAddon(null).state, 'none');
-  assert.throws(() => addHerdr(null), /Herdr app was not found/);
+  assert.throws(() => addHerdr(null), /Couldn’t find the Herdr app/);
 });
 
 test('add: mods, layout and keys are there; add again changes nothing; remove leaves what was there before', (t) => {
   const h = home(t), before = { keys: h.read('keys.json'), main: h.read('layouts/main.json') };
   assert.equal(herdrAddon(h.app).state, 'off');
-  assert.match(addHerdr(h.app).join('\n'), /when it starts/);
+  assert.match(addHerdr(h.app).join('\n'), /next time it starts/);
   assert.equal(herdrAddon(h.app).state, 'ready');
   for (const m of MODS) assert.ok(h.has(`mods/${m}/main.js`), m);
   assert.ok(!h.has('mod-backups'), 'nothing was replaced, so there is nothing to keep');
@@ -46,7 +46,7 @@ test('add: mods, layout and keys are there; add again changes nothing; remove le
   assert.deepEqual(h.read('keys.json').global, { 'ctrl-n': 'space.new', ...KEYS });
   assert.match(addHerdr(h.app)[0], /up to date/);
   assert.deepEqual(h.read('layouts/multiclaude.json'), own);
-  assert.match(removeHerdr(h.app)[0], /is out, the layout is "main"/);
+  assert.match(removeHerdr(h.app)[0], /Removed the Herdr window\. Your layout is "main" again/);
   assert.equal(herdrAddon(h.app).state, 'off');
   assert.deepEqual(h.read('keys.json'), before.keys);
   assert.ok(!h.has('layouts/multiclaude.json'));
@@ -60,7 +60,7 @@ test("a person's own things win: a taken key, a layout with our blocks in it, a 
   const h = home(t, { shown: 'my-own', keys: { 'ctrl-shift-m': 'mod.open:music' } });
   h.put('layouts/my-own.json', mine);
   const say = addHerdr(h.app).join('\n');
-  assert.match(say, /your layout "my-own" .* stays as it is/);
+  assert.match(say, /Your layout "my-own" .* stays as it is/);
   assert.match(say, /ctrl-shift-m already does something else/);
   assert.equal(h.read('keys.json').global['ctrl-shift-m'], 'mod.open:music');
   assert.deepEqual(h.read('layouts/my-own.json'), mine);
@@ -80,8 +80,8 @@ test('a multiclaude mod that did not come from here: replaced on add with a copy
   const h = home(t);
   h.put('mods/multiclaude/main.js', '// my own');
   assert.equal(herdrAddon(h.app).state, 'own');
-  assert.throws(() => removeHerdr(h.app), /did not come from this add-on/);
-  assert.match(addHerdr(h.app).join('\n'), /what was there before is in/);
+  assert.throws(() => removeHerdr(h.app), /didn’t come from the add-on/);
+  assert.match(addHerdr(h.app).join('\n'), /Your previous version is in/);
   const [kept] = readdirSync(path.join(h.dir, 'mod-backups'));
   assert.equal(readFileSync(path.join(h.dir, 'mod-backups', kept, 'multiclaude', 'main.js'), 'utf8'), '// my own');
 });
@@ -98,7 +98,7 @@ test('an older add-on is renewed, and a file we no longer ship goes', (t) => {
 
 test('a layout without a place for the blocks says what to do; the mods are in place', (t) => {
   const h = home(t, { layout: { id: 'root', type: 'row', children: [block('main', { tab: true })] } });
-  assert.throws(() => addHerdr(h.app), /no layout has room/);
+  assert.throws(() => addHerdr(h.app), /none of your layouts has room/);
   assert.ok(h.has('mods/multiclaude/main.js'));
 });
 

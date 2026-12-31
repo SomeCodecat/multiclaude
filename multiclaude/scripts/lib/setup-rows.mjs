@@ -186,9 +186,9 @@ function addonRows(settings, installed) {
     } else if (a.name === 'herdr-window') {
       const h = herdrAddon(), say = (state, why, fix) => rows.push(row(group, a.name, a.title, state, why, fix));
       if (h.state === 'off') say('off', a.what, add());
-      else if (h.state === 'own') say('off', `${a.what}. A multiclaude mod of your own is there: adding this one replaces it and keeps a copy`, add('replace it'));
-      else if (h.state === 'old') say('needs-you', `from multiclaude ${h.version ?? '?'}, a newer one is here${h.edited.length ? '; your changes to it are kept as a copy' : ''}`, add('renew it'));
-      else if (h.state !== 'none') say('ready', h.state === 'edited' ? `${a.what}, with changes of your own` : a.what);
+      else if (h.state === 'own') say('off', `${a.what}. You have your own multiclaude mod. Adding this one replaces it and keeps a copy`, add('replace it'));
+      else if (h.state === 'old') say('needs-you', `update available, you have ${h.version ?? 'an older version'}${h.edited.length ? '. Setup keeps a copy of your changes' : ''}`, add('update it'));
+      else if (h.state !== 'none') say('ready', h.state === 'edited' ? `${a.what}, with your changes` : a.what);
     } else if (a.name === 'ccstatusline') rows.push(isCcstatusline(settings.statusLine) ? row(group, a.name, a.name, 'ready', a.what) : row(group, a.name, a.name, 'off', a.what, add()));
     else {
       const p = pluginState(a.id, settings, installed);

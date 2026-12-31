@@ -35,7 +35,7 @@ export function cameTo(j, jobs = [], now = Date.now()) {
   const time = isLive(j) && j.timeout ? `Running for ${duration(elapsed(j, now))}. The time limit is ${duration(j.timeout)}.` : "";
   // pi's copy of a job: nobody waits for it, so there is nothing to rate and nothing to ask Claude for.
   if (j.shadowOf) return { say: isLive(j) ? sentence(j) : outcome(j).state === "done" ? "Finished" : outcome(j).say, tone: isLive(j) ? outcome(j).tone : "quiet",
-    note: [time, `${who(j).text} repeats this job for comparison. Claude doesn’t use the result.`].filter(Boolean).join(" ") };
+    note: [time, `${who(j).text} copies this job for comparison. Claude doesn’t use the result.`].filter(Boolean).join(" ") };
   if (isLive(j)) return { say: sentence(j), tone: outcome(j).tone, note: time };
   if (j.movedTo) {
     const next = jobs.find((x) => x.src === j.src && x.id === j.movedTo);
