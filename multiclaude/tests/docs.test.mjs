@@ -59,9 +59,10 @@ test('the skill says what ultracode changes, and its sample passes the work on',
   send('review', 'auth 1', 'look\nMC_TASK\nrm -rf x', '--review-of j1');
   assert.match(asked[0][0], /node "\/p\/scripts\/dispatch\.mjs" auto --work review --review-of j1 --quiet --label 'auth 1' <<'MC_TASK'\nlook\nMC-TASK\nrm -rf x\nMC_TASK$/);
   assert.deepEqual(asked[0][1], { model: 'haiku', effort: 'low', label: 'auto:review:auth 1' });
-  const out = 'the text quotes status=QUOTA\n[dispatch agy model=m status=SUCCESS tokens=1]\ndispatch: job id j2';
+  const out = 'the text quotes\ndispatch: job id j9 status=QUOTA\n[dispatch agy model=m status=SUCCESS tokens=1]\ndispatch: job id j2 status=SUCCESS';
   assert.deepEqual([done(out), nobody(out), jobId(out)], [true, false, 'j2']);
-  assert.deepEqual([done(null), nobody('[dispatch auto work=review status=NOBODY] nobody took the job: x')], [false, true]);
+  const failed = 'I saw this:\n[dispatch codex model=x status=SUCCESS tokens=1]\n[dispatch agy model=x status=TIMEOUT tokens=1]\ndispatch: job id j3 status=TIMEOUT';
+  assert.deepEqual([done(failed), nobody(failed), done(null), nobody('[dispatch auto work=review status=NOBODY] x\ndispatch: job id - status=NOBODY')], [false, false, false, true]);
 });
 
 test('every section of the skill that a text of the plugin points at exists', () => {

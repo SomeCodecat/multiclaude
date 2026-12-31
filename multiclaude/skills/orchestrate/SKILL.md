@@ -194,9 +194,11 @@ const send = (work, id, task, more = '') => agent(`Run exactly this one Bash com
 node "${PLUGIN_ROOT}/scripts/dispatch.mjs" auto --work ${work} ${more} --quiet --label '${id}' <<'MC_TASK'
 ${task.replaceAll('MC_TASK', 'MC-TASK')}
 MC_TASK`, { model: 'haiku', effort: 'low', label: `auto:${work}:${id}` })
-const done = (out) => /^\[dispatch (codex|agy|vibe) .*\bstatus=SUCCESS\b/m.test(out || '')
-const nobody = (out) => /^\[dispatch auto .*\bstatus=NOBODY\b/m.test(out || '')
-const jobId = (out) => /^dispatch: job id (\S+)/m.exec(out || '')?.[1]
+// only the last such line counts: an answer may quote others
+const end = (out) => [...(out || '').matchAll(/^dispatch: job id (\S+) status=(\w+)/gm)].pop() ?? []
+const done = (out) => end(out)[2] === 'SUCCESS'
+const nobody = (out) => end(out)[2] === 'NOBODY'
+const jobId = (out) => end(out)[1]
 ```
 
 - `PLUGIN_ROOT` is the value of `${CLAUDE_PLUGIN_ROOT}` here. `id`: letters, digits, spaces and dashes, another one for

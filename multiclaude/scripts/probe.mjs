@@ -6,6 +6,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { which, run, stamp } from './lib/mc.mjs';
+import { PROVIDER_NAME } from './lib/routing.mjs';
 import { EFFORT_ORDER, codexCatalog, codexCurrent, repairCodexCatalog, agyModels, agyCurrent, agyDownText } from './lib/models.mjs';
 import { piOn } from './lib/addons.mjs';
 import { summarize } from './scorecard.mjs';
@@ -109,6 +110,9 @@ try { kinds = JSON.parse(routing.stdout).kinds; } catch { p('  who does what: co
 const rows = Object.entries(kinds);
 if (rows.length) p('  who does what now (the plugin chooses; first = next job, the others take over):');
 for (const [kind, k] of rows) p(`    ${pad(kind, 9)}${k.order.map((o) => `${o.name} (${o.provider})`).join(' · ') || 'nobody has room'}`);
+
+const leftOut = [...new Set(rows.flatMap(([, k]) => (k.left ?? []).map((l) => `${PROVIDER_NAME[l.provider] ?? l.provider}: ${l.why}`)))];
+if (leftOut.length) p(`  left out for now: ${leftOut.join(' · ')}`);
 
 // Only for a job someone wants on a certain model.
 const ids = { codex: codexOk ? codexCurrent(codexCatalog()).map((m) => [m.slug, m.efforts]) : [], agy: agyCurrent(agyRows).map((f) => [f.id, f.efforts]) };

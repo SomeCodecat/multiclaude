@@ -376,7 +376,7 @@ test('snapCommit: a file git cannot read is left out with the reason — the sna
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('freezeScratch: the scratchpad as of a moment — older files copied with their time, newer ones left out, dirs walked, caps kept', (t) => {
+test('freezeScratch: the scratchpad as of a moment — older files copied with their time, newer ones left out, dirs walked, caps kept', { skip: !unix }, (t) => {
   const tmp = mkdtempSync(path.join(os.tmpdir(), 'mc-frz-'));
   t.after(() => rmSync(tmp, { recursive: true, force: true }));
   const pad = path.join(tmp, 'pad'), dest = path.join(tmp, 'copy');
@@ -862,7 +862,7 @@ test('sandbox: inside it the agent socket is gone, the home and the repository a
   assert.ok(existsSync(path.join(tree, 'ok')));
 });
 
-test('scratchPaths: the scratchpad files a task names, never the root or a project folder; in bwrap read-only, other sessions hidden', (t) => {
+test('scratchPaths: the scratchpad files a task names, never the root or a project folder; in bwrap read-only, other sessions hidden', { skip: !unix }, (t) => {
   const tmp = mkdtempSync(path.join(os.tmpdir(), 'mc-scr-'));
   t.after(() => rmSync(tmp, { recursive: true, force: true }));
   const root = path.join(tmp, 'claude-4242');

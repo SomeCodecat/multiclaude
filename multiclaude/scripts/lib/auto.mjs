@@ -2,12 +2,13 @@
 // a Workflow node. The same rules as the tool: the choice of routing.mjs, a refused job goes to the next provider with
 // the same prompt, at most twice, and an edit job works in a worktree of its own.
 //   dispatch.mjs auto --work <kind> [--edit] [--sensitive] [--review-of <job>] [--label l] [--cd d] [--timeout s] [--out f]
-// Everything ends within --timeout (570 s: a node's Bash call ends at 600 s), hand-overs included.
+// Everything ends within --timeout (570 s: a node's Bash call ends at 600 s), hand-overs included. The last line on
+// stderr is always `dispatch: job id <id> status=<S>`: an answer may quote a proof line, nothing comes after this one.
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { cacheDir } from './dirs.mjs';
-import { dirLock, readJson, sleep } from './files.mjs';
+import { dirLock, publish, readJson, sleep } from './files.mjs';
 import { run } from './mc.mjs';
 import { PROVIDER_NAME, WORK } from './routing.mjs';
 
@@ -53,35 +54,55 @@ export async function runAuto(argv, { runner, prompt }) {
   let o;
   try { o = parse(argv); } catch (e) { say(`dispatch: ${e.message}`); return 2; }
   const file = o.pass.indexOf('--prompt-file');
-  const text = file < 0 ? prompt() : readFileSync(o.pass.splice(file, 2)[1], 'utf8');
+  let text;
+  try { text = file < 0 ? prompt() : readFileSync(o.pass.splice(file, 2)[1], 'utf8'); } catch (e) { say(`dispatch: could not read the prompt: ${e.message}`); return 2; }
   if (!text.trim()) { say('dispatch: empty prompt (pipe it on stdin, or --prompt-file)'); return 2; }
   const ends = Date.now() + o.timeout * 1000, cache = cacheDir(), jobs = path.join(cache, 'jobs');
   const base = o.job && o.job !== 'auto' ? o.job : `j${Date.now().toString(36).slice(-5)}${Math.random().toString(36).slice(2, 5)}`;
+  const end = (id, status, code) => { say(`dispatch: job id ${id} status=${status}`); return code; };
+  const read = new Set();   // wallets asked for this job
   const not = new Map(Buffer.byteLength(text) > AGY_PROMPT ? [['agy', 'the prompt is too long for its command line']] : []), full = new Map(), told = [];
+  let last = null;   // the job that was refused
 
   for (let n = 1; ; n++) {
     // One choice at a time, and the next one sees this job: nodes that start together do not all take the same provider.
-    const free = dirLock(path.join(cache, 'auto-pick.lock'), { staleMs: 30_000, waitMs: 20_000 });
+    const free = dirLock(path.join(cache, 'auto-pick.lock'), { staleMs: 30_000, waitMs: 45_000 });
     let picked, child;
     try {
       const args = [path.join(path.dirname(runner), 'routing.mjs'), 'pick', o.work, ...(o.edit ? ['--edit'] : []), ...(o.sensitive ? ['--sensitive'] : []),
         ...(o.reviewOf ? ['--review-of', o.reviewOf] : []), ...(o.cd ? ['--cwd', path.resolve(o.cd)] : []),
         ...[...not].flatMap(([p, why]) => ['--not', `${p}:${why}`]), ...[...full].flatMap(([p, until]) => ['--full', `${p}:${until}`])];
-      try { picked = JSON.parse(run(process.execPath, args, { timeout: 30_000 }).stdout); }
-      catch { say('dispatch: the choice failed (routing.mjs pick)'); return 1; }
+      try {
+        const choose = () => JSON.parse(run(process.execPath, args, { timeout: 30_000 }).stdout);
+        picked = choose();
+        // The choice knows the figures of the last reading. Ask the wallet it points at (an answer up to 45 s old
+        // is shared), and choose again with what it says: one that is 90 % full gets nothing.
+        for (let c; (c = picked.delegation.on && picked.order[0]) && !read.has(c.pool);) {
+          read.add(c.pool);
+          if (run(process.execPath, [path.join(path.dirname(runner), 'usage-snapshot.mjs'), '--json', '--fresh', c.pool], { timeout: 7_000 }).ok) picked = choose();
+        }
+      } catch { say('dispatch: the choice failed (routing.mjs pick)'); return 1; }
       if (!picked.delegation.on) {
         say(`[dispatch auto work=${o.work} status=OFF] delegation is off for this project: do the work yourself`);
-        return 1;
+        return end('-', 'OFF', 1);
       }
       const c = picked.order[0], left = Math.floor((ends - Date.now()) / 1000);
-      if (!c || n > MAX_MOVES + 1 || left < LEAST_SEC) {
+      if (c && n > 1 && n <= MAX_MOVES + 1 && left < LEAST_SEC) {
+        say(`[dispatch auto work=${o.work} status=TIMEOUT] no time left to ask another provider: ${told.join(' · ')}`);
+        return end(last, 'TIMEOUT', 124);
+      }
+      if (!c || n > MAX_MOVES + 1) {
         const why = [...told, ...picked.left.filter((l) => !told.some((t) => t.startsWith(PROVIDER_NAME[l.provider]))).map((l) => `${PROVIDER_NAME[l.provider]}: ${l.why}`)];
         say(`[dispatch auto work=${o.work} status=NOBODY] nobody took the job: ${why.join(' · ') || 'no provider is ready'}`);
-        return 1;
+        return end('-', 'NOBODY', 1);
       }
       const id = n === 1 ? base : `${base}-${n}`;
+      // Who looks for the refused job finds the one that goes on (its row, watch.mjs, --cancel).
+      const old = last && readJson(path.join(jobs, `${last}.json`));
+      if (old) publish(path.join(jobs, `${last}.json`), JSON.stringify({ ...old, movedTo: id, step: `${told.at(-1)}: moved to ${PROVIDER_NAME[c.provider]} (${id})` }) + '\n');
+      last = id;
       const mode = o.edit ? [...(c.provider === 'codex' ? [] : ['--edit']), '--worktree', '--from-tree'] : c.provider === 'codex' ? ['--sandbox', 'read-only'] : [];
-      child = start(runner, [c.provider, '--model', c.model, ...(c.effort ? ['--effort', c.effort] : []), ...mode, '--timeout', String(left), '--no-auto-extend',
+      child = start(runner, [c.provider, '--model', c.model, ...(c.effort ? ['--effort', c.effort] : []), ...mode, '--timeout', String(Math.max(left, 10)), '--no-auto-extend',
         '--work', o.work, '--auto', '--job', id, ...(o.label ? ['--label', o.label] : []), ...(o.cd ? ['--cd', o.cd] : []), ...o.pass, ...(o.quiet ? ['--quiet'] : [])], text);
       child.id = id; child.choice = c;
       for (let i = 0; i < 100 && !child.over && !existsSync(path.join(jobs, `${id}.json`)); i++) await sleep(100);
@@ -90,8 +111,7 @@ export async function runAuto(argv, { runner, prompt }) {
     const { code, stdout, stderr } = await child.done, proof = proofOf(stderr), why = movable(proof, o.edit), c = child.choice;
     if (!why) {
       process.stdout.write(stdout);
-      say(`dispatch: job id ${child.id}`);   // for --review-of, --take and the grade
-      return code;
+      return end(child.id, proof?.status ?? 'FAILED', code);   // the id: for --review-of, --take and the grade
     }
     told.push(`${PROVIDER_NAME[c.provider]}: ${why}`);
     // Quota is one pool's; overload and a missing sign-in are the whole provider's.

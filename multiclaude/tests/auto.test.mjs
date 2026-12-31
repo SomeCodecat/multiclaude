@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync, spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
@@ -36,7 +36,7 @@ function world(t) {
   const go = (args, runs = {}, more = {}, input = 'the task') => spawnSync(process.execPath, argv(args), { input, encoding: 'utf8', env: env(runs, more), timeout: 60_000 });
   const seen = () => readFileSync(seenFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
   const later = (args) => { const p = spawn(process.execPath, argv(args), { env: env({}), stdio: ['pipe', 'ignore', 'ignore'] }); p.stdin.end('x'); return new Promise((r) => p.on('close', r)); };
-  return { go, seen, later, runs: () => seen().filter((x) => x.run).map((x) => x.run) };
+  return { dir, go, seen, later, runs: () => seen().filter((x) => x.run).map((x) => x.run) };
 }
 const has = (a, k) => (a.includes(k) ? a[a.indexOf(k) + 1] : undefined);
 
@@ -44,7 +44,7 @@ test('the first choice does the job, reads only, and everything it printed comes
   const w = world(t), r = w.go(['--work', 'review', '--label', 'look', '--job', 'a1', '--quiet']);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^the answer of codex/);
-  assert.match(r.stderr, /^\[dispatch codex .*status=SUCCESS.*\]\ndispatch: job id a1$/m);
+  assert.match(r.stderr, /\n\[dispatch codex .*status=SUCCESS.*\]\ndispatch: job id a1 status=SUCCESS\n$/);
   const [run] = w.runs();
   assert.deepEqual([run[0], has(run, '--model'), has(run, '--effort'), has(run, '--sandbox'), has(run, '--work'), has(run, '--label')], ['codex', 'm-codex', 'high', 'read-only', 'review', 'look']);
   for (const x of ['--auto', '--no-auto-extend', '--quiet']) assert.ok(run.includes(x), x);
@@ -56,7 +56,7 @@ test('a refused job goes on with the same prompt: a full pool by its pool, an ov
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^the answer of vibe/);
   assert.doesNotMatch(r.stdout, /half an answer/);
-  assert.match(r.stderr, /Codex no room beside its running jobs, so the job goes to the next provider[\s\S]*AGY overloaded[\s\S]*job id a1-3$/m);
+  assert.match(r.stderr, /Codex no room beside its running jobs, so the job goes to the next provider[\s\S]*AGY overloaded[\s\S]*job id a1-3 status=SUCCESS$/m);
   assert.deepEqual(w.runs().map((x) => [x[0], has(x, '--job')]), [['codex', 'a1'], ['agy', 'a1-2'], ['vibe', 'a1-3']]);
   assert.deepEqual([...new Set(w.seen().filter((x) => x.run).map((x) => x.text))], ['the task']);
   assert.ok(!w.runs()[1].includes('--effort'), 'a model without a level gets none');
@@ -68,7 +68,7 @@ test('a refused job goes on with the same prompt: a full pool by its pool, an ov
 test('all of them refuse, or delegation is off: one line says so, and nobody is asked a fourth time', (t) => {
   const w = world(t), r = w.go(['--work', 'review'], { codex: 'QUOTA|pool=codex', agy: 'AUTH|', vibe: 'QUOTA|pool=vibe' });
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /^\[dispatch auto work=review status=NOBODY\] nobody took the job: Codex: out of quota · AGY: signed out · Vibe: out of quota$/m);
+  assert.match(r.stderr, /^\[dispatch auto work=review status=NOBODY\] nobody took the job: Codex: out of quota · AGY: signed out · Vibe: out of quota\ndispatch: job id - status=NOBODY\n$/m);
   assert.equal(r.stdout, '');
   const off = world(t), o = off.go(['--work', 'review'], {}, { OFF: '1' });
   assert.match(o.stderr, /^\[dispatch auto work=review status=OFF\]/m);
@@ -121,4 +121,39 @@ test('proof lines: the last one counts, words in quotes do not', () => {
   assert.equal(movable({ ...p, changed: '?' }, true), '');
   assert.equal(movable({ ...p, changed: undefined }, false), 'out of quota');
   assert.equal(movable(null, false), '');
+});
+
+test('the shortest time limit still starts a job, and one that ran out after a refusal is no "nobody"', (t) => {
+  const w = world(t);
+  assert.equal(w.go(['--work', 'small', '--timeout', '60']).status, 0);
+  assert.equal(w.runs().length, 1);
+  const r = w.go(['--work', 'small', '--timeout', '60'], { codex: 'CAPACITY|' });
+  assert.equal(r.status, 124);
+  assert.match(r.stderr, /status=TIMEOUT\] no time left to ask another provider: Codex: overloaded\ndispatch: job id \S+ status=TIMEOUT\n$/);
+});
+
+test('a prompt file that is not there is one line, not a crash', (t) => {
+  const r = world(t).go(['--work', 'small', '--prompt-file', '/nope/x.txt']);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /^dispatch: could not read the prompt: ENOENT.*\n$/);
+});
+
+test('the wallet the choice points at is read first, once, and one found full gets nothing', (t) => {
+  const w = world(t);
+  // the figures of a reading: from then on the choice leaves Codex out
+  writeFileSync(path.join(w.dir, 'usage-snapshot.mjs'), `import { appendFileSync, writeFileSync } from 'node:fs';
+appendFileSync(process.env.SEEN, JSON.stringify({ read: process.argv[4] }) + '\\n');
+if (process.argv[4] === 'codex') writeFileSync(${JSON.stringify(path.join(w.dir, 'full'))}, '');`);
+  writeFileSync(path.join(w.dir, 'routing.mjs'), `import { existsSync } from 'node:fs'; if (existsSync(${JSON.stringify(path.join(w.dir, 'full'))})) process.argv.push('--not', 'codex:full');\n` + PICK.replace("import { appendFileSync } from 'node:fs';", "const { appendFileSync } = await import('node:fs');"));
+  assert.equal(w.go(['--work', 'small']).status, 0);
+  assert.deepEqual([w.seen().filter((x) => x.read).map((x) => x.read), w.runs().map((x) => x[0])], [['codex', 'gemini'], ['agy']]);
+});
+
+test('the refused job says where it went on', (t) => {
+  const w = world(t), jobs = path.join(w.dir, 'cache', 'multiclaude', 'jobs');
+  mkdirSync(jobs, { recursive: true });
+  writeFileSync(path.join(jobs, 'a1.json'), JSON.stringify({ id: 'a1', status: 'failed' }));
+  w.go(['--work', 'small', '--job', 'a1'], { codex: 'CAPACITY|' });
+  const j = JSON.parse(readFileSync(path.join(jobs, 'a1.json'), 'utf8'));
+  assert.deepEqual([j.movedTo, j.step], ['a1-2', 'Codex: overloaded: moved to AGY (a1-2)']);
 });
