@@ -1,7 +1,7 @@
 {
-  "version": "2.22.7",
+  "version": "3.0.0",
   "files": {
-    ".claude-plugin/plugin.json": "ddfcabf1287385cb285f9cc6e745c7c57eaaafc73a207534a3618741df8b395e",
+    ".claude-plugin/plugin.json": "879ba3699b689049f1fca774ba55e3336d3bc3e131099bfb8f00930cc1e1eef5",
     "addons/pi/guard.mjs": "6fa23194a2251c06232421cd766db4f8f4d6747590defbc6fff741f4f1325219",
     "addons/pi/models.mjs": "2c85d1f0cdfb41a86f7c6b25a76822bf2d3e8c42d1dbbe6e08de9c611161b233",
     "addons/pi/orchestrate.md": "be3987c9e0d23a814b9eaee1ecd557779467f8838f473c71024917f33c2f9af9",

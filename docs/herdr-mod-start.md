@@ -1,7 +1,7 @@
 # herdr mod: where to start
 
 For a Claude Code session on the machine where the herdr app and its mod live (usually Windows). The plugin's side is
-done on the branch `rework-3.0`; this is what is left on the mod's side. The contract is [herdr.md](herdr.md): read it
+done in 3.0; this is what is left on the mod's side. The contract is [herdr.md](herdr.md): read it
 first, it is the only thing the two sides share.
 
 ## What 3.0 changes for the mod
