@@ -183,7 +183,13 @@ newer ones**, so Windows and WSL behind one herdr-core do not undo each other.
     "kinds": { … },             // feature | hard | review | research | small | ui
     "models": [ … ]             // every model with its ratings
   },
-  "addons": ["superpowers"]     // the optional extras in use, by name
+  "addons": ["superpowers"],    // the optional extras in use, by name
+  "plugin": {                   // null when the check failed
+    "version": "2.22.5",
+    "contracts": { "activity": 1, "inbox": 1, "status": 1, "jobs": 1 },
+    "can": ["accounts", "addons", "cancel", "delegation", "extend", "failures", "grade", "herdr", "price", "routing", "scorecard", "setup-fix", "setup-status", "take-drop", "usage", "version", "wallets", "work"],
+    "files": "ok"               // ok | changed | missing | development | unknown
+  }
 }
 ```
 
@@ -191,6 +197,14 @@ One entry of `kinds`: `{ what, order, left }`. `order` is who gets the next job 
 `{ provider, pool, model, name, effort, rating (0–100), own (grades of your own), passed, why }`. `left` is who is
 left out for now: `{ provider, why }`. An entry of `models`: `{ id, provider, name, good, watch, ratings, thin,
 people, current }`. Whether delegation is on is a matter of the project, so it is not in here.
+
+### Which version is there
+
+Decide what a machine supports from `plugin.can` (which script commands exist) and `plugin.contracts` (the
+document and job-file schema versions) — never by comparing `plugin.version` numbers. When `mc-status` does
+not exist yet, run `node <plugin root>/scripts/version.mjs --json` (it prints the same `version`,
+`contracts` and `can`, plus `files: { state, changed, missing }`). An install that has no
+`scripts/version.mjs` is older than 3.0.
 
 ## Wallets
 

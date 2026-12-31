@@ -15,6 +15,7 @@ import { HOME, hcBin, herdrPipe, inHerdr, isWin, isWsl, runAsync, which, wslenvM
 import { agyRefusal, codexCatalog, repairCodexCatalog } from './models.mjs';
 import { CCS_CONFIG, CCS_TEMPLATE, LAUNCHER, WIDGET_CMD, ccsPlan, isCcstatusline, isOurStatusLine, launcherSource } from './statusline.mjs';
 import { vibeAccount, vibeCatalog } from './vibe.mjs';
+import { pluginInfo } from './version.mjs';
 import { winUserEnv } from './winenv.mjs';
 
 const ROOT = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
@@ -26,16 +27,14 @@ const INSTALL = {
   agy: isWin ? 'irm https://antigravity.google/cli/install.ps1 | iex' : 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
   vibe: 'uv tool install mistral-vibe',
 };
-// Optional extras. `id` = the plugin and the marketplace the template adds it from; `was` = its older name here.
+// Optional extras. `id` = the plugin and the marketplace the template adds it from.
 export const ADDONS = [
   { name: 'pi', title: 'pi and shadow runs', what: 'a model of your own for small coding tasks, on trial; shadow runs compare it with the others' },
   { name: 'superpowers', id: 'superpowers@superpowers-marketplace', what: 'workflow skills: brainstorming, plans, tests first' },
   { name: 'claude-mem', id: 'claude-mem@thedotmack', what: 'memory across sessions' },
-  { name: 'codex-plugin', was: 'codex', id: 'codex@openai-codex', what: 'the Codex plugin (multiclaude talks to the CLI itself)' },
-  { name: 'agy-plugin', was: 'agy', id: 'agy@claude-code-agy', what: 'the Antigravity plugin (multiclaude talks to the CLI itself)' },
   { name: 'ccstatusline', what: 'its own session line above the wallet rows' },
 ];
-export const addonOf = (name) => ADDONS.find((a) => a.name === name || a.was === name) ?? null;
+export const addonOf = (name) => ADDONS.find((a) => a.name === name) ?? null;
 
 /** A plugin under whatever marketplace the person has it from: { id, enabled, installed }. */
 export function pluginState(id, settings = claudeFile('settings.json') || {}, installed = claudeFile('plugins', 'installed_plugins.json')?.plugins || {}) {
@@ -120,7 +119,25 @@ async function statuslineRow(settings, notes) {
   return say('ready', cc ? 'ccstatusline with the wallet rows under it' : 'session line and wallet rows');
 }
 
-async function claudeRows(fine, notes, full) {
+/** Check plugin files under `root` and return `{ row, fine }` (never reads ~/.claude). */
+export function pluginFilesCheck(root = ROOT, broken = []) {
+  let files = { state: 'unknown', changed: [], missing: [] };
+  try { files = pluginInfo(root).files; } catch { /* fall back to unknown */ }
+  const listFew = (arr) => (arr.length <= 5 ? arr.join(', ') : `${arr.slice(0, 5).join(', ')} (+${arr.length - 5} more)`);
+  if (files.state === 'changed' || files.state === 'missing') {
+    const missing = [...new Set([...files.missing, ...broken.filter((f) => !existsSync(path.join(root, f)))])];
+    const notWorking = broken.filter((f) => existsSync(path.join(root, f)));
+    const parts = [];
+    if (missing.length) parts.push(`missing: ${listFew(missing)}`);
+    if (files.changed.length) parts.push(`changed: ${listFew(files.changed)}`);
+    if (notWorking.length) parts.push(`not working: ${notWorking.join(', ')}`);
+    return { row: row(CLAUDE, 'files', 'Plugin files', 'needs-you', parts.join('; '), paste('install it again', '/plugin install multiclaude@multiclaude')), fine: null };
+  }
+  if (broken.length) return { row: row(CLAUDE, 'files', 'Plugin files', 'needs-you', `missing or not working: ${broken.join(', ')}`, paste('install it again', '/plugin install multiclaude@multiclaude')), fine: null };
+  return { row: null, fine: files.state === 'ok' ? 'all plugin files are complete and unchanged' : 'all plugin files are there' };
+}
+
+async function claudeRows(fine, notes, full, root = ROOT) {
   const settings = claudeFile('settings.json') || {};
   const rows = [await statuslineRow(settings, notes)];
   const mc = pluginState('multiclaude@multiclaude', settings), off = Object.keys(settings.enabledPlugins || {}).find((k) => k.startsWith('multiclaude@') && settings.enabledPlugins[k] === false);
@@ -130,16 +147,17 @@ async function claudeRows(fine, notes, full) {
   const runner = which('bunx') ? 'bunx' : which('npx') ? 'npx' : null;
   if (!runner) rows.push(row(CLAUDE, 'node-tools', 'Node tools', 'needs-you', 'bunx or npx is missing: part of the Claude usage cannot be read', paste('install Node.js', `${pkg()} ${isWin ? 'OpenJS.NodeJS' : /^brew/.test(pkg()) ? 'node' : 'nodejs npm'}`)));
   else fine.push(`${runner} (runs ccusage)`);
-  const broken = ['hooks/hooks.json', 'hooks/register.tsx', ...['probe', 'dispatch', 'usage-snapshot', 'quota', 'show', 'accounts', 'tracker', 'scorecard', 'failures'].map((n) => `scripts/${n}.mjs`)].filter((f) => !existsSync(path.join(ROOT, f)));
+  const broken = ['hooks/hooks.json', 'hooks/register.tsx', ...['probe', 'dispatch', 'usage-snapshot', 'quota', 'show', 'accounts', 'tracker', 'scorecard', 'failures'].map((n) => `scripts/${n}.mjs`)].filter((f) => !existsSync(path.join(root, f)));
   if (full && !broken.length) {
-    const node = (f, ...a) => runAsync(process.execPath, [path.join(ROOT, 'scripts', f), ...a], { timeout: 30000 });
+    const node = (f, ...a) => runAsync(process.execPath, [path.join(root, 'scripts', f), ...a], { timeout: 30000 });
     const [disp, snap, cc] = await Promise.all([node('dispatch.mjs'), node('usage-snapshot.mjs'), runner ? runAsync(runner, [...(runner === 'npx' ? ['-y'] : []), 'ccusage@latest', '--version'], { timeout: 120000 }) : null]);
     if (disp.stderr.includes('usage: dispatch.mjs')) fine.push('the runner starts (dispatch.mjs)'); else broken.push('scripts/dispatch.mjs');
     if (snap.stdout.includes('multiclaude wallets')) fine.push('the wallet line is written (usage-snapshot.mjs)'); else broken.push('scripts/usage-snapshot.mjs');
     if (cc?.ok) fine.push('ccusage reachable'); else if (cc) notes.push('ccusage could not be reached (network): the Claude cost block stays empty');
   }
-  if (broken.length) rows.push(row(CLAUDE, 'files', 'Plugin files', 'needs-you', `missing or not working: ${broken.join(', ')}`, paste('install it again', '/plugin install multiclaude@multiclaude')));
-  else fine.push('all plugin files are there');
+  const pf = pluginFilesCheck(root, broken);
+  if (pf.row) rows.push(pf.row);
+  else if (pf.fine) fine.push(pf.fine);
   const url = String(claudeFile('plugins', 'known_marketplaces.json')?.multiclaude?.source?.url ?? '');
   if (/^(?:git@|ssh:\/\/)github\.com/.test(url)) {
     const rewrites = (await runAsync('git', ['config', '--global', '--get-regexp', '^url\\..*\\.insteadof$'], { timeout: 10000 })).stdout || '';
@@ -219,10 +237,10 @@ async function providerRows(fine, notes, fresh) {
 }
 
 /** `full` also starts our own scripts and ccusage once (the text check); without it no network but the CLIs' own. */
-export async function setupStatus({ full = false, fresh = full } = {}) {
+export async function setupStatus({ full = false, fresh = full, pluginRoot = ROOT } = {}) {
   const fine = [`node ${process.version}`], notes = [];
   const settings = claudeFile('settings.json') || {}, installed = claudeFile('plugins', 'installed_plugins.json')?.plugins || {};
-  const [providers, claude] = await Promise.all([providerRows(fine, notes, fresh), claudeRows(fine, notes, full)]);
+  const [providers, claude] = await Promise.all([providerRows(fine, notes, fresh), claudeRows(fine, notes, full, pluginRoot)]);
   const rows = [...providers, ...claude, ...addonRows(settings, installed), ...await herdrRows(fine, notes)];
   return { rows, fine, notes, ready: rows.some((r) => r.group === 'providers' && r.state === 'ready') };
 }

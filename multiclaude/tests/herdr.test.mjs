@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
 
+import { CAN, CONTRACTS, readVersion } from '../scripts/lib/version.mjs';
+
 const at = (f) => fileURLToPath(new URL(`../scripts/${f}`, import.meta.url));
 const skip = process.platform === 'win32';
 // doc.get / doc.set over JSON-RPC lines; `race` makes the first write lose against somebody else's.
@@ -81,6 +83,7 @@ test('mc-status: one per machine, the same figures as usage-snapshot.mjs --json,
   assert.ok(d.routing.models.length > 5);
   assert.equal(d.routing.delegation, undefined, 'that is a project\'s, not the machine\'s');
   assert.deepEqual(d.addons, []);
+  assert.deepEqual(d.plugin, { version: readVersion(), contracts: { ...CONTRACTS }, can: [...CAN], files: 'development' });
   assert.doesNotMatch(JSON.stringify(d), /"pi"|shadow/i);
   assert.equal(d.terminal, undefined);
 });
@@ -134,4 +137,44 @@ test('Setup: one herdr row, ready when hc answers, else with what to do; none wi
   const [idle] = row(world(t), out);
   assert.equal(idle.state, 'ready');
   assert.equal(JSON.parse(w.go('setup.mjs', ['status', '--json']).stdout).rows.some((r) => r.id === 'herdr-mascots'), false);
+});
+
+test('mc-status collectStatus includes plugin metadata and falls back to plugin: null when the check fails', (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'mc-herdr-st-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
+  const cache = path.join(dir, 'cache', 'multiclaude'), config = path.join(dir, 'config', 'multiclaude'), data = path.join(dir, 'data');
+  for (const d of [cache, config, data, path.join(dir, '.claude')]) mkdirSync(d, { recursive: true });
+  writeFileSync(path.join(cache, 'usage.txt'), 'x');
+  writeFileSync(path.join(cache, 'usage.json'), JSON.stringify({ at: 2_000, codex: { windows: [{ label: 'wk', pct: 25, reset: 4_000_000_000_000 }] } }));
+  const env = {
+    HOME: dir,
+    USERPROFILE: dir,
+    APPDATA: data,
+    PATH: path.dirname(process.execPath),
+    XDG_CACHE_HOME: path.join(dir, 'cache'),
+    XDG_CONFIG_HOME: path.join(dir, 'config'),
+    XDG_DATA_HOME: data,
+    VIBE_HOME: path.join(dir, '.vibe'),
+    MULTICLAUDE_USAGE_TTL: '9999999999',
+    MULTICLAUDE_WALLET_REFRESH: 'off',
+    MULTICLAUDE_PRICES: 'off',
+  };
+  const modUrl = new URL('../scripts/herdr-activity.mjs', import.meta.url).href;
+  const run = (code) => {
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { env, encoding: 'utf8', timeout: 30_000 });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  };
+
+  const ok = run(`import { collectStatus } from ${JSON.stringify(modUrl)}; console.log(JSON.stringify(await collectStatus()));`);
+  assert.equal(ok.v, 1);
+  assert.equal(ok.at, 2_000);
+  assert.deepEqual(ok.plugin, { version: readVersion(), contracts: { ...CONTRACTS }, can: [...CAN], files: 'development' });
+  assert.doesNotMatch(JSON.stringify(ok), /"pi"|shadow/i);
+
+  const failed = run(`import { collectStatus } from ${JSON.stringify(modUrl)}; console.log(JSON.stringify(await collectStatus({ pluginCheck: () => { throw new Error('broken'); } })));`);
+  assert.equal(failed.v, 1);
+  assert.equal(failed.at, 2_000);
+  assert.equal(failed.plugin, null);
+  assert.ok(failed.wallets?.codex);
 });

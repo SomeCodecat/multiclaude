@@ -2,11 +2,13 @@
 // CLIs: what a person has to do, one thing per row, and that doing it is offered in words that exist.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, symlinkSync, unlinkSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
+import { pluginFilesCheck } from '../scripts/lib/setup-rows.mjs';
+import { writeManifest } from '../scripts/lib/version.mjs';
 
 const SETUP = fileURLToPath(new URL('../scripts/setup.mjs', import.meta.url));
 const skip = process.platform === 'win32';
@@ -141,17 +143,18 @@ test('fix all does what a press can do and leaves sign-ins to the person', { ski
   assert.match(said.stdout + said.stderr, /yourself.*agy/);
 });
 
-test('addons add / remove, companions as the old word for it, and the old names', { skip }, (t) => {
+test('addons add / remove, companions as the old word for it; the providers\' own plugins are not among them', { skip }, (t) => {
   const h = home(t, ['codex', 'claude']);
   h.settings({ enabledPlugins: { 'claude-mem@some-fork': true } });
-  for (const a of [['addons', 'add', 'superpowers'], ['companions', 'add', 'codex'], ['addons', 'remove', 'claude-mem']]) {
+  for (const a of [['addons', 'add', 'superpowers'], ['companions', 'add', 'claude-mem'], ['addons', 'remove', 'claude-mem']]) {
     const r = h.go(...a); assert.equal(r.status, 0, r.stdout + r.stderr);
   }
   const calls = readFileSync(h.dir + '/claude-calls', 'utf8');
   assert.match(calls, /plugin install superpowers@superpowers-marketplace/);
-  assert.match(calls, /plugin install codex@openai-codex/);
   assert.match(calls, /plugin uninstall claude-mem@some-fork/);
-  assert.notEqual(h.go('addons', 'add', 'nope').status, 0);
+  for (const name of ['nope', 'codex', 'agy', 'codex-plugin', 'agy-plugin']) assert.notEqual(h.go('addons', 'add', name).status, 0, name);
+  const template = JSON.parse(readFileSync(new URL('../setup/settings.json', import.meta.url), 'utf8'));
+  assert.deepEqual(Object.keys(template.enabledPlugins), ['superpowers@superpowers-marketplace', 'claude-mem@thedotmack', 'multiclaude@multiclaude']);
 });
 
 test('pi is offered, says what it lacks, and is not switched on without a model', { skip }, (t) => {
@@ -225,4 +228,76 @@ test('switched off by the person, but still installed: the row says so, with the
   const r = h.row('settings');
   assert.match(r?.why ?? '', /switched off/);
   assert.equal(r.fix.text, 'claude plugin enable multiclaude@mine');
+});
+
+test('plugin files integrity row: ok vs changed vs missing vs development vs unknown', (t) => {
+  const base = mkdtempSync(path.join(os.tmpdir(), 'mc-set-files-'));
+  t.after(() => rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
+  const root = path.join(base, 'plugin');
+  mkdirSync(path.join(root, '.claude-plugin'), { recursive: true });
+  mkdirSync(path.join(root, 'hooks'), { recursive: true });
+  mkdirSync(path.join(root, 'scripts'), { recursive: true });
+  writeFileSync(path.join(root, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'multiclaude', version: '2.22.5' }) + '\n');
+  for (const f of ['hooks/hooks.json', 'hooks/register.tsx', ...['probe', 'dispatch', 'usage-snapshot', 'quota', 'show', 'accounts', 'tracker', 'scorecard', 'failures'].map((n) => `scripts/${n}.mjs`)]) {
+    writeFileSync(path.join(root, ...f.split('/')), '// ok\n');
+  }
+
+  // unknown (no manifest) -> keep today's fine wording, no row
+  assert.deepEqual(pluginFilesCheck(root), { row: null, fine: 'all plugin files are there' });
+
+  // ok -> fine says complete and unchanged, no row
+  writeManifest(root);
+  assert.deepEqual(pluginFilesCheck(root), { row: null, fine: 'all plugin files are complete and unchanged' });
+
+  // changed -> needs-you row with reinstall paste fix
+  writeFileSync(path.join(root, 'scripts', 'dispatch.mjs'), '// tampered\n');
+  const ch = pluginFilesCheck(root);
+  assert.equal(ch.fine, null);
+  assert.equal(ch.row.id, 'files');
+  assert.equal(ch.row.group, 'claude');
+  assert.equal(ch.row.state, 'needs-you');
+  assert.match(ch.row.why, /changed:.*scripts\/dispatch\.mjs/);
+  assert.deepEqual(ch.row.fix, { kind: 'paste', label: 'install it again', text: '/plugin install multiclaude@multiclaude' });
+
+  // missing -> needs-you row naming missing file with reinstall paste fix
+  writeFileSync(path.join(root, 'scripts', 'dispatch.mjs'), '// ok\n');
+  unlinkSync(path.join(root, 'scripts', 'quota.mjs'));
+  const miss = pluginFilesCheck(root);
+  assert.equal(miss.fine, null);
+  assert.equal(miss.row.id, 'files');
+  assert.equal(miss.row.state, 'needs-you');
+  assert.match(miss.row.why, /missing:.*scripts\/quota\.mjs/);
+  assert.equal(miss.row.fix.text, '/plugin install multiclaude@multiclaude');
+
+  // development (.git in parent) -> keeps today's behaviour and wording (no integrity alarm)
+  writeFileSync(path.join(root, 'scripts', 'quota.mjs'), '// ok\n');
+  writeFileSync(path.join(root, 'scripts', 'dispatch.mjs'), '// local edit\n');
+  mkdirSync(path.join(base, '.git'));
+  assert.deepEqual(pluginFilesCheck(root), { row: null, fine: 'all plugin files are there' });
+  rmSync(path.join(base, '.git'), { recursive: true, force: true });
+
+  // End-to-end setupStatus({ pluginRoot }) in an isolated temp home surfaces the row for changed files.
+  const homeDir = path.join(base, 'home');
+  mkdirSync(path.join(homeDir, '.claude'), { recursive: true });
+  const env = {
+    HOME: homeDir,
+    USERPROFILE: homeDir,
+    APPDATA: path.join(homeDir, 'data'),
+    PATH: path.dirname(process.execPath),
+    XDG_CACHE_HOME: path.join(homeDir, 'cache'),
+    XDG_CONFIG_HOME: path.join(homeDir, 'config'),
+    XDG_DATA_HOME: path.join(homeDir, 'data'),
+    VIBE_HOME: path.join(homeDir, '.vibe'),
+    MULTICLAUDE_WALLET_REFRESH: 'off',
+    MULTICLAUDE_PRICES: 'off',
+  };
+  const modUrl = new URL('../scripts/lib/setup-rows.mjs', import.meta.url).href;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', `import { setupStatus } from ${JSON.stringify(modUrl)}; console.log(JSON.stringify(await setupStatus({ pluginRoot: ${JSON.stringify(root)} })));`], { env, encoding: 'utf8', timeout: 30_000 });
+  assert.equal(r.status, 0, r.stderr);
+  const st = JSON.parse(r.stdout);
+  const fRow = st.rows.find((x) => x.id === 'files');
+  assert.ok(fRow, 'files row present in setupStatus');
+  assert.equal(fRow.state, 'needs-you');
+  assert.match(fRow.why, /changed:.*scripts\/dispatch\.mjs/);
+  assert.equal(fRow.fix.text, '/plugin install multiclaude@multiclaude');
 });

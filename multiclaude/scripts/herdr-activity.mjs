@@ -12,8 +12,10 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMain } from './lib/files.mjs';
 import { hcBin, inHerdr, isWsl, runAsync } from './lib/mc.mjs';
 import { scrub } from './lib/scrub.mjs';
+import { CONTRACTS, pluginInfo } from './lib/version.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const terminal = () => {
@@ -76,13 +78,20 @@ async function setDoc(name, next) {
 
 // `at` is when the wallet figures were read, so of two machines behind one herdr-core (Windows and WSL) the
 // newer figures win; 0 = no figures yet.
-async function collectStatus() {
+export async function collectStatus({ pluginCheck = pluginInfo } = {}) {
   const json = async (script, ...a) => { try { return JSON.parse((await runAsync(process.execPath, [path.join(HERE, script), ...a, '--json'], { timeout: 30_000 })).stdout); } catch { return null; } };
   const [snap, routing] = await Promise.all([json('usage-snapshot.mjs'), json('routing.mjs')]);
   const { addonsInUse } = await import('./lib/setup-rows.mjs');
   const { ageSec, ...wallets } = snap || {};
   const { delegation, ...table } = routing || {};   // delegation is a project's, not the machine's
-  return { v: 1, at: wallets.at || 0, wallets, routing: routing && table, addons: addonsInUse() };
+  let plugin = null;
+  try {
+    const info = pluginCheck();
+    if (info && typeof info.version === 'string' && info.contracts && Array.isArray(info.can) && info.files?.state) {
+      plugin = { version: info.version, contracts: info.contracts, can: info.can, files: info.files.state };
+    }
+  } catch { plugin = null; }
+  return { v: CONTRACTS.status, at: wallets.at || 0, wallets, routing: routing && table, addons: addonsInUse(), plugin };
 }
 const newer = (doc) => (now) => (now && (now.at > doc.at || JSON.stringify(now) === JSON.stringify(doc)) ? undefined : doc);
 
@@ -102,29 +111,31 @@ const scrubDeep = (v) => (typeof v === 'string' ? scrub(v)
   : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, scrubDeep(x)]))
   : v);
 
-if (cmd === '--documents') {
-  console.log(documents().join(' '));
-} else if (cmd === 'status') {
-  const s = { inHerdr: inHerdr(), terminal: terminal() || null, documents: documents(), hc: hcBin(), wsl: isWsl(), answers: false, error: null };
-  if (s.hc && s.inHerdr) try { await setDoc('mc-status', () => undefined); s.answers = true; } catch (e) { s.error = e.message; }
-  if (args.includes('--json')) console.log(JSON.stringify(s));
-  else console.log(`${s.inHerdr ? `inside herdr (${s.terminal || 'no terminal id'})` : 'not inside herdr'} · hc ${!s.hc ? 'missing' : s.answers ? 'answers' : s.inHerdr ? `does not answer: ${s.error}` : 'found'} · publishes ${s.documents.join(', ') || 'nothing'}`);
-} else if (cmd === 'set') {
-  const id = terminal();
-  if (!id || !inHerdr()) { console.error('herdr-activity: not inside herdr'); process.exit(2); }
-  const kind = args.includes('--doc') ? args[args.indexOf('--doc') + 1] : 'activity';
-  if (!['activity', 'inbox', 'status'].includes(kind)) { console.error(`herdr-activity: unknown document ${kind} (activity | inbox | status)`); process.exit(2); }
-  try {
-    if (kind === 'status') console.log(String(await setDoc('mc-status', newer(await collectStatus())) ?? ''));
-    else {
-      let value;
-      try { value = JSON.parse((await readStdin()) || 'null'); } catch { console.error('herdr-activity: stdin is not JSON'); process.exit(2); }
-      if (kind === 'inbox') value = scrubDeep(value);
-      if (value && typeof value === 'object' && !Array.isArray(value)) value.terminal = id;   // the module does not know its terminal id
-      console.log(String(await setDoc(`mc-${kind}-${id}`, () => value) ?? ''));
-    }
-  } catch (e) { console.error(`herdr-activity: ${e.message}`); process.exit(1); }
-} else {
-  console.error('usage: herdr-activity.mjs --documents | status [--json] | set [--doc activity|inbox|status]  (stdin: JSON, not for status)');
-  process.exit(2);
+if (isMain(import.meta.url)) {
+  if (cmd === '--documents') {
+    console.log(documents().join(' '));
+  } else if (cmd === 'status') {
+    const s = { inHerdr: inHerdr(), terminal: terminal() || null, documents: documents(), hc: hcBin(), wsl: isWsl(), answers: false, error: null };
+    if (s.hc && s.inHerdr) try { await setDoc('mc-status', () => undefined); s.answers = true; } catch (e) { s.error = e.message; }
+    if (args.includes('--json')) console.log(JSON.stringify(s));
+    else console.log(`${s.inHerdr ? `inside herdr (${s.terminal || 'no terminal id'})` : 'not inside herdr'} · hc ${!s.hc ? 'missing' : s.answers ? 'answers' : s.inHerdr ? `does not answer: ${s.error}` : 'found'} · publishes ${s.documents.join(', ') || 'nothing'}`);
+  } else if (cmd === 'set') {
+    const id = terminal();
+    if (!id || !inHerdr()) { console.error('herdr-activity: not inside herdr'); process.exit(2); }
+    const kind = args.includes('--doc') ? args[args.indexOf('--doc') + 1] : 'activity';
+    if (!['activity', 'inbox', 'status'].includes(kind)) { console.error(`herdr-activity: unknown document ${kind} (activity | inbox | status)`); process.exit(2); }
+    try {
+      if (kind === 'status') console.log(String(await setDoc('mc-status', newer(await collectStatus())) ?? ''));
+      else {
+        let value;
+        try { value = JSON.parse((await readStdin()) || 'null'); } catch { console.error('herdr-activity: stdin is not JSON'); process.exit(2); }
+        if (kind === 'inbox') value = scrubDeep(value);
+        if (value && typeof value === 'object' && !Array.isArray(value)) value.terminal = id;   // the module does not know its terminal id
+        console.log(String(await setDoc(`mc-${kind}-${id}`, () => value) ?? ''));
+      }
+    } catch (e) { console.error(`herdr-activity: ${e.message}`); process.exit(1); }
+  } else {
+    console.error('usage: herdr-activity.mjs --documents | status [--json] | set [--doc activity|inbox|status]  (stdin: JSON, not for status)');
+    process.exit(2);
+  }
 }
