@@ -172,7 +172,7 @@ async function runOne($: EngineInterface, p: Pending) {
     : /status=AUTH\b/.test(proof) ? '\nThe delegate CLI is signed out, so the run was stopped — nothing is wrong with the task. Tell the person (in a terminal: `codex login`, `agy` or `vibe --setup`).'
     : status === 'cancelled' ? '\nCancelled by dispatch_cancel.'
     : status === 'timeout' ? `\nTimed out at its limit${warnings ? ` after ${warnings} warning${warnings > 1 ? 's' : ''}` : ''} — partial edits may be in the tree (git status); re-dispatch with a larger timeout or a narrower task.`
-    : `\nDispatch failed (exit ${code}) — the proof line says why.`
+    : `\nDispatch failed (exit ${code}) — ${/\broom=no\b/.test(proof) ? 'nothing was started: the wallet has no room for another job beside the running ones (§5)' : 'the proof line says why'}.`
   const logged = status === 'done' || status === 'cancelled' ? '' : '\nLogged to the failure log — /multiclaude results shows why runs fail and what to change in the prompt.'
   // Every finished job is graded once: grades decide who gets this kind of work.
   const looped = /status=LOOP/.test(proof), pi = p.delegate === 'pi'

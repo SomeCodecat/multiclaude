@@ -78,7 +78,8 @@ async function walletGate($: EngineInterface, delegate: Job['delegate'], model: 
   const cached = pool === 'codex' ? (f.codex?.exhausted ? f.codex.until ?? null : undefined)
     : pool === 'vibe' ? (f.vibe?.exhausted ? f.vibe.reset ?? null : undefined)
     : a?.exhausted ? a.until ?? ((a.fiveHour ?? 0) >= 100 ? a.fiveHourReset : a.weeklyReset) ?? null : undefined
-  const blocked = cached !== undefined ? cached : quotaHit.get(pool)?.until
+  const hit = quotaHit.get(pool), blocked = cached !== undefined ? cached : hit?.until
+  const state = cached === undefined && hit?.room ? 'has no room for another job beside the running ones' : 'is out of quota'
   const name = pool === 'codex' ? 'Codex' : pool === 'vibe' ? 'Vibe' : `AGY ${pool}`
   const free = [
     pool !== 'codex' && f.codex && !f.codex.exhausted && !quotaHit.has('codex') && f.codex.windows?.length ? `Codex ${f.codex.windows.map(w => `${w.label} ${pct(w.pct)}`).join(' / ')}` : '',
@@ -87,7 +88,7 @@ async function walletGate($: EngineInterface, delegate: Job['delegate'], model: 
   ].filter(Boolean)
   const others = free.length ? ` Wallets with room (% used): ${free.join(' · ')}.` : ''
   if (blocked !== undefined && !(delegate === 'agy' && hasFallback)) {
-    return { out: { pool, until: blocked || now + QUOTA_HOLD_MS, text: `${name} is out of quota${untilText(blocked, now)}` }, deny: `dispatch refused — nothing was started: the ${name} wallet is out of quota${untilText(blocked, now)}. ${pool === 'codex' ? 'Every Codex model shares it' : pool === 'vibe' ? 'Every Vibe tier shares it' : `Every ${pool}-pool AGY model shares it`}, so another model or effort of the same wallet fails the same way; do not dispatch to it again before then.${others} Leave out fallback: "none" to let the next provider take it, or do it yourself.` }
+    return { out: { pool, until: blocked || now + QUOTA_HOLD_MS, text: `${name} ${state}${untilText(blocked, now)}` }, deny: `dispatch refused — nothing was started: the ${name} wallet ${state}${untilText(blocked, now)}. ${pool === 'codex' ? 'Every Codex model shares it' : pool === 'vibe' ? 'Every Vibe tier shares it' : `Every ${pool}-pool AGY model shares it`}, so another model or effort of the same wallet fails the same way; do not dispatch to it again before then.${others} Leave out fallback: "none" to let the next provider take it, or do it yourself.` }
   }
   const top = pool === 'codex' ? Math.max(-1, ...(f.codex?.windows ?? []).map(w => w.pct ?? -1)) : pool === 'vibe' ? f.vibe?.pct ?? -1 : Math.max(a?.fiveHour ?? -1, a?.weekly ?? -1)
   return top >= NEAR_FULL ? { near: pool, note: `\nHeadroom: the ${name} wallet is at ${Math.round(top)}% used — this job may end QUOTA part-way. Keep it small.${others}` } : {}
@@ -253,7 +254,7 @@ export async function enqueueDispatch($: EngineInterface, input: DispatchInput):
 // result is Claude's to judge.
 export function refusal(proof: string, diag: string): string {
   const status = /\bstatus=([A-Z_]+)/.exec(proof)?.[1] ?? ''
-  if (status === 'QUOTA') return 'out of quota'
+  if (status === 'QUOTA') return /\broom=no\b/.test(proof) ? 'no room beside its running jobs' : 'out of quota'
   if (status === 'CAPACITY') return 'overloaded'
   if (status === 'AUTH' || (!proof && /is not signed in/.test(diag))) return 'signed out'
   return ''
@@ -279,7 +280,7 @@ export async function handOver($: EngineInterface, p: Pending, proof: string, di
   const pool = p.delegate === 'agy' ? /\bpool=(\w+)/.exec(proof)?.[1] ?? poolOf(/\bmodel=([^\s@]+)/.exec(proof)?.[1] ?? '') : p.delegate
   const next: Spec = { ...s, not: new Map(s.not), full: new Map(s.full), moves }
   const hold = /\broom=no\b/.test(proof) ? ROOM_HOLD_MS : QUOTA_HOLD_MS
-  if (why === 'out of quota') next.full.set(pool, quotaHit.get(pool)?.until ?? Date.now() + hold)
+  if (/\bstatus=QUOTA\b/.test(proof)) next.full.set(pool, quotaHit.get(pool)?.until ?? Date.now() + hold)
   else next.not.set(p.delegate, why)
   const id = `${moves[0]?.id ?? p.id}-${moves.length + 1}`
   const between = { cancelled: false }

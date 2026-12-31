@@ -1770,6 +1770,29 @@ test('a dispatch to a wallet that is out of quota is refused at the tool, with t
   expect(String((await call({ delegate: 'agy', model: 'gemini-x-low', fallback: 'claude-test-high' })).result)).toMatch(/dispatched job/)   // the runner falls back itself
 })
 
+test('a job refused for want of room holds its wallet for three minutes, says so, and Codex reading as not full does not end that', async ($, on) => {
+  ENGINE(on, [], {}, true)
+  const submitted: string[] = []
+  on('process.run', (_, e) => {
+    const snap = e.argv.some(a => /usage-snapshot\.mjs$/.test(a)) && e.argv.includes('--json')
+    const facts = { readAt: { codex: Date.now() + 1000 }, codex: { windows: [{ label: '5h', pct: 85 }], exhausted: false, source: 'live' }, agy: { gemini: { fiveHour: 10, weekly: 20, exhausted: false } } }
+    return { value: { exitCode: 0, stdout: snap ? JSON.stringify(facts) : '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  on('prompt.submit', (_, e) => { submitted.push(e.text); return { text: e.text } })
+  on('process.spawn', async function* () {
+    yield { stream: 'stderr' as const, text: '[dispatch codex model=gpt-test status=QUOTA tokens=0 dur=0.0s preflight pool=codex room=no used=85 running=4 reroute=§5]\n' }
+    return { value: { code: 1, signal: null } }
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const call = (x: Record<string, unknown>) => $.tool.call({ tool: 'mcp__multiclaude__dispatch', prompt: 'do it', ...x } as never) as Promise<{ result?: string; deny?: string }>
+  expect(String((await call({ delegate: 'codex', model: 'gpt-test', fallback: 'none' })).result)).toMatch(/dispatched job/)
+  await until(() => submitted.some(t => /room=no/.test(t)))
+  expect(submitted.find(t => /room=no/.test(t))).toMatch(/nothing was started: the wallet has no room for another job beside the running ones/)
+  const again = String((await call({ delegate: 'codex', model: 'gpt-test', fallback: 'none' })).deny)
+  expect(again).toMatch(/the Codex wallet has no room for another job beside the running ones until \d\d:\d\d UTC \(in [23] min\)/)
+  expect(again).toMatch(/Wallets with room \(% used\): AGY gemini 5h 10% \/ wk 20%/)
+})
+
 test('before a dispatch the wallet is read live, and Codex saying it has room again ends an earlier refusal', async ($, on) => {
   ENGINE(on, [], {}, true)
   const asked: string[][] = [], submitted: string[] = []

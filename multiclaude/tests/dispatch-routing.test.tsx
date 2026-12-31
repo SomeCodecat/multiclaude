@@ -127,6 +127,17 @@ test('each provider refusing in turn: the same prompt goes on to the next one, o
   expect(String(st.result)).toMatch(/the answer/)
 })
 
+test('no room beside the running jobs: the job moves on, and nobody says "out of quota"', async ($, on) => {
+  const s = world(on, { runs: { codex: no('codex', 'QUOTA', 'preflight pool=codex room=no used=85 running=4'), agy: ok('agy') } })
+  await $.session.start(start)
+  await call($, { work: 'review' })
+  await until(() => s.submitted.length > 0)
+  expect(providers(s)).toEqual(['codex', 'agy'])
+  expect(s.submitted[0]).toMatch(/Codex GPT X: no room beside its running jobs/)
+  expect(s.submitted[0]).not.toMatch(/out of quota/)
+  expect(s.picks[1]).toMatch(/--full codex/)   // the pool, not the whole provider
+})
+
 test('all of them refuse: one wake, and it says who refused why', async ($, on) => {
   const s = world(on, { runs: { codex: no('codex', 'AUTH', 'hint=codex-login'), agy: no('agy', 'QUOTA'), vibe: no('vibe', 'QUOTA') } })
   await $.session.start(start)
