@@ -227,7 +227,7 @@ test('version.mjs CLI prints plain text and --json', () => {
   assert.equal(typeof data.version, 'string');
   assert.deepEqual(data.contracts, { ...CONTRACTS });
   assert.deepEqual(data.can, [...CAN]);
-  assert.equal(data.files.state, 'development');
+  assert.equal(data.files.state, checkFiles().state);   // 'development' in a checkout, 'ok' in an unpacked copy
 
   const bad = spawnSync(process.execPath, [VERSION_CLI, '--nope'], { encoding: 'utf8', timeout: 15_000 });
   assert.equal(bad.status, 2);

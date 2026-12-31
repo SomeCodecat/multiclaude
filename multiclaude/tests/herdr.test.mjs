@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
 
-import { CAN, CONTRACTS, readVersion } from '../scripts/lib/version.mjs';
+import { CAN, CONTRACTS, readVersion, checkFiles } from '../scripts/lib/version.mjs';
 
 const at = (f) => fileURLToPath(new URL(`../scripts/${f}`, import.meta.url));
 const skip = process.platform === 'win32';
@@ -83,7 +83,7 @@ test('mc-status: one per machine, the same figures as usage-snapshot.mjs --json,
   assert.ok(d.routing.models.length > 5);
   assert.equal(d.routing.delegation, undefined, 'that is a project\'s, not the machine\'s');
   assert.deepEqual(d.addons, []);
-  assert.deepEqual(d.plugin, { version: readVersion(), contracts: { ...CONTRACTS }, can: [...CAN], files: 'development' });
+  assert.deepEqual(d.plugin, { version: readVersion(), contracts: { ...CONTRACTS }, can: [...CAN], files: checkFiles().state });
   assert.doesNotMatch(JSON.stringify(d), /"pi"|shadow/i);
   assert.equal(d.terminal, undefined);
 });
@@ -169,7 +169,7 @@ test('mc-status collectStatus includes plugin metadata and falls back to plugin:
   const ok = run(`import { collectStatus } from ${JSON.stringify(modUrl)}; console.log(JSON.stringify(await collectStatus()));`);
   assert.equal(ok.v, 1);
   assert.equal(ok.at, 2_000);
-  assert.deepEqual(ok.plugin, { version: readVersion(), contracts: { ...CONTRACTS }, can: [...CAN], files: 'development' });
+  assert.deepEqual(ok.plugin, { version: readVersion(), contracts: { ...CONTRACTS }, can: [...CAN], files: checkFiles().state });
   assert.doesNotMatch(JSON.stringify(ok), /"pi"|shadow/i);
 
   const failed = run(`import { collectStatus } from ${JSON.stringify(modUrl)}; console.log(JSON.stringify(await collectStatus({ pluginCheck: () => { throw new Error('broken'); } })));`);

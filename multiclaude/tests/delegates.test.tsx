@@ -1,5 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
 
+// The engine hands out a path as the system spells it: C:\jobs\x on Windows, /jobs/x elsewhere.
+const posix = (p: string) => p.replace(/^[A-Za-z]:(?=[\\/])/, '').replaceAll('\\', '/')
+
 const PANE = {
   plugin: 'multiclaude',
   component: 'Pane',
@@ -61,7 +64,7 @@ test('dispatch_extend hands the runner an <id>.extend request in the jobs dir', 
   on('process.run', () => ({ value: { exitCode: 0, stdout: '/jobs\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   const writes: [string, string][] = []
-  on('fs.write', (_, e) => { writes.push([e.path, e.text]); return { value: undefined } })
+  on('fs.write', (_, e) => { writes.push([posix(e.path), e.text]); return { value: undefined } })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
   await $.tool.call({ tool: 'mcp__multiclaude__dispatch_extend', id: 'jab/c', seconds: 119.6 } as never)
@@ -77,8 +80,8 @@ test('dispatch_cancel reaches a runner job this tool did not start: an <id>.canc
   }
   on('process.run', (_, e) => ({ value: { exitCode: 0, stdout: e.argv.includes('--jobs-dir') ? '/jobs\n' : '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
   on('fs.list', () => ({ value: [] }))
-  on('fs.read', (_, e) => { if (!(e.path in metas)) throw new Error('ENOENT'); return { value: JSON.stringify(metas[e.path]) } })
-  on('fs.write', (_, e) => { writes.push([e.path, e.text]); return { value: undefined } })
+  on('fs.read', (_, e) => { if (!(posix(e.path) in metas)) throw new Error('ENOENT'); return { value: JSON.stringify(metas[posix(e.path)]) } })
+  on('fs.write', (_, e) => { writes.push([posix(e.path), e.text]); return { value: undefined } })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
   const cancel = async (id: string) => String((await $.tool.call({ tool: 'mcp__multiclaude__dispatch_cancel', id } as never) as { result?: unknown }).result)
@@ -309,8 +312,8 @@ test('dispatch_status by id finds another chat\'s job from its file; no id lists
   const meta = { id: 'oth1', delegate: 'agy', model: 'gem-x', label: 'their review', status: 'done', startedAt: t0, endedAt: t0, updatedAt: t0, proof: '[dispatch agy status=SUCCESS]', session: 'theirs' }
   on('fs.list', () => ({ value: [{ name: 'oth1.json', kind: 'file', size: 1, mtimeMs: t0 }] }))
   on('fs.read', (_, e) => {
-    if (e.path === '/jobs/oth1.json') return { value: JSON.stringify(meta) }
-    if (e.path === '/jobs/oth1.md') return { value: 'THE ANSWER\n' }
+    if (posix(e.path) === '/jobs/oth1.json') return { value: JSON.stringify(meta) }
+    if (posix(e.path) === '/jobs/oth1.md') return { value: 'THE ANSWER\n' }
     throw new Error('ENOENT')
   })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
@@ -333,7 +336,7 @@ test('a job started before a /clear is still this window\'s: its row goes on', a
   on('process.run', () => ({ value: { exitCode: 0, stdout: '/jobs\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
   const t0 = Date.now()
   on('fs.list', () => ({ value: [{ name: 'b1.json', kind: 'file', size: 1, mtimeMs: t0 }] }))
-  on('fs.read', (_, e) => ({ value: e.path.endsWith('.json') ? JSON.stringify({ id: 'b1', delegate: 'agy', model: 'g', label: 'long review', status: 'running', startedAt: t0, updatedAt: t0, session: 'before' }) : '' }))
+  on('fs.read', (_, e) => ({ value: posix(e.path).endsWith('.json') ? JSON.stringify({ id: 'b1', delegate: 'agy', model: 'g', label: 'long review', status: 'running', startedAt: t0, updatedAt: t0, session: 'before' }) : '' }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.session.end({ reason: 'clear', sessionId: 'before' } as never)
   id = 'after'
@@ -347,7 +350,7 @@ test('clear finished keeps a runner job file from folding the row back in', asyn
   const t0 = Date.now()
   const meta = { id: 'old1', delegate: 'agy', model: 'gem-x', label: 'old review', status: 'done', startedAt: t0, endedAt: t0, updatedAt: t0, proof: '[dispatch agy status=SUCCESS]', session: null }
   on('fs.list', () => ({ value: [{ name: 'old1.json', kind: 'file', size: 1, mtimeMs: t0 }] }))
-  on('fs.read', (_, e) => ({ value: e.path.endsWith('.json') ? JSON.stringify(meta) : '' }))
+  on('fs.read', (_, e) => ({ value: posix(e.path).endsWith('.json') ? JSON.stringify(meta) : '' }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
   await $.tool.call({ tool: 'mcp__multiclaude__dispatch_status' } as never)
@@ -375,7 +378,7 @@ test('bare /multiclaude:orchestrate shows the card and keeps the full probe and 
     return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   on('session.messages', () => ({ value: [{ role: 'user', text: 'hello', toolUses: [] }] }))
-  on('fs.read', (_, e) => ({ value: e.path.endsWith('skills/orchestrate/SKILL.md') ? '---\nname: orchestrate\ndescription: x\n---\n\n# Orchestrate\nrun node "${CLAUDE_PLUGIN_ROOT}/scripts/probe.mjs"\n' : '' }))
+  on('fs.read', (_, e) => ({ value: posix(e.path).endsWith('skills/orchestrate/SKILL.md') ? '---\nname: orchestrate\ndescription: x\n---\n\n# Orchestrate\nrun node "${CLAUDE_PLUGIN_ROOT}/scripts/probe.mjs"\n' : '' }))
   let reachedSkill = 0
   on('command.run', () => { reachedSkill++; return { text: 'skill ran' } })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
@@ -769,7 +772,7 @@ test('a Vibe runner job shows its tier, details and family and publishes its id 
     return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   on('fs.list', () => ({ value: [{ name: 'jtree.json', kind: 'file', size: 1, mtimeMs: Date.now() }] }))
-  on('fs.read', (_, e) => ({ value: e.path.endsWith('.json') ? JSON.stringify(meta) : '' }))
+  on('fs.read', (_, e) => ({ value: posix(e.path).endsWith('.json') ? JSON.stringify(meta) : '' }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.tool.call({ tool: 'mcp__multiclaude__dispatch_status' } as never)
   await clock.advance(3_000)
@@ -890,7 +893,7 @@ test('herdr: after a /clear neither the old context use nor the old plan file is
   const w = HERDR_HELD(on)
   on('session.measure', (_, e) => ({ changed: e.changed }))
   on('prompt.attachment', (_, e) => ({ text: e.text }))
-  on('fs.read', (_, e) => { if (e.path !== '/old-plan.md') throw new Error('ENOENT'); return { value: '# old plan' } })
+  on('fs.read', (_, e) => { if (posix(e.path) !== '/old-plan.md') throw new Error('ENOENT'); return { value: '# old plan' } })
   let open = () => {}
   on('tool.call', async (_, e) => { if (e.tool === 'ExitPlanMode') await new Promise<void>(r => { open = r }); return { result: 'ok' } })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
@@ -1218,7 +1221,7 @@ test('the automatic review and the judge are no jobs of the chat: no row', async
   const meta = (id: string, more = {}) => ({ id, delegate: 'agy', model: 'm', label: `label ${id}`, status: 'running', session: 's1', startedAt: Date.now(), updatedAt: Date.now(), ...more })
   const files: Record<string, unknown> = { 'back1.json': meta('back1', { background: 'shadow-judge' }), 'mine1.json': meta('mine1') }
   on('fs.list', () => ({ value: Object.keys(files).map(name => ({ name, kind: 'file' as const, size: 1, mtimeMs: Date.now() })) }))
-  on('fs.read', (_, e) => ({ value: JSON.stringify(files[e.path.split('/').pop() ?? '']) }))
+  on('fs.read', (_, e) => ({ value: JSON.stringify(files[posix(e.path).split('/').pop() ?? '']) }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run({ command: 'multiclaude', args: 'jobs' })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
@@ -1597,7 +1600,7 @@ test('a job dispatched with another cwd stays this chat\'s: the runner gets the 
 const INBOX_ENGINE = (on: Parameters<Parameters<typeof test>[1]>[1], docs: unknown[], inbox = 'on') => {
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('prompt.attachment', (_, e) => ({ text: e.text }))
-  on('fs.read', (_, e) => ({ value: e.path === '/home/x/.claude/plans/p.md' ? '# Plan\n\n1. rebase\n2. push' : '' }))
+  on('fs.read', (_, e) => ({ value: posix(e.path) === '/home/x/.claude/plans/p.md' ? '# Plan\n\n1. rebase\n2. push' : '' }))
   on('session.end', (_, e) => ({ sessionId: e.sessionId }))
   on('session.id', () => ({ value: 'sess-2' }))
   on('tool.register', (_, e) => ({ value: { tool: `mcp__multiclaude__${e.name}` } }))
@@ -1831,7 +1834,7 @@ test('dispatch_cancel of a job this tool started asks the runner first (an <id>.
   on('process.run', (_, e) => ({ value: { exitCode: 0, stdout: e.argv.includes('--jobs-dir') ? '/jobs\n' : '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
   on('fs.list', () => ({ value: [] }))
   on('fs.read', () => { throw new Error('ENOENT') })
-  on('fs.write', (_, e) => { writes.push(e.path); if (e.path.endsWith('.cancel')) release(); return { value: undefined } })
+  on('fs.write', (_, e) => { writes.push(posix(e.path)); if (posix(e.path).endsWith('.cancel')) release(); return { value: undefined } })
   on('prompt.submit', (_, e) => { submitted.push(e.text); return { text: e.text } })
   let started = false
   on('process.spawn', async function* () {

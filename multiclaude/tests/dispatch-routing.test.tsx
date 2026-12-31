@@ -1,5 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 
+// The engine hands out a path as the system spells it: C:\jobs\x on Windows, /jobs/x elsewhere.
+const posix = (p: string) => p.replace(/^[A-Za-z]:(?=[\\/])/, '').replaceAll('\\', '/')
+
 // Dispatch by kind of work and the hand-over between providers. The routing script and the runner are played
 // by the test: `order` is what routing.mjs would answer, `runs` what each provider's run ends with.
 type On = Parameters<Parameters<typeof test>[1]>[1]
@@ -233,7 +236,7 @@ test('read live at 90 % or more: an automatic job goes to the next one, a named 
 test('the first id still finds a moved job after the finished rows were cleared', async ($, on) => {
   const s = world(on, { runs: { codex: no('codex', 'CAPACITY'), agy: ok('agy') } })
   let files: string[] = []
-  on('fs.read', (_, e) => { const f = e.path.split('/').pop() ?? ''; if (!files.includes(f)) throw new Error('ENOENT'); return { value: '{}' } })
+  on('fs.read', (_, e) => { const f = posix(e.path).split('/').pop() ?? ''; if (!files.includes(f)) throw new Error('ENOENT'); return { value: '{}' } })
   await $.session.start(start)
   const id = /job (\S+?):/.exec(String((await call($, { work: 'review' })).result))?.[1]
   await until(() => s.submitted.length > 0)
