@@ -13,13 +13,12 @@
 // rework = usable only after a fix / a second dispatch / an edit by the orchestrator
 // fail   = thrown away (wrong, fabricated, looped, broke the gates)
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { vibeLabels } from './lib/vibe.mjs';
 import { writeRating } from './lib/ratings.mjs';
 import { causeOf, CAUSES, notModel } from './lib/words.mjs';
 import { cacheDir } from './lib/dirs.mjs';
 import { piOn } from './lib/addons.mjs';
-import { appendCapped, flushed, readJson, readJsonl as lines } from './lib/files.mjs';
+import { appendCapped, flushed, isMain, readJson, readJsonl as lines } from './lib/files.mjs';
 import { median, pad, parsePeriod, tokens as k, usd } from './lib/format.mjs';
 
 const CACHE = cacheDir();
@@ -148,8 +147,7 @@ export function build(runs, grades, { sinceMs = 0, delegate = null } = {}) {
 // The recorded runs and grades, summarized (probe.mjs prints the trial rows).
 export const summarize = (opts) => build(lines(RUNS), lines(GRADES), opts);
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
+if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
 
   // ── grade ──

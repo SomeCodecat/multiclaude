@@ -102,3 +102,14 @@ test('a large failure log arrives whole over a pipe', (t) => {
   const r = spawnSync('sh', ['-c', `"${process.execPath}" "${fileURLToPath(new URL('../scripts/failures.mjs', import.meta.url))}" all --json | { sleep 0.3; cat; }`], { env, encoding: 'utf8', maxBuffer: 1 << 26 });
   assert.equal(JSON.parse(r.stdout).length, 400);
 });
+
+test('a script started through a linked folder still runs, and an imported one does not', (t) => {
+  const link = path.join(tmp(t), 'link'), scripts = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts');
+  symlinkSync(scripts, link, 'junction');
+  t.after(() => rmSync(link, { force: true }));   // the link alone, before its folder goes
+  const run = (...a) => spawnSync(process.execPath, a, { encoding: 'utf8', env: { ...process.env, MULTICLAUDE_HERDR: '1', HC_TERMINAL_ID: 't1' } }).stdout.trim();
+  assert.equal(run(path.join(link, 'herdr-activity.mjs'), '--documents'), run(path.join(scripts, 'herdr-activity.mjs'), '--documents'));
+  assert.match(run(path.join(link, 'herdr-activity.mjs'), '--documents'), /activity/);
+  assert.notEqual(run(path.join(link, 'scorecard.mjs'), '--json'), '');
+  assert.equal(run('--input-type=module', '-e', `await import(${JSON.stringify(new URL('../scripts/scorecard.mjs', import.meta.url).href)})`), '');
+});

@@ -2,9 +2,14 @@
 // with a size limit, and a lock that works between processes on every platform (a directory).
 import { appendFileSync, chmodSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const word = new Int32Array(new SharedArrayBuffer(4));   // to wait without a promise
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Is the module with this `import.meta.url` the script that was started? Also when it was started through a symlinked folder. */
+export function isMain(url) {
+  try { return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(url)); } catch { return false; }
+}
 export const mtimeMs = (p) => { try { return statSync(p).mtimeMs; } catch { return 0; } };
 export const readText = (p) => { try { return readFileSync(p, 'utf8'); } catch { return null; } };
 export function readJson(p, dflt = null) {

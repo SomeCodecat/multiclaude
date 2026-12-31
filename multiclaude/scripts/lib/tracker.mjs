@@ -62,21 +62,120 @@ function jsonlFiles(root, out = []) {
   return out;
 }
 
-// New complete lines of a file since its last scan; resets when the file shrank.
-function newLines(state, file) {
-  let st;
-  try { st = statSync(file); } catch { return null; }
-  const rec = (state.files[file] ||= { off: 0 });
-  if (st.size < rec.off) { state.files[file] = { off: 0 }; return newLines(state, file); }
-  if (st.size === rec.off) return null;
-  const len = st.size - rec.off;
-  const buf = Buffer.alloc(len);
+// Bounded piece reader for transcripts (avoids ERR_STRING_TOO_LONG on huge files).
+// Piece size and over-long line cap can be injected via opts ({ chunkBytes, maxLineBytes })
+// or env (MULTICLAUDE_TRACKER_CHUNK_BYTES / MULTICLAUDE_TRACKER_MAX_LINE_BYTES) for tests.
+export const DEFAULT_CHUNK_BYTES = 32 * 1024 * 1024;
+export const DEFAULT_MAX_LINE_BYTES = 256 * 1024 * 1024;
+
+function chunkLimits(opts = {}) {
+  const envNum = (k) => { const n = Number(process.env[k]); return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0; };
+  const chunkBytes = Math.max(1, Math.floor(opts.chunkBytes || envNum('MULTICLAUDE_TRACKER_CHUNK_BYTES') || DEFAULT_CHUNK_BYTES));
+  const maxLineBytes = Math.max(chunkBytes, Math.floor(opts.maxLineBytes || envNum('MULTICLAUDE_TRACKER_MAX_LINE_BYTES') || DEFAULT_MAX_LINE_BYTES));
+  return { chunkBytes, maxLineBytes };
+}
+
+function readAt(fd, buf, len, pos) {
+  let got = 0;
+  while (got < len) {
+    const n = readSync(fd, buf, got, len - got, pos + got);
+    if (n <= 0) break;
+    got += n;
+  }
+  return got;
+}
+
+// Yields arrays of lines from `file` starting at `rec.off`, keeping memory bounded to one piece
+// (or up to `maxLineBytes` for a single long line; lines over the cap are skipped).
+function* readLineChunks(file, rec, opts = {}) {
+  const { chunkBytes, maxLineBytes } = chunkLimits(opts);
+  const includeTrailing = !!opts.includeTrailing;
+  const st = statSync(file);
+  if (st.size < rec.off) rec.off = 0;
+  if (st.size === rec.off) return;
   const fd = openSync(file, 'r');
-  try { readSync(fd, buf, 0, len, rec.off); } finally { closeSync(fd); }
-  const lastNl = buf.lastIndexOf(0x0a);
-  if (lastNl < 0) return null;
-  rec.off += lastNl + 1;
-  return { rec, lines: buf.subarray(0, lastNl).toString('utf8').split('\n') };
+  try {
+    const buf = Buffer.allocUnsafe(Math.min(chunkBytes, st.size - rec.off));
+    while (rec.off < st.size) {
+      const rem = st.size - rec.off;
+      const want = Math.min(buf.length, rem);
+      const got = readAt(fd, buf, want, rec.off);
+      if (got <= 0) break;
+      const sub = buf.subarray(0, got);
+      const lastNl = sub.lastIndexOf(0x0a);
+      if (lastNl >= 0) {
+        rec.off += lastNl + 1;
+        yield sub.subarray(0, lastNl).toString('utf8').split('\n');
+        continue;
+      }
+      if (rec.off + got >= st.size || got < want) {
+        if (includeTrailing) {
+          rec.off += got;
+          yield [sub.toString('utf8')];
+        }
+        break;
+      }
+      // A single line longer than the piece: grow up to `maxLineBytes` (+1 for its '\n').
+      const parts = [Buffer.from(sub)];
+      let total = got, foundNl = -1, step = chunkBytes;
+      const limit = maxLineBytes + 1;
+      while (total < limit && rec.off + total < st.size) {
+        const toRead = Math.min(step, DEFAULT_CHUNK_BYTES, limit - total, st.size - (rec.off + total));
+        const next = Buffer.allocUnsafe(toRead);
+        const n = readAt(fd, next, toRead, rec.off + total);
+        if (n <= 0) break;
+        const view = next.subarray(0, n);
+        const nl = view.indexOf(0x0a);
+        if (nl >= 0) {
+          parts.push(view.subarray(0, nl));
+          foundNl = total + nl;
+          break;
+        }
+        parts.push(view);
+        total += n;
+        step = Math.min(step * 2, DEFAULT_CHUNK_BYTES);
+      }
+      if (foundNl >= 0) {
+        rec.off += foundNl + 1;
+        yield [Buffer.concat(parts).toString('utf8')];
+        continue;
+      }
+      if (rec.off + total >= st.size) {
+        if (includeTrailing && total <= maxLineBytes) {
+          rec.off += total;
+          yield [Buffer.concat(parts).toString('utf8')];
+        }
+        break;
+      }
+      // Line exceeds `maxLineBytes`: drop accumulated bytes and skip to the next '\n'.
+      parts.length = 0;
+      let pos = rec.off + total, skipped = false;
+      const skipBuf = Buffer.allocUnsafe(Math.min(Math.max(chunkBytes, 65536), DEFAULT_CHUNK_BYTES));
+      while (pos < st.size) {
+        const n = readAt(fd, skipBuf, Math.min(skipBuf.length, st.size - pos), pos);
+        if (n <= 0) break;
+        const nl = skipBuf.subarray(0, n).indexOf(0x0a);
+        if (nl >= 0) { rec.off = pos + nl + 1; skipped = true; break; }
+        pos += n;
+      }
+      if (!skipped) {
+        if (includeTrailing) rec.off = pos;
+        break;
+      }
+    }
+  } finally { closeSync(fd); }
+}
+
+// New complete lines of a file since its last scan, in bounded pieces; resets when the file shrank.
+export function* newLines(state, file, opts = {}) {
+  let st;
+  try { st = statSync(file); } catch { return; }
+  let rec = (state.files[file] ||= { off: 0 });
+  if (st.size < rec.off) rec = state.files[file] = { off: 0 };
+  if (st.size === rec.off) return;
+  try {
+    for (const lines of readLineChunks(file, rec, opts)) yield { rec, lines };
+  } catch { /* file vanished or unreadable mid-scan */ }
 }
 
 // ── Claude ──
@@ -120,19 +219,22 @@ function claudeMessage(line) {
 // Tokens and ≈ API list-price spend of whole Claude transcripts (a session's, or one
 // subagent's `agent-*.jsonl`), read in full, nothing kept: for a caller that wants a
 // dollar figure beside one agent. `usd` is null when no model in the file has a price.
-export function priceTranscripts(files, prices = loadPrices()) {
+export function priceTranscripts(files, prices = loadPrices(), opts = {}) {
   return files.map((file) => {
-    let text;
-    try { text = readFileSync(file, 'utf8'); } catch (e) { return { file, error: e.code || e.message }; }
     const seen = new Set(), models = new Map(), tot = {};
-    for (const line of text.split('\n')) {
-      const m = claudeMessage(line);
-      if (!m || (m.key !== ':' && seen.has(m.key))) continue;
-      seen.add(m.key);
-      const b = models.get(m.model) || {};
-      for (const f of FIELDS) if (m.u[f]) { b[f] = (b[f] || 0) + m.u[f]; tot[f] = (tot[f] || 0) + m.u[f]; }
-      models.set(m.model, b);
-    }
+    try {
+      const rec = { off: 0 };
+      for (const lines of readLineChunks(file, rec, { ...opts, includeTrailing: true })) {
+        for (const line of lines) {
+          const m = claudeMessage(line);
+          if (!m || (m.key !== ':' && seen.has(m.key))) continue;
+          seen.add(m.key);
+          const b = models.get(m.model) || {};
+          for (const f of FIELDS) if (m.u[f]) { b[f] = (b[f] || 0) + m.u[f]; tot[f] = (tot[f] || 0) + m.u[f]; }
+          models.set(m.model, b);
+        }
+      }
+    } catch (e) { return { file, error: e.code || e.message }; }
     let usd = null, unpriced = 0;
     const rows = [...models].map(([model, b]) => {
       const c = costOf(prices.lookup(model), b);
@@ -148,7 +250,7 @@ export function priceTranscripts(files, prices = loadPrices()) {
     };
   });
 }
-function scanClaude(state) {
+function scanClaude(state, opts) {
   // the active login now is a known point; the switch log fills in the rest
   let active = null;
   try { active = activeSlot(); } catch { /* no store */ }
@@ -158,49 +260,49 @@ function scanClaude(state) {
   let n = 0;
   for (const root of claudeRoots()) {
     for (const file of jsonlFiles(root.dir)) {
-      const got = newLines(state, file);
-      if (!got) continue;
-      const seen = new Set(got.rec.seen || []);
-      for (const line of got.lines) {
-        const m = claudeMessage(line);
-        if (!m || (m.key !== ':' && seen.has(m.key))) continue;   // one message is written once per content block
-        seen.add(m.key);
-        add(state, m.ts, 'claude', root.slot ?? slotAt(m.ts), m.model, m.u);
-        n++;
+      let rec = null, seen = null;
+      for (const chunk of newLines(state, file, opts)) {
+        if (!rec) { rec = chunk.rec; seen = new Set(rec.seen || []); }
+        for (const line of chunk.lines) {
+          const m = claudeMessage(line);
+          if (!m || (m.key !== ':' && seen.has(m.key))) continue;   // one message is written once per content block
+          seen.add(m.key);
+          add(state, m.ts, 'claude', root.slot ?? slotAt(m.ts), m.model, m.u);
+          n++;
+        }
       }
-      got.rec.seen = [...seen].slice(-DEDUPE_KEEP);
+      if (rec) rec.seen = [...seen].slice(-DEDUPE_KEEP);
     }
   }
   return n;
 }
 
 // ── Codex ──
-function scanCodex(state) {
+function scanCodex(state, opts) {
   let n = 0;
   for (const dir of ['sessions', 'archived_sessions']) {
     for (const file of jsonlFiles(path.join(CODEX_HOME, dir))) {
-      const got = newLines(state, file);
-      if (!got) continue;
-      const rec = got.rec;
-      for (const line of got.lines) {
-        const isCtx = line.includes('"turn_context"'), isTok = line.includes('"token_count"');
-        if (!isCtx && !isTok) continue;
-        let d; try { d = JSON.parse(line); } catch { continue; }
-        const p = d?.payload;
-        if (d?.type === 'turn_context' && p?.model) { rec.model = p.model; continue; }
-        const t = p?.type === 'token_count' ? p.info?.total_token_usage : null;
-        if (!t) continue;
-        const cur = { i: t.input_tokens || 0, c: t.cached_input_tokens || 0, o: t.output_tokens || 0, r: t.reasoning_output_tokens || 0 };
-        const prev = rec.tot || { i: 0, c: 0, o: 0, r: 0 };
-        const restarted = cur.i < prev.i || cur.o < prev.o;
-        const base = restarted ? { i: 0, c: 0, o: 0, r: 0 } : prev;
-        const di = cur.i - base.i, dc = Math.max(0, cur.c - base.c), dout = cur.o - base.o, dr = Math.max(0, cur.r - base.r);
-        rec.tot = cur;
-        if (di <= 0 && dout <= 0) continue;   // a repeated snapshot
-        add(state, Date.parse(d.timestamp) || Date.now(), 'codex', 'codex', rec.model || '?', {
-          in: Math.max(0, di - dc), cacheRead: dc, out: Math.max(0, dout), reasoning: dr, calls: 1,
-        });
-        n++;
+      for (const { rec, lines } of newLines(state, file, opts)) {
+        for (const line of lines) {
+          const isCtx = line.includes('"turn_context"'), isTok = line.includes('"token_count"');
+          if (!isCtx && !isTok) continue;
+          let d; try { d = JSON.parse(line); } catch { continue; }
+          const p = d?.payload;
+          if (d?.type === 'turn_context' && p?.model) { rec.model = p.model; continue; }
+          const t = p?.type === 'token_count' ? p.info?.total_token_usage : null;
+          if (!t) continue;
+          const cur = { i: t.input_tokens || 0, c: t.cached_input_tokens || 0, o: t.output_tokens || 0, r: t.reasoning_output_tokens || 0 };
+          const prev = rec.tot || { i: 0, c: 0, o: 0, r: 0 };
+          const restarted = cur.i < prev.i || cur.o < prev.o;
+          const base = restarted ? { i: 0, c: 0, o: 0, r: 0 } : prev;
+          const di = cur.i - base.i, dc = Math.max(0, cur.c - base.c), dout = cur.o - base.o, dr = Math.max(0, cur.r - base.r);
+          rec.tot = cur;
+          if (di <= 0 && dout <= 0) continue;   // a repeated snapshot
+          add(state, Date.parse(d.timestamp) || Date.now(), 'codex', 'codex', rec.model || '?', {
+            in: Math.max(0, di - dc), cacheRead: dc, out: Math.max(0, dout), reasoning: dr, calls: 1,
+          });
+          n++;
+        }
       }
     }
   }
@@ -239,13 +341,13 @@ function scanJobs(state) {
 }
 
 // One incremental scan under a lock (another scan in progress → skip, read the state).
-export function scan() {
+export function scan(opts = {}) {
   const unlock = dirLock(STATE + '.scan', { staleMs: 10 * 60_000 });
   if (!unlock) return { skipped: 'another scan is running', state: readState() };
   try {
     const state = readState();
     const t0 = Date.now();
-    const counted = { claude: scanClaude(state), codex: scanCodex(state), ...scanJobs(state) };
+    const counted = { claude: scanClaude(state, opts), codex: scanCodex(state, opts), ...scanJobs(state) };
     // drop file records for files that are gone
     for (const f of Object.keys(state.files)) if (!existsSync(f)) delete state.files[f];
     state.scannedAt = Date.now();

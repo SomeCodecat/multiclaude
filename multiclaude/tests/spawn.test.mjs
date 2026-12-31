@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnable } from '../scripts/lib/spawn.mjs';
+import { spawnable, tooLongForWindows } from '../scripts/lib/spawn.mjs';
 
 // What npm 7+ writes (codex.cmd as installed by `npm i -g @openai/codex`), and an older npm's shim.
 const NPM7 = [
@@ -57,4 +57,10 @@ test('everything else passes through unchanged', (t) => {
   const gone = fixture(t, NPM7, { script: false });
   assert.deepEqual(spawnable(gone.bin, ARGS, WIN), [gone.bin, ARGS]);                       // its script is missing
   assert.deepEqual(spawnable(path.join(os.tmpdir(), 'nope', 'x.cmd'), [], WIN)[1], []);     // unreadable shim
+});
+
+test('a command line Windows would refuse is seen before the start: quotes and backslashes count twice', () => {
+  assert.equal(tooLongForWindows('agy.exe', ['--print=' + 'x'.repeat(25_000)]), false);
+  assert.equal(tooLongForWindows('agy.exe', ['--print=' + 'x'.repeat(33_000)]), true);
+  assert.equal(tooLongForWindows('agy.exe', ['--print=' + '"'.repeat(17_000)]), true);
 });

@@ -28,3 +28,8 @@ export function spawnable(bin, args = [], { win = process.platform === 'win32', 
   const local = path.join(dir, 'node.exe');
   return [existsSync(local) ? local : node, [script, ...args]];
 }
+
+// Windows takes 32,767 characters for the whole command line (else: spawn ENAMETOOLONG). Every quote and
+// backslash may be escaped, so it counts twice.
+export const tooLongForWindows = (bin, args) =>
+  [bin, ...args].reduce((n, a) => n + a.length + 3 + (a.match(/["\\]/g)?.length ?? 0), 0) > 32_000;
