@@ -88,7 +88,7 @@ function subagentAdvice() {
   let mode = 'advise';
   try { mode = readFileSync(steerFile, 'utf8').trim(); } catch { /* default */ }
   if (mode === 'off') return '';
-  if (tool === 'Workflow') return "Subagent cost: a workflow node that names no model runs on this chat's model. Give nodes that look up, forward or do mechanical work model: 'haiku', ordinary nodes 'sonnet'.";
+  if (tool === 'Workflow') return "Workflow cost: every node is a Claude model on Claude's quota, this chat's model when it names none. Also with ultracode on, nodes are messengers: model 'haiku' and one `dispatch.mjs auto` command each, so the work goes to the other providers (orchestrate §7). A node does the work itself only when nobody has room.";
   return mode === 'enforce'
     ? 'Subagent cost: this subagent names no model; from a Fable / Mythos / Opus chat it will run on sonnet (a read-only search agent on haiku). Name a model to choose otherwise.'
     : `Subagent cost: this subagent names no model, so it runs on this chat's model. Pass model "haiku" for lookups, searches and mechanical edits, "sonnet" for ordinary work; keep this chat's model only for a task that needs it.`;

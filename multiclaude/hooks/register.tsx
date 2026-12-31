@@ -169,6 +169,7 @@ export const register: Register = on => {
     ])
     const probe = full.text.replaceAll('${CLAUDE_PLUGIN_ROOT}', root)
     const skill = (await $.fs.read(`${root}/skills/orchestrate/SKILL.md`))
+      .replaceAll('\r\n', '\n')   // a checkout on Windows
       .replace(/^---\n[\s\S]*?\n---\n/, '')
       .replaceAll('${CLAUDE_PLUGIN_ROOT}', root)
       .trim()
@@ -176,7 +177,7 @@ export const register: Register = on => {
     try { const m = await $.session.messages(); underWay = Array.isArray(m) && m.some(x => x.role === 'assistant') } catch { /* no transcript to read */ }
     const intro = 'The person switched orchestration on with /multiclaude:orchestrate. From now on, for the rest of this session, follow the orchestrate rules below. ' +
       'Delegating is the default and needs no confirmation: do not ask whether to delegate, which delegate to use or whether to split — name the kind of work, dispatch and report (§1–§2). ' +
-      "Only the Workflow question of §7 is still asked. §0 is already done: the probe block below is this session's result — do not run the probe again." +
+      "Only the Workflow question of §7 is still asked, and not with ultracode on. §0 is already done: the probe block below is this session's result — do not run the probe again." +
       (underWay ? " This covers the work already under way in this conversation: when the person's next message continues it, split what is left across the delegates and dispatch it without asking first." : '')
     return {
       isTextDisplayOnly: true,   // the person's card; `context` is what the model reads
@@ -202,7 +203,7 @@ export const register: Register = on => {
     setActor(id, { kind: 'subagent', parent: actorOf((e as { agentId?: string }).agentId) ?? 'main', label: row.label, model: row.model, state: 'thinking', detail: row.brief ?? '', ended: null }, $)
     // A pi shadow beside it (setting 8) — not beside a driver that only forwards to a delegate: that job gets its own.
     const type = row.agentType ?? ''
-    if (shadowsOn() && run.piReady === true && e.prompt && !shadowedOnce.has(id) && !NO_SHADOW.test(type) && !/^(agy|codex|pi|vibe):/.test(row.label)) {
+    if (shadowsOn() && run.piReady === true && e.prompt && !shadowedOnce.has(id) && !NO_SHADOW.test(type) && !/^(auto|agy|codex|pi|vibe):/.test(row.label)) {
       shadowedOnce.add(id)
       // The chat's project dir, named: the snap and the runner must not depend on the module's own cwd.
       const sid = await enqueueShadow($, { of: id, prompt: String(e.prompt), label: row.label, edit: !READ_ONLY_AGENT.test(type), cwd: run.myProject || undefined, asOf: Date.now() }).catch(() => null)

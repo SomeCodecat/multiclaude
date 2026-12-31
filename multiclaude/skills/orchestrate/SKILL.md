@@ -1,6 +1,6 @@
 ---
 name: orchestrate
-description: Use at the start of any substantive task (implementation, review, research, analysis, heavy reasoning) to route work to Codex, AGY and Vibe before spending Claude Code's own tokens. Claude acts as orchestrator - dispatch, verify with mechanical gates, synthesize.
+description: Use at the start of any substantive task (implementation, review, research, analysis, heavy reasoning), also when ultracode is on, to route work to Codex, AGY and Vibe before spending Claude Code's own tokens. Claude acts as orchestrator - dispatch, verify with mechanical gates, synthesize.
 ---
 
 # Orchestrate
@@ -93,15 +93,13 @@ A conversation resumed after a plugin update can show an older `dispatch` (witho
 as described here; if it is refused, use the runner and tell the person that a new conversation has the current tools:
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/routing.mjs" pick feature --edit     # who: the first entry of "order"
-# <mode>, always one of the two:
-#   it edits: --edit --worktree --from-tree      (Codex: --worktree --from-tree)
-#   it reads: nothing                            (Codex: --sandbox read-only, else it may write)
-node "${CLAUDE_PLUGIN_ROOT}/scripts/dispatch.mjs" <provider> --model <id> --effort <e> <mode> \
-    --work feature --auto --job auto --label "<short task>" --out /tmp/mc_<name>.md <<'MC_TASK'
+node "${CLAUDE_PLUGIN_ROOT}/scripts/dispatch.mjs" auto --work feature --edit --timeout 1800 --label "<short task>" --out /tmp/mc_<name>.md <<'MC_TASK'
 <task text>
 MC_TASK
 ```
+
+`auto` chooses and hands over like the tool. Without `--edit` the job only reads; with it, it works in its own worktree
+(§4). `--sensitive` and `--review-of <job>` as above. `--timeout` is the limit for everything, in seconds (570 without it).
 
 Run it with `run_in_background: true` and read only the `--out` file at the end. This is also the way for batches
 from a script. The agents `multiclaude:mc-codex`, `mc-agy` and `mc-vibe` do the same through a Haiku driver, for
@@ -168,7 +166,7 @@ grades decide who gets this kind of work next. Not graded: a job refused for quo
   a wallet with the first.
 - **A batch has to fit.** The line says how many more jobs fit the 5-hour window (`~8 more jobs fit`): start no more than
   that on one provider and give the rest to another. A job that no longer fits beside the running ones is refused with
-  `room=no`; nothing was started. A script that starts a batch asks `routing.mjs pick` per job.
+  `room=no`; nothing was started. A script starts its jobs with `dispatch.mjs auto`, which chooses anew for each one.
 - Several Claude accounts are one wallet; the line shows the pool. Switch accounts only when the person asks:
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/accounts.mjs" switch [id]`. That moves the login of every running chat, so say
   which account is active now.
@@ -186,22 +184,47 @@ worktrees. Only what needs another job's result waits for it.
 
 **Three or more independent parts, or a pipeline (find → fix → check):** a Workflow can drive it. It needs the person's
 yes: ask one question, with the rough number of jobs, against plain parallel dispatches. Never start one unasked.
+With ultracode on that yes is given (below).
 
-- A node is a Haiku driver with one command and no `schema`, no Read or Edit, no task-shaped prompt; otherwise the
-  driver does the work itself on Claude's quota.
+A node is a **messenger**: a Haiku driver with one command, and no `schema`, no Read or Edit, no task-shaped prompt.
+Otherwise the driver does the work itself on Claude's quota.
 
-  ```js
-  agent(`Run exactly this one Bash command in the foreground and return its complete output, stdout and stderr:
-  node "${PLUGIN_ROOT}/scripts/dispatch.mjs" ${provider} --model ${model} ${provider === 'codex' ? '--sandbox read-only ' : ''}--work review --auto --job auto --label "${it.id}" <<'MC_TASK'
-  ${it.task}
-  MC_TASK`, { model: 'haiku', effort: 'low', label: `${provider}:${model}:${it.id}` })
-  ```
+```js
+const send = (work, id, task, more = '') => agent(`Run exactly this one Bash command in the foreground, with the Bash timeout 600000, and return its complete output, stdout and stderr:
+node "${PLUGIN_ROOT}/scripts/dispatch.mjs" auto --work ${work} ${more} --quiet --label '${id}' <<'MC_TASK'
+${task.replaceAll('MC_TASK', 'MC-TASK')}
+MC_TASK`, { model: 'haiku', effort: 'low', label: `auto:${work}:${id}` })
+const done = (out) => /^\[dispatch (codex|agy|vibe) .*\bstatus=SUCCESS\b/m.test(out || '')
+const nobody = (out) => /^\[dispatch auto .*\bstatus=NOBODY\b/m.test(out || '')
+const jobId = (out) => /^dispatch: job id (\S+)/m.exec(out || '')?.[1]
+```
 
-  Provider and model per node come from `routing.mjs pick <kind>` (run it in the main chat; spread the nodes over the
-  entries of `order`). `PLUGIN_ROOT` is the value of `${CLAUDE_PLUGIN_ROOT}` here. The `dispatch` tool does not work in a
-  node: it wakes the main chat.
-- Edit nodes need `isolation: 'worktree'` or files that do not overlap.
-- Your own subagents, where you do need them: name a small model for lookups and mechanical work.
+- `PLUGIN_ROOT` is the value of `${CLAUDE_PLUGIN_ROOT}` here. `id`: letters, digits, spaces and dashes, another one for
+  each node. The `dispatch` tool does not work in a node: it wakes the main chat.
+- `more`: `--edit` for a builder (its own worktree; take the changes over one by one afterwards, §4), `--sensitive`,
+  `--review-of ${jobId(out)}` for a check, `--cd <folder>`.
+- No `done()` means the job failed (§3), whatever the text says. Need structured results? Ask for a JSON block at the end
+  of the task and parse it in the script.
+- A node has about nine minutes. Split what takes longer, or send it with the `dispatch` tool.
+
+### Ultracode
+
+Ultracode is this skill with Claude's own agents: it wants a Workflow for every substantive task, and each of its agents
+is a Claude model on Claude's quota, on this chat's model when the node names none. So, when it is on or the person asks
+for it (with delegation off, §0, none of this applies):
+
+1. **It is the yes of this section.** Start the workflow without asking. What §1 keeps with you stays with you.
+2. **Its agents are messengers.** Finder, builder, verifier, judge: every one is a `send()`, and there are no subagents
+   of your own beside them. "Be exhaustive" and "tokens do not matter" mean more jobs at the providers, never Claude
+   nodes that do the work.
+3. **A check goes to another provider** than the writer: `--review-of`.
+4. **Not more jobs at once than fit** by the wallet line; the rest is the next round. Vibe's line has only the month:
+   count its jobs against that.
+5. **A Claude node does the work itself only** when `nobody(out)` says so, for that one job: `model: 'haiku'` for
+   lookups, `'sonnet'` for the rest. Tell the person once. A failed job is no reason: send it again, smaller.
+6. You read the results, check them (§3), grade each job and put it together.
+
+Without ultracode, for the subagents you do need: name a small model for lookups and mechanical work.
 
 ## 8. Waiting
 

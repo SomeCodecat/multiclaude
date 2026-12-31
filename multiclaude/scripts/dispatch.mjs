@@ -5,6 +5,7 @@
 // "succeed" by printing a model picker (agy exits 0 on that) or bill the wrong
 // wallet silently.
 //
+//   node dispatch.mjs auto  --work <kind> [--edit] [--sensitive] [--review-of <job>] [--timeout S] …   (lib/auto.mjs: the plugin chooses who)
 //   node dispatch.mjs agy   --model <id> [--effort e] [--edit] [--timeout S] [--out F] [--cd D] [--quiet]
 //   node dispatch.mjs codex --model <id> [--effort e] [--sandbox M] [--timeout S] [--out F] [--cd D] [--quiet]
 //   node dispatch.mjs vibe [--model <tier|id>] [--effort e] [--edit] [--max-tokens N] [--timeout S] …
@@ -112,7 +113,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { run, which, nfmt } from './lib/mc.mjs';
 import { cacheDir } from './lib/dirs.mjs';
-import { appendCapped, publish, readJson, readJsonl } from './lib/files.mjs';
+import { appendCapped, flushed, publish, readJson, readJsonl } from './lib/files.mjs';
 import { untilUtc, usd } from './lib/format.mjs';
 import { spawnable, tooLongForWindows } from './lib/spawn.mjs';
 import { codexCatalog, codexCurrent, isCodexModel, agyModels, agyModelsFailure, agyDownText, isAgyModel, EFFORT_ORDER } from './lib/models.mjs';
@@ -267,9 +268,15 @@ if (argv[0] === '--take' || argv[0] === '--drop') {   // an automatic edit job's
   const r = closeWorktree(path.join(JOBS_DIR, `${String(argv[1] || '').replace(/[^A-Za-z0-9_.-]+/g, '_')}.json`), argv[0] === '--take');
   (r.ok ? process.stdout : process.stderr).write(r.text + '\n'); process.exit(r.ok ? 0 : 1);
 }
+if (argv[0] === 'auto') {   // the plugin chooses who does it and hands it on when refused: for a caller without the dispatch tool
+  const { runAuto } = await import('./lib/auto.mjs');
+  const code = await runAuto(argv.slice(1), { runner: fileURLToPath(import.meta.url), prompt: () => (process.stdin.isTTY ? '' : readFileSync(0, 'utf8')) });
+  await flushed();
+  process.exit(code);
+}
 const which_ = argv.shift();
 if (!['agy', 'codex', 'pi', 'vibe'].includes(which_)) {
-  err('usage: dispatch.mjs <agy|codex|pi|vibe> --model <id> [--effort e] [--edit] [--sandbox M] [--timeout S] [--out F] [--cd D] [--quiet] [--prompt-file F | -- prompt…]');
+  err('usage: dispatch.mjs auto --work <kind> [--edit] [--sensitive] [--review-of <job>] [--timeout S] | <agy|codex|pi|vibe> --model <id> [--effort e] [--edit] [--sandbox M] [--timeout S] [--out F] [--cd D] [--quiet] [--prompt-file F | -- prompt…]');
   process.exit(2);
 }
 // The pi add-on is loaded for a pi run only.

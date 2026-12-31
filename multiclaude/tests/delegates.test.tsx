@@ -363,7 +363,7 @@ test('clear finished keeps a runner job file from folding the row back in', asyn
 })
 
 const ORCHESTRATE_ON = 'Orchestration is on for this chat (no model turn spent): your next message is routed to the delegates.'
-const ORCHESTRATE_INTRO = "The person switched orchestration on with /multiclaude:orchestrate. From now on, for the rest of this session, follow the orchestrate rules below. Delegating is the default and needs no confirmation: do not ask whether to delegate, which delegate to use or whether to split — name the kind of work, dispatch and report (§1–§2). Only the Workflow question of §7 is still asked. §0 is already done: the probe block below is this session's result — do not run the probe again."
+const ORCHESTRATE_INTRO = "The person switched orchestration on with /multiclaude:orchestrate. From now on, for the rest of this session, follow the orchestrate rules below. Delegating is the default and needs no confirmation: do not ask whether to delegate, which delegate to use or whether to split — name the kind of work, dispatch and report (§1–§2). Only the Workflow question of §7 is still asked, and not with ultracode on. §0 is already done: the probe block below is this session's result — do not run the probe again."
 
 test('bare /multiclaude:orchestrate shows the card and keeps the full probe and rules in context', async ($, on) => {
   const opened: string[] = []

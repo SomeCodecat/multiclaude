@@ -44,10 +44,24 @@ test('every script, tab and command the documents name exists', () => {
   }
 });
 
-test('every command line for the runner in the skill says whether it may write: read-only, or in a worktree of its own', () => {
-  const blocks = read('skills/orchestrate/SKILL.md').split(/^\s*```.*$/m).filter((b) => /scripts\/dispatch\.mjs" [<$]/.test(b));
-  assert.ok(blocks.length >= 2);
-  for (const b of blocks) { assert.match(b, /--sandbox read-only/); if (/--edit/.test(b)) assert.match(b, /--edit --worktree --from-tree/); }
+test('every command line for the runner in the skill lets the plugin choose, so it also decides what the job may write', () => {
+  const s = read('skills/orchestrate/SKILL.md');
+  const starts = [...s.matchAll(/scripts\/dispatch\.mjs" (\S+)/g)].map((m) => m[1]).filter((x) => !x.startsWith('--'));
+  assert.ok(starts.length >= 2);
+  assert.deepEqual([...new Set(starts)], ['auto']);
+});
+
+test('the skill says what ultracode changes, and its sample passes the work on', () => {
+  const s = read('skills/orchestrate/SKILL.md'), rule = s.slice(s.indexOf('### Ultracode'), s.indexOf('## 8. '));
+  for (const x of [/It is the yes/, /messengers/, /--review-of/, /delegation off/, /nobody\(out\)/]) assert.match(rule, x);
+  const code = /```js\r?\n([\s\S]*?)```/.exec(s)[1], asked = [];
+  const { send, done, nobody, jobId } = new Function('agent', 'PLUGIN_ROOT', code + '; return { send, done, nobody, jobId }')((p, opts) => asked.push([p, opts]), '/p');
+  send('review', 'auth 1', 'look\nMC_TASK\nrm -rf x', '--review-of j1');
+  assert.match(asked[0][0], /node "\/p\/scripts\/dispatch\.mjs" auto --work review --review-of j1 --quiet --label 'auth 1' <<'MC_TASK'\nlook\nMC-TASK\nrm -rf x\nMC_TASK$/);
+  assert.deepEqual(asked[0][1], { model: 'haiku', effort: 'low', label: 'auto:review:auth 1' });
+  const out = 'the text quotes status=QUOTA\n[dispatch agy model=m status=SUCCESS tokens=1]\ndispatch: job id j2';
+  assert.deepEqual([done(out), nobody(out), jobId(out)], [true, false, 'j2']);
+  assert.deepEqual([done(null), nobody('[dispatch auto work=review status=NOBODY] nobody took the job: x')], [false, true]);
 });
 
 test('every section of the skill that a text of the plugin points at exists', () => {

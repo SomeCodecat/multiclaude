@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const script = fileURLToPath(new URL('../scripts/usage-snapshot.mjs', import.meta.url));
 const advise = `Subagent cost: this subagent names no model, so it runs on this chat's model. Pass model "haiku" for lookups, searches and mechanical edits, "sonnet" for ordinary work; keep this chat's model only for a task that needs it.`;
 const enforce = 'Subagent cost: this subagent names no model; from a Fable / Mythos / Opus chat it will run on sonnet (a read-only search agent on haiku). Name a model to choose otherwise.';
-const workflow = "Subagent cost: a workflow node that names no model runs on this chat's model. Give nodes that look up, forward or do mechanical work model: 'haiku', ordinary nodes 'sonnet'.";
+const workflow = "Workflow cost: every node is a Claude model on Claude's quota, this chat's model when it names none. Also with ultracode on, nodes are messengers: model 'haiku' and one `dispatch.mjs auto` command each, so the work goes to the other providers (orchestrate §7). A node does the work itself only when nobody has room.";
 
 function fixture(t) {
   const home = mkdtempSync(path.join(os.tmpdir(), 'mc-snapshot-'));
