@@ -36,7 +36,8 @@ function world(t) {
   const go = (args, runs = {}, more = {}, input = 'the task') => spawnSync(process.execPath, argv(args), { input, encoding: 'utf8', env: env(runs, more), timeout: 60_000 });
   const seen = () => readFileSync(seenFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
   const later = (args) => { const p = spawn(process.execPath, argv(args), { env: env({}), stdio: ['pipe', 'ignore', 'ignore'] }); p.stdin.end('x'); return new Promise((r) => p.on('close', r)); };
-  return { dir, go, seen, later, runs: () => seen().filter((x) => x.run).map((x) => x.run) };
+  const open = (args, runs) => { const p = spawn(process.execPath, argv(args), { env: env(runs), stdio: ['pipe', 'ignore', 'pipe'] }); p.stdin.end('x'); return p; };
+  return { dir, go, seen, later, open, runs: () => seen().filter((x) => x.run).map((x) => x.run) };
 }
 const has = (a, k) => (a.includes(k) ? a[a.indexOf(k) + 1] : undefined);
 
@@ -156,4 +157,27 @@ test('the refused job says where it went on', (t) => {
   w.go(['--work', 'small', '--job', 'a1'], { codex: 'CAPACITY|' });
   const j = JSON.parse(readFileSync(path.join(jobs, 'a1.json'), 'utf8'));
   assert.deepEqual([j.movedTo, j.step], ['a1-2', 'Codex: overloaded: moved to AGY (a1-2)']);
+});
+
+test('stopped while the next provider is chosen: nothing more starts, and the line names the job that ran', { skip: process.platform === 'win32' }, async (t) => {
+  const w = world(t), file = path.join(w.dir, 'routing.mjs');
+  writeFileSync(file, "if (process.argv.includes('--not')) await new Promise((r) => setTimeout(r, 1500));\n" + readFileSync(file, 'utf8').replace(/^(import .*)$/m, '$1'));
+  const p = w.open(['--work', 'small', '--job', 'a1'], { codex: 'CAPACITY|' });
+  let err = ''; p.stderr.on('data', (d) => { err += d; if (/so the job goes to the next provider/.test(d)) setTimeout(() => p.kill('SIGTERM'), 500); });
+  assert.equal(await new Promise((r) => p.on('close', r)), 130);
+  assert.match(err, /status=CANCELLED\] stopped before AGY started\ndispatch: job id a1 status=CANCELLED\n$/);
+  assert.equal(w.runs().length, 1);
+});
+
+test('the last line names the outcome also when the choice itself fails, and an id cannot leave the jobs folder', (t) => {
+  const w = world(t), jobs = path.join(w.dir, 'cache', 'multiclaude', 'jobs');
+  mkdirSync(jobs, { recursive: true });
+  assert.match(w.go(['--work', 'small', '--job', '../../x y']).stderr, /\ndispatch: job id \.\._\.\._x_y status=SUCCESS\n$/);
+  // refused by all: the file of the last one says that nobody goes on
+  writeFileSync(path.join(jobs, 'n1-3.json'), JSON.stringify({ id: 'n1-3', status: 'failed' }));
+  w.go(['--work', 'small', '--job', 'n1'], { codex: 'CAPACITY|', agy: 'CAPACITY|', vibe: 'CAPACITY|' });
+  assert.equal(JSON.parse(readFileSync(path.join(jobs, 'n1-3.json'), 'utf8')).moving, 0);
+  writeFileSync(path.join(w.dir, 'routing.mjs'), 'process.exit(1)');
+  const r = w.go(['--work', 'small']);
+  assert.deepEqual([r.status, /\ndispatch: job id - status=FAILED\n$/.test(r.stderr)], [1, true], r.stderr);
 });

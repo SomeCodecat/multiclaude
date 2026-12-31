@@ -69,6 +69,9 @@ export function appendCapped(p, line, { maxBytes = Infinity, mode = 0o600 } = {}
   appendFileSync(p, line.replace(/\n+$/, '') + '\n', { mode });
 }
 
+/** A job id as it is used in file names. */
+export const safeId = (id) => String(id ?? '').replace(/[^A-Za-z0-9_.-]+/g, '_');
+
 /** Take the lock directory `dir`. Returns the function that gives it back, or null while another
  *  process holds it (after waiting `waitMs`). One older than `staleMs` belongs to a dead process. */
 export function dirLock(dir, { staleMs = 60_000, waitMs = 0 } = {}) {

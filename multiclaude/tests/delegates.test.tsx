@@ -1065,6 +1065,63 @@ test('the Results tab shows each model from scorecard.mjs --json; p changes the 
   expect(ran.filter(a => /scorecard\.mjs$/.test(a[1] ?? '')).map(a => a[2])).toEqual(['7d', '30d'])
   await ui.unmount()
 })
+test('a job that ends while the chat works is told between its tool calls, several at once, and not again when it was read', async ($, on) => {
+  ENGINE(on)
+  const sent: { text: string }[] = []   // (a hook always sees `wait: false` on a plugin's prompt)
+  on('prompt.submit', (_, e) => { sent.push(e as never); return { text: e.text } })
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  const release: Record<string, () => void> = {}
+  on('process.spawn', async function* (_, e) {
+    const id = e.argv[e.argv.indexOf('--job') + 1]!
+    await new Promise<void>(r => { release[e.argv[e.argv.indexOf('--label') + 1]!] = r })
+    yield { stream: 'stdout' as const, text: `The answer about ${id} is a line of its own.\n` }
+    yield { stream: 'stderr' as const, text: '[dispatch codex model=gpt-test status=SUCCESS tokens=1]\n' }
+    return { value: { code: 0, signal: null } }
+  })
+  let read = ''
+  on('tool.call', () => ({ result: read }) as never)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const job = async (label: string) => String((await $.tool.call({ tool: 'mcp__multiclaude__dispatch', delegate: 'codex', model: 'gpt-test', prompt: 'do it', label } as never) as { result?: string }).result).match(/dispatched job ([\w-]+)/)![1]!
+  const ends = async (label: string) => { await until(() => !!release[label]); release[label]!(); await new Promise(r => setTimeout(r, 60)) }
+
+  // at rest: at once, as a turn of its own
+  const a = await job('a'); await ends('a')
+  expect(sent.length).toBe(1)
+  expect(sent[0]!.text).toMatch(new RegExp(`The answer about ${a} is`))
+
+  // at work: two that end wait for the next tool call's end, and enter the turn in one message
+  await $.turn.start({ text: 'hi', turnId: 'x' } as never)
+  const b = await job('b'), c = await job('c')
+  await ends('b'); await ends('c')
+  expect(sent.length).toBe(1)
+  read = 'nothing about it'
+  await $.tool.call({ tool: 'Bash', command: 'ls' } as never)
+  await until(() => sent.length > 1)
+  expect(sent.length).toBe(2)
+  expect(sent[1]!.text).toMatch(/^2 messages from your jobs:/)
+  for (const id of [b, c]) expect(sent[1]!.text).toMatch(new RegExp(`The answer about ${id} is`))
+
+  // read from its file by that very tool call: only what is still asked
+  const d = await job('d'); await ends('d')
+  read = `   1\tThe answer about ${d} is a line of its own.`
+  await $.tool.call({ tool: 'Read', file_path: `/jobs/${d}.md` } as never)
+  await until(() => sent.length > 2)
+  expect(sent[2]!.text).toMatch(/you have read its answer already[\s\S]*dispatch_grade/)
+  expect(sent[2]!.text).not.toMatch(/The answer about/)
+
+  // seen with dispatch_status, which says what is asked: no message at all
+  const f = await job('f'); await ends('f')
+  const shown = String((await $.tool.call({ tool: 'mcp__multiclaude__dispatch_status', id: f } as never) as { result?: string }).result)
+  expect(shown).toMatch(/dispatch_grade[\s\S]*The answer about/)
+  // what is still waiting at the end of the turn comes then
+  const g = await job('g'); await ends('g')
+  expect(sent.length).toBe(3)
+  await $.turn.complete({ answer: 'ok', durationMs: 1, isAborted: false, turnId: 'x', reason: 'answer' } as never)
+  await until(() => sent.length > 3)
+  expect(sent.length).toBe(4)
+  expect(sent[3]!.text).toMatch(new RegExp(`^dispatch job ${g} `))
+})
 
 // ── shadows (setting 8): a pi run beside every agent, for the record only ──
 const SHADOW_ENGINE = (on: Parameters<Parameters<typeof test>[1]>[1], o: { stored?: Record<string, unknown>; ready?: boolean; review?: string; clock?: boolean; pi?: boolean; switchedOn?: boolean; delegation?: boolean; pick?: string } = {}) => {

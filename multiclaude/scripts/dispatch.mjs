@@ -113,7 +113,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { run, which, nfmt } from './lib/mc.mjs';
 import { cacheDir } from './lib/dirs.mjs';
-import { appendCapped, flushed, publish, readJson, readJsonl } from './lib/files.mjs';
+import { appendCapped, flushed, publish, readJson, readJsonl, safeId } from './lib/files.mjs';
 import { untilUtc, usd } from './lib/format.mjs';
 import { spawnable, tooLongForWindows } from './lib/spawn.mjs';
 import { codexCatalog, codexCurrent, isCodexModel, agyModels, agyModelsFailure, agyDownText, isAgyModel, EFFORT_ORDER } from './lib/models.mjs';
@@ -241,18 +241,18 @@ const QUOTA_RE = /usage limit|rate.?limit|quota|RESOURCE_EXHAUSTED|\b429\b|too m
 const argv = process.argv.slice(2);
 if (argv[0] === '--jobs-dir') { process.stdout.write(JOBS_DIR + '\n'); process.exit(0); }
 if (argv[0] === '--extend') {   // --extend <job id> <seconds>: the running runner picks it up within 2 s
-  const id = String(argv[1] || '').replace(/[^A-Za-z0-9_.-]+/g, '_'), sec = Math.round(+argv[2]);
+  const id = safeId(argv[1]), sec = Math.round(+argv[2]);
   if (!id || !(sec > 0)) { process.stderr.write('usage: dispatch.mjs --extend <job id> <seconds>\n'); process.exit(2); }
   try { mkdirSync(JOBS_DIR, { recursive: true }); writeFileSync(path.join(JOBS_DIR, `${id}.extend`), String(sec)); }
   catch (e) { process.stderr.write(`dispatch: ${e.message}\n`); process.exit(1); }
   process.stdout.write(`job ${id}: +${sec}s requested\n`); process.exit(0);
 }
 if (argv[0] === '--cancel') {   // --cancel <job id>: the running runner picks it up within 2 s and ends as CANCELLED
-  let id = String(argv[1] || '').replace(/[^A-Za-z0-9_.-]+/g, '_');
+  let id = safeId(argv[1]);
   if (!id) { process.stderr.write('usage: dispatch.mjs --cancel <job id>\n'); process.exit(2); }
   let job = readJson(path.join(JOBS_DIR, `${id}.json`));
   // Another provider took it over: the job goes on under a new id.
-  for (let i = 0, to; i < 4 && job?.movedTo && (to = readJson(path.join(JOBS_DIR, `${job.movedTo}.json`))); i++) { id = job.movedTo; job = to; }
+  for (let i = 0, to; i < 4 && job?.movedTo && (to = readJson(path.join(JOBS_DIR, `${safeId(job.movedTo)}.json`))); i++) { id = safeId(job.movedTo); job = to; }
   if (!job) { process.stderr.write(`dispatch: no job ${id} under ${JOBS_DIR}\n`); process.exit(1); }
   if (job.status !== 'running') { process.stdout.write(`job ${id} is ${job.status} — nothing to cancel\n`); process.exit(0); }
   // Its runner is gone without a final status (killed where a kill is not a signal — Windows —, a crash,
@@ -270,11 +270,11 @@ if (argv[0] === '--cancel') {   // --cancel <job id>: the running runner picks i
   process.stdout.write(`job ${id}: cancel requested — the runner stops the delegate within 2 s\n`); process.exit(0);
 }
 if (argv[0] === '--take' || argv[0] === '--drop') {   // an automatic edit job's worktree: bring its changes into the checkout, or throw them away
-  const r = closeWorktree(path.join(JOBS_DIR, `${String(argv[1] || '').replace(/[^A-Za-z0-9_.-]+/g, '_')}.json`), argv[0] === '--take');
+  const r = closeWorktree(path.join(JOBS_DIR, `${safeId(argv[1])}.json`), argv[0] === '--take');
   (r.ok ? process.stdout : process.stderr).write(r.text + '\n'); process.exit(r.ok ? 0 : 1);
 }
 if (argv[0] === '--delete') {   // --delete <job id>|finished [--transcripts] [--anyway] [--json]
-  const which = String(argv[1] || '').replace(/[^A-Za-z0-9_.-]+/g, '_'), only = argv.includes('--transcripts') ? 'transcripts' : null;
+  const which = safeId(argv[1]), only = argv.includes('--transcripts') ? 'transcripts' : null;
   if (!which || which.startsWith('-')) { process.stderr.write('usage: dispatch.mjs --delete <job id>|finished [--transcripts] [--anyway]\n'); process.exit(2); }
   // A job file is where the usage of Antigravity, Vibe and pi is counted from: count first, then delete.
   if (!only && !argv.includes('--anyway')) {
@@ -416,7 +416,7 @@ const taskCwd = cwd;   // where the task was given, before a worktree moves the 
 const project = process.env.MC_PROJECT_DIR || process.env.CLAUDE_PROJECT_DIR || taskCwd;
 const timeoutSec = o.timeout || (which_ === 'codex' ? 900 : 600);
 const git = (args, dir = cwd) => spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', windowsHide: true, timeout: 30000 });
-const runId = (o.job && o.job !== 'auto' ? String(o.job) : `j${Date.now().toString(36).slice(-5)}${Math.random().toString(36).slice(2, 5)}`).replace(/[^A-Za-z0-9_.-]+/g, '_');
+const runId = safeId(o.job && o.job !== 'auto' ? o.job : `j${Date.now().toString(36).slice(-5)}${Math.random().toString(36).slice(2, 5)}`);
 let worktreePath = null, worktreeRoot = null;
 let worktreeBase = null, worktreeRepo = null;   // --from-tree: the commit it starts at, and the checkout --take brings the result to
 // A shadow under bwrap sees its worktree AT the real checkout's path (`viewRoot` / `viewCwd`; the live
@@ -501,7 +501,7 @@ if (o.job) {
   jobFiles = { id, json: path.join(JOBS_DIR, `${id}.json`), log: path.join(JOBS_DIR, `${id}.log`), md: path.join(JOBS_DIR, `${id}.md`) };
   try { writeFileSync(jobFiles.log, ''); } catch { /* ignore */ }
   live.transcript = openTranscript(id, { start });
-  jobMeta = { id, delegate: which_, model: o.model, ...vibeFields, effort: o.effort, label: (o.label || live.prompt.replace(/\s+/g, ' ').slice(0, 60)).slice(0, 60), status: 'running', startedAt: start, pid: process.pid, session: process.env.MC_SESSION_ID || process.env.CLAUDE_CODE_SESSION_ID || null, project, cwd, timeout: timeoutSec, step: 'starting…', proof: '', ...(o.shadowOf ? { shadowOf: o.shadowOf } : {}), ...(o.reference ? { reference: true } : {}), ...(o.work ? { work: o.work } : {}), ...(o.auto ? { auto: true } : {}), ...(worktreeBase ? { worktree: worktreePath, base: worktreeBase, repo: worktreeRepo } : {}), ...(o.background ? { background: o.background } : {}), ...(snapError ? { snapError } : {}), ...(o.asOf ? { asOf: o.asOf } : {}) };
+  jobMeta = { id, root: path.dirname(HERE), delegate: which_, model: o.model, ...vibeFields, effort: o.effort, label: (o.label || live.prompt.replace(/\s+/g, ' ').slice(0, 60)).slice(0, 60), status: 'running', startedAt: start, pid: process.pid, session: process.env.MC_SESSION_ID || process.env.CLAUDE_CODE_SESSION_ID || null, project, cwd, timeout: timeoutSec, step: 'starting…', proof: '', ...(o.shadowOf ? { shadowOf: o.shadowOf } : {}), ...(o.reference ? { reference: true } : {}), ...(o.work ? { work: o.work } : {}), ...(o.auto ? { auto: true } : {}), ...(worktreeBase ? { worktree: worktreePath, base: worktreeBase, repo: worktreeRepo } : {}), ...(o.background ? { background: o.background } : {}), ...(snapError ? { snapError } : {}), ...(o.asOf ? { asOf: o.asOf } : {}) };
   jobWrite();
   live.transcript.add('start', { delegate: which_, model: o.model, effort: o.effort, label: jobMeta.label, cwd, task: taskPrompt });
   if (o.job === 'auto') process.stderr.write(`dispatch: job id ${id} (files under ${JOBS_DIR})\n`);
@@ -1118,13 +1118,13 @@ if (which_ === 'vibe') {
       live.transcript.add('think', { text: ev.text.trim() });
     } else if (ev?.type === 'effect') {
       effects++;
-      const d = ev.detail || {}, failed = ev.state?.status === 'failed';
+      const d = ev.detail || {}, failed = ev.state?.status === 'failed' || d.display?.success === false;   // a command with an exit code is "completed" all the same
       if (ev.state?.error?.code === 'tool_denied') refused++;
       const summary = d.display?.summary || d.input?.command || d.input?.filePath || '';
       did(d.toolName, d.input, ev.id);
       const got = ev.state?.output;
       live.transcript.add('out', { id: ev.id, text: ev.state?.error?.message || ev.state?.outputText || (typeof got?.content === 'string' ? got.content : ''), ok: !failed, ms: ev.state?.durationMs || null });
-      progress(`${failed ? '✗' : '⚙'} ${d.toolName || 'tool'} ${preview(summary, 120)}${failed && ev.state.error?.message ? ' — ' + preview(ev.state.error.message, 120) : ''}`, false);
+      progress(`${failed ? '✗' : '⚙'} ${d.toolName || 'tool'} ${preview(summary, 120)}${failed && ev.state?.error?.message ? ' — ' + preview(ev.state.error.message, 120) : ''}`, false);
     }
   });
   child.on('error', (e) => { startFailed = true; errors.push(`could not start vibe: ${e.message}`); });
@@ -1223,6 +1223,7 @@ if (which_ === 'codex') {
       case 'file_change': case 'patch': { const l = (it.changes || it.files || []).map((c) => c.path || c.file || c).filter(Boolean); return `± ${l.length ? l.join(', ') : 'files changed'}`; }
       case 'mcp_tool_call': return `⚙ ${[it.server, it.tool || it.name].filter(Boolean).join('.') || 'tool call'}`;
       case 'web_search': return `⌕ web: ${preview(it.query || '', 80)}`;
+      case 'error': return `⚠ ${preview(it.message || JSON.stringify(it), 200)}`;   // a warning of the CLI: the run goes on
       case 'todo_list': case 'tool_call': return null;   // a tool_call only frames the command inside it
       default: return `· ${it.type}`;
     }
@@ -1230,7 +1231,8 @@ if (which_ === 'codex') {
   // The same step for the transcript, whole. A command was entered when it began.
   const keep = (it) => {
     const T = live.transcript;
-    if (it.type === 'command_execution') T.add('out', { id: it.id, text: it.aggregated_output, ok: !it.exit_code, exit: it.exit_code });
+    if (it.type === 'error') T.add('warn', { text: String(it.message || JSON.stringify(it)) });
+    else if (it.type === 'command_execution') T.add('out', { id: it.id, text: it.aggregated_output, ok: !it.exit_code, exit: it.exit_code });
     else if (it.type === 'reasoning') T.add('think', { text: String(it.text || it.summary || '') });
     else if (it.type === 'file_change' || it.type === 'patch') T.add('do', { verb: 'edit', text: (it.changes || it.files || []).map((c) => c.path || c.file || c).filter(Boolean).join(', ') });
     else if (it.type === 'web_search') did('web_search', { query: it.query });
@@ -1288,7 +1290,8 @@ if (which_ === 'codex') {
     }
     if (code === 0 || code == null) {
       const last = answers.length > 1 ? answers[answers.length - 1].trim() : '';
-      const report = finals.length ? finals.join('\n\n').trim() : last.length >= 200 ? last : answers.length > 1 ? trimNarration(answer) : answer;
+      const final = finals.join('\n\n').trim();
+      const report = final ? final : last.length >= 200 ? last : answers.length > 1 ? trimNarration(answer) : answer;
       if (report !== answer) saveNarration(answer);
       finish({ answer: report, status: 'SUCCESS', ...common, code: 0 });
     }

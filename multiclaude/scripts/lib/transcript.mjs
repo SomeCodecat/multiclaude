@@ -12,7 +12,7 @@
 //   note   text                      the runner's own words: more time, another provider, an error
 //   warn   text                      the CLI's stderr
 //   end    status, text (the proof line)
-import { appendFileSync, mkdirSync } from 'node:fs';
+import { appendFileSync, mkdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { cacheDir } from './dirs.mjs';
 import { scrub } from './scrub.mjs';
@@ -33,7 +33,7 @@ export function openTranscript(id, { start = Date.now(), env = process.env } = {
   if (!id || /^(off|0)$/i.test(env.MULTICLAUDE_TRANSCRIPTS || '')) return { add() {} };
   const file = transcriptFile(id, env);
   let size = 0, full = false;
-  try { mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }); } catch { /* add() finds out */ }
+  try { mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }); size = statSync(file, { throwIfNoEntry: false })?.size ?? 0; } catch { /* add() finds out */ }
   return {
     file,
     add(k, data = {}) {
@@ -41,8 +41,8 @@ export function openTranscript(id, { start = Date.now(), env = process.env } = {
       const e = { t: Date.now() - start, k };
       for (const [key, v] of Object.entries(data)) if (v != null && v !== '') e[key] = typeof v === 'string' ? middleCut(scrub(v)) : v;
       let line = JSON.stringify(e) + '\n';
-      if (!full && size + line.length > MAX_FILE) { full = true; line = JSON.stringify({ t: e.t, k: 'note', text: 'This transcript is full. The job goes on.' }) + '\n' + (k === 'end' ? line : ''); }
-      try { appendFileSync(file, line, { mode: 0o600 }); size += line.length; } catch { /* no transcript */ }
+      if (!full && size + Buffer.byteLength(line) > MAX_FILE) { full = true; line = JSON.stringify({ t: e.t, k: 'note', text: 'This transcript is full. The job goes on.' }) + '\n' + (k === 'end' ? line : ''); }
+      try { appendFileSync(file, line, { mode: 0o600 }); size += Buffer.byteLength(line); } catch { /* no transcript */ }
     },
   };
 }

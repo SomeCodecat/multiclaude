@@ -32,16 +32,18 @@ import { answerOf, cancelJob, extendJob, jobFileStatus, listAllJobs, maybeAutoCl
 import type { DispatchInput } from './dispatch'
 import { ONBOARDED, ONBOARD_TEXT, PERIOD_ORDER, USAGE_VIEW_KEY, autoSwitchTick, noteModel, probeCard, runRouting, runScript, forget, updateUsageView, readAsked } from './loaders'
 import { NO_SHADOW, READ_ONLY_AGENT, autoReview, checkPi, enqueueShadow, recordReference, readAddons, shadowed, shadowedOnce, shadowsOn, structuredOut } from './shadows'
-import { DEFAULT_SETTINGS, SETTINGS_KEY, TAIL_LINES, answers, briefOf, costText, fmtDur, hardKill, isLive, knowChat, logPush, patchJob, queue, readJobs, run, running, summary, syncSettings, syncSteer, syncWalletRows, updateJobs, updateSettings, withCost } from './state'
+import { DEFAULT_SETTINGS, SETTINGS_KEY, TAIL_LINES, answers, briefOf, costText, fmtDur, hardKill, isLive, knowChat, logPush, patchJob, queue, readJobs, run, running, started, summary, syncSettings, syncSteer, syncWalletRows, updateJobs, updateSettings, withCost } from './state'
 import { CANCEL_DESCRIPTION, EXTEND_DESCRIPTION, STATUS_DESCRIPTION, dispatchDescription, gradeDescription, inputSchema } from './tools'
 import { CAUSES, KINDS } from '../scripts/lib/words.mjs'
 import { COMMANDS, COMMAND_FAILED, setupCommand, windowCommand } from './commands'
 import { drawWindow } from './ui/window'
 import { runLater } from './later'
+import { graded, mailTick, takeAsk, toolBegan, toolEnded, turnBegan, turnEnded } from './mail'
 import { refreshShown } from './window'
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
+    turnEnded($)   // a new conversation begins at rest
     run.sessionStartedAt = Date.now()
     await knowChat($)
     run.myProject = typeof e.cwd === 'string' ? e.cwd : ''
@@ -129,6 +131,7 @@ export const register: Register = on => {
     $.clock.every(1000, () => {
       void knowChat($)
       pump($)
+      void mailTick($)
       for (const [id, k] of hardKill) if (Date.now() >= k.at) { hardKill.delete(id); k.kill() }
       if (tick++ % 3 === 0) void scanRunnerJobs($)
       if (Date.now() >= run.autoNextAt) void autoSwitchTick($)
@@ -230,14 +233,22 @@ export const register: Register = on => {
         void patchJob($, id, j => (isLive(j) ? { ...j, step } : { ...j, step, status: 'running', endedAt: undefined }))
       }
     }
+    // The chat's own tool calls: a finished job is told between them (mail.ts).
+    const own = id === undefined
+    let r: Awaited<ReturnType<typeof next>> | undefined
+    if (own) toolBegan()
     // herdr inbox: a question / plan the chat puts to the person (a no-op unless the inbox is on)
     const ib = run.docs.inbox.on && id === undefined
     if (ib) inboxCallStart($, e.tool, e as unknown as Record<string, unknown>)
     // herdr activity: what the chat / this subagent is doing (a no-op while that is off)
     const mid = run.docs.activity.on ? actorOf(id) : undefined
-    if (!mid) { const r = await next(e); if (ib) inboxCallEnd($); return r }
+    if (!mid) {
+      try { r = await next(e) } finally { if (own) toolEnded(e, r, started.keys()) }
+      if (ib) inboxCallEnd($)
+      return r
+    }
     try { const rec = e as unknown as Record<string, unknown>; setActor(mid, { state: toolState(e.tool, rec), detail: stepOf(rec) }, $) } catch { /* the tool runs regardless */ }
-    const r = await next(e)
+    try { r = await next(e) } finally { if (own) toolEnded(e, r, started.keys()) }
     if (ib) inboxCallEnd($)
     try {
       // A foreground helper call returns when the helpers are done; anything else goes back to thinking.
@@ -289,6 +300,7 @@ export const register: Register = on => {
       setActor('main', { state, detail: '', ...(e.usage?.model ? { model: e.usage.model } : {}) }, $)
     }
     // herdr inbox: what the chat answered
+    if (e.agentId === undefined) turnEnded($)
     if (run.docs.inbox.on && e.agentId === undefined) await inboxTurnEnd($, String(e.answer ?? ''), e.isAborted ? 'aborted' : 'reason' in e ? e.reason : 'refusal', e.usage?.model)
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -305,6 +317,7 @@ export const register: Register = on => {
   })
 
   on('turn.start', async ($, e, next) => {
+    if (e.agentId === undefined) turnBegan()
     const r = await next(e)
     const id = run.docs.activity.on ? actorOf(e.agentId) : undefined
     if (id) setActor(id, { state: 'thinking', detail: '', ended: null }, $)
@@ -376,7 +389,7 @@ export const register: Register = on => {
     const recent = transcript.slice(-TAIL_LINES).join('\n')
     if (isLive(j)) return { result: `${head}\n\n— live transcript (last ${Math.min(TAIL_LINES, transcript.length)} of ${transcript.length} lines) —\n${recent || '(nothing yet)'}` }
     const answer = await answerOf($, j)
-    return { result: `${head}\n\n${answer ?? '(answer not available — the job file is gone)'}${j.status !== 'done' && recent ? '\n\n— transcript tail —\n' + recent : ''}` }
+    return { result: `${head}${takeAsk(id)}\n\n${answer ?? '(answer not available — the job file is gone)'}${j.status !== 'done' && recent ? '\n\n— transcript tail —\n' + recent : ''}` }
   }).catch(($, e, next) => (next.called ? next(e) : { deny: `${$.plugin.name}: status lookup failed` }))
 
   on('tool.call', { tool: 'mcp__multiclaude__dispatch_cancel' }, async ($, e) =>
@@ -395,6 +408,7 @@ export const register: Register = on => {
     for (const k of ['gates', 'note', 'vs', 'kind', 'cause'] as const) if (g[k]) argv.push(`--${k}`, String(g[k]).slice(0, 600))
     const r = await $.process.run(argv, { timeoutMs: 20_000 })
     forget($, 'scorecard.mjs')
+    if (r.exitCode === 0) graded(id)
     return { result: (r.exitCode === 0 ? r.stdout : r.stderr || r.stdout).trim() || `scorecard exited ${r.exitCode}` }
   }).catch(($, e, next) => (next.called ? next(e) : { deny: `${$.plugin.name}: grade could not be recorded` }))
 

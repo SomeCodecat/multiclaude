@@ -5,6 +5,7 @@
 //   watch.mjs <job id>                 a job of Codex, Antigravity, Vibe or pi
 //   watch.mjs <…/agent-….jsonl>        a Claude subagent or a Workflow's helper
 //        [--no-follow]                 print what there is and end
+//        [--no-title]                  without the two lines at the top: the window around it says who and what
 //
 // In a terminal it stays open until a key is pressed after the end; piped, it ends with the job.
 // A job another provider took over is followed there. A job from before 3.0, or one whose transcript was
@@ -12,10 +13,10 @@
 import { closeSync, existsSync, openSync, readSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { cacheDir } from './lib/dirs.mjs';
-import { flushed, isMain, mtimeMs, readJson, readText, sleep } from './lib/files.mjs';
+import { flushed, isMain, mtimeMs, readJson, readText, safeId, sleep } from './lib/files.mjs';
 import { claudeEntries, stepOf, transcriptFile } from './lib/transcript.mjs';
 
-const POLL_MS = 300, STAY_MS = 30 * 60_000, SILENT_MS = 10 * 60_000;
+const POLL_MS = 300, STAY_MS = 30 * 60_000, SILENT_MS = 10 * 60_000, MOVE_MS = 120_000;
 const NAMES = { codex: 'Codex', agy: 'Antigravity', vibe: 'Vibe', pi: 'pi', claude: 'Claude' };
 
 // ── reading ──
@@ -57,7 +58,7 @@ export function stepEntries(line) {
 /** A job: { head, read() → entries, state() → { over, ok, say, next } }. */
 export function jobSource(id, env = process.env) {
   const J = path.join(cacheDir(env), 'jobs', id), meta = () => readJson(`${J}.json`);
-  const full = existsSync(transcriptFile(id, env)), lines = tail(full ? transcriptFile(id, env) : `${J}.log`);
+  let full = existsSync(transcriptFile(id, env)), lines = tail(full ? transcriptFile(id, env) : `${J}.log`);
   let j = meta(), answered = false;
   if (!j && !full) return null;
   j ??= {};
@@ -66,6 +67,7 @@ export function jobSource(id, env = process.env) {
     head: { title: j.label || started?.label || id, by: j.delegate || started?.delegate, model: j.model || started?.model, effort: j.effort || started?.effort, cwd: j.project || j.cwd || started?.cwd, task: started?.task, startedAt: j.startedAt,
       note: full ? '' : j.status === 'running' ? '' : 'The full transcript is gone or was never kept. These are the job’s short steps and its answer.' },
     read() {
+      if (!full && existsSync(transcriptFile(id, env))) { full = true; lines = tail(transcriptFile(id, env)); }   // asked for in the moment it began
       const out = lines().flatMap((l) => (full ? [parse(l)].filter((e) => e?.k && e.k !== 'start') : stepEntries(l)));
       if (full || answered || !this.state().over) return out;
       answered = true;
@@ -79,6 +81,8 @@ export function jobSource(id, env = process.env) {
       if (live && j.pid) { try { process.kill(j.pid, 0); } catch (e) { if (e.code !== 'EPERM') return { over: true, ok: false, say: 'Stopped: its process is gone' }; } }
       if (live) return { over: false, since: j.startedAt };
       const word = /\bstatus=([A-Z_]+)/.exec(j.proof || '')?.[1];
+      // Refused, and the next provider is being chosen. A refusal of the last seconds may not say so yet.
+      if (/^(QUOTA|CAPACITY|AUTH)$/.test(word) && !j.movedTo && (j.moving ? Date.now() - j.moving < MOVE_MS : j.moving !== 0 && Date.now() - (j.endedAt ?? 0) < 5000)) return { over: false, moving: true, since: j.startedAt };
       const facts = [j.endedAt && j.startedAt && `after ${took(j.endedAt - j.startedAt)}`].filter(Boolean).join(' ');
       const more = [/\btokens=([\d,.]+)/.exec(j.proof || '')?.[1]?.replace(/$/, ' tokens'), /\bcost(?:≈|=)\$[\d.]+/.exec(j.proof || '')?.[0].replace(/^cost/, '').replace('≈$', '≈ $').replace(/^=/, '')].filter(Boolean);
       const say = j.status === 'done' ? 'Finished' : j.status === 'cancelled' ? 'Stopped by hand' : ENDS[word] || 'Failed';
@@ -120,10 +124,23 @@ const colour = (on) => { const c = (n) => (s) => (on && s ? `\x1b[${n}m${s}\x1b[
 // A tool's output may hold terminal commands (colours, cursor moves, a new window title): none gets through.
 export const plain = (s) => String(s ?? '').replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[P^_X][^\x1b]*(?:\x1b\\)?|\x1b\[[0-?]*[ -/]*[@-~]|\x1b./g, '').replace(/\r\n/g, '\n').replace(/[^\n]*\r(?=[^\n])/g, '').replace(/\t/g, '  ').replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, '');
 const clock = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(s % 60).padStart(2, '0')}`; };
+// Columns on the screen are not characters: Chinese, Japanese, Korean and emoji take two, an accent of its own none.
+const NARROW = /^[\x00-\u02ff\u2010-\u2027\u2190-\u21ff\u2500-\u259f]*$/, WIDE = /^[\u1100-\u115f\u2e80-\ua4cf\ua960-\ua97f\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{1f200}-\u{1f2ff}\u{20000}-\u{3fffd}]|\p{Emoji_Presentation}|\ufe0f/u;
+const signs = new Intl.Segmenter();
+/** How many characters of this line fit into so many columns; a sign is never cut in two. */
+export function fits(s, width) {
+  if (NARROW.test(s)) return Math.min(s.length, width);
+  let used = 0;
+  for (const { segment, index } of signs.segment(s)) {
+    used += WIDE.test(segment) ? 2 : /^[\p{M}\u200b-\u200f]/u.test(segment) ? 0 : 1;
+    if (used > width) return index;
+  }
+  return s.length;
+}
 function wrap(line, width) {
   const out = []; let s = line; const pad = /^\s*/.exec(line)[0].slice(0, 12);
-  while (s.length > width) {
-    let cut = s.lastIndexOf(' ', width); if (cut <= pad.length + width / 3) cut = width;
+  for (let most; (most = fits(s, width)) < s.length;) {
+    let cut = s.lastIndexOf(' ', most); if (cut <= pad.length + most / 3) cut = most;
     out.push(s.slice(0, cut)); s = pad + s.slice(cut).trimStart();
   }
   return [...out, s];
@@ -169,26 +186,28 @@ export function draw(e, { width = 100, color = false, open = new Map(), cwd = ''
   return out;
 }
 
-export function header(h, { width = 100, color = false } = {}) {
+export function header(h, { width = 100, color = false, title = true } = {}) {
   const c = colour(color), by = NAMES[h.by] ?? h.by ?? '';
   const who = [by, h.model, h.effort].filter(Boolean).map(plain).join(' · ');
-  return [c.bold(plain(h.title).replace(/\n/g, ' ')), c.dim([who, h.cwd && plain(h.cwd)].filter(Boolean).join('   ')), c.dim('─'.repeat(Math.max(10, width - 1))),
+  return [...(title ? [c.bold(plain(h.title).replace(/\n/g, ' ')), c.dim([who, h.cwd && plain(h.cwd)].filter(Boolean).join('   ')), c.dim('─'.repeat(Math.max(10, width - 1)))] : []),
     ...(h.note ? wrap(h.note, width - 1).map((l) => c.yellow(l)) : []), ...(h.task ? draw({ k: 'task', text: h.task }, { width, color }) : [])];
 }
 
 // ── the screen ──
 async function main(argv) {
-  const target = argv.find((a) => !a.startsWith('--')), follow = !argv.includes('--no-follow');
-  if (!target || argv.includes('--help')) { process.stderr.write('usage: watch.mjs <job id | transcript of a Claude helper> [--no-follow]\n'); return 2; }
-  const find = (x) => (/\.jsonl$/.test(x) ? claudeSource(path.resolve(x)) : jobSource(x.replace(/[^A-Za-z0-9_.-]+/g, '_')));
+  const target = argv.find((a) => !a.startsWith('--')), follow = !argv.includes('--no-follow'), title = !argv.includes('--no-title');
+  if (!target || argv.includes('--help')) { process.stderr.write('usage: watch.mjs <job id | transcript of a Claude helper> [--no-follow] [--no-title]\n'); return 2; }
+  const find = (x) => (/\.jsonl$/.test(x) ? claudeSource(path.resolve(x)) : jobSource(safeId(x)));
   let src = find(target);
   // Asked for in the moment it starts: give its files a few seconds.
   for (let i = 0; !src && follow && i < 20; i++) { await sleep(500); src = find(target); }
   if (!src) { process.stderr.write(`There is no job ${target} on this machine. Its files may have been deleted.\n`); return 1; }
   const tty = process.stdout.isTTY === true, color = tty && !process.env.NO_COLOR, c = colour(color);
   let quit = false, wake = () => {};
+  if (tty) { process.stdout.write('\x1b[?25l'); process.on('exit', () => process.stdout.write('\x1b[?25h')); for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => process.exit(0)); }
   if (tty && process.stdin.isTTY) { process.stdin.setRawMode(true); process.stdin.resume(); process.stdin.on('data', (d) => { if (over || /^[q\x03\x1b]$/.test(d.toString())) { quit = true; wake(); } }); }
-  let over = false, status = '', step = '', open = new Map(), spin = 0;
+  let over = false, status = '', step = '', spin = 0;
+  const open = new Map();
   const width = () => Math.min(process.stdout.columns || 100, 160);
   const wipe = () => { if (status) { process.stdout.write('\r\x1b[2K'); status = ''; } };
   let blank = false;   // never two empty lines in a row
@@ -196,20 +215,34 @@ async function main(argv) {
     const out = lines.filter((l) => { const skip = blank && !l; blank = !l; return !skip; });
     if (out.length) { wipe(); process.stdout.write(out.join('\n') + '\n'); }
   };
-  print(header(src.head, { width: width(), color }));
+  // Everything shown so far, to draw it again when the terminal gets another width.
+  const shown = [], show = (f) => { shown.push(f); print(f()); };
+  let resized = null;
+  if (tty) process.stdout.on('resize', () => {
+    clearTimeout(resized);
+    resized = setTimeout(() => {
+      status = ''; blank = false; open.clear();
+      process.stdout.write('\x1b[2J\x1b[3J\x1b[H');
+      for (const f of shown) print(f());
+      if (over) process.stdout.write(c.dim('Press any key to close.'));
+    }, 80);
+  });
+  const top = src.head; show(() => header(top, { width: width(), color, title }));
   for (;;) {
     const st = src.state(), got = src.read();   // the state first: what is written before the end is read after it
-    print(got.flatMap((e) => draw(e, { width: width(), color, open, cwd: src.head.cwd || '' })));
+    const cwd = src.head.cwd || '';
+    if (got.length) show(() => got.flatMap((e) => draw(e, { width: width(), color, open, cwd })));
     for (const e of got) step = e.k === 'do' ? `${VERB[e.verb] ?? ''} ${plain(e.text).split('\n')[0]}` : e.k === 'say' || e.k === 'think' || e.k === 'out' ? '' : step;
     if (st.over) {
-      print(['', (st.ok ? c.green : st.next ? c.yellow : c.red)(st.say)]);
+      show(() => ['', (st.ok ? c.green : st.next ? c.yellow : c.red)(st.say)]);
       const next = st.next && find(st.next);
-      if (next && follow) { src = next; open = new Map(); step = ''; print(['', c.yellow('Another provider took over:'), '', ...header({ ...src.head, task: '' }, { width: width(), color })]); continue; }
+      if (next && follow) { src = next; step = ''; const head = { ...src.head, task: '' }; show(() => { open.clear(); return ['', c.yellow('Another provider took over:'), '', ...header(head, { width: width(), color })]; }); continue; }
       break;
     }
     if (!follow || quit) break;
     if (tty) {
-      const s = `${'⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[spin++ % 10]} ${clock(Date.now() - (st.since ?? Date.now()))}  ${step || 'Thinking'}`.slice(0, width() - 1);
+      let s = `${'⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[spin++ % 10]} ${clock(Date.now() - (st.since ?? Date.now()))}  ${st.moving ? 'Refused. Looking for another provider' : step || 'Thinking'}`;
+      s = s.slice(0, fits(s, width() - 1));
       if (s !== status) { wipe(); process.stdout.write(c.dim(s)); status = s; }
     }
     await new Promise((r) => { wake = r; setTimeout(r, POLL_MS); });

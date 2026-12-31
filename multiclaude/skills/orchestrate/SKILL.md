@@ -67,8 +67,8 @@ Between two kinds take the easier one; go up when the result falls short.
 - **`cwd`** = the checkout the job is about. A read-only job cannot run `git -C <path>`.
 - **`delegate`** (with `model`, `effort`) only when the person named one, or for a comparison. A named job moves
   on like any other when its provider refuses; `fallback: "none"` keeps it there.
-- The call returns a job id at once. Do not poll. You are woken with the proof line and the answer. Carry on with
-  other work or end your turn.
+- The call returns a job id at once. Do not poll. You are woken with the proof line and the answer; while you work
+  they arrive between two tool calls. Carry on with other work or end your turn.
 
 ### Writing the prompt
 

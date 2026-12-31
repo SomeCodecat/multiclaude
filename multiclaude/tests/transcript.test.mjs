@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { claudeEntries, openTranscript, shellText, stepOf, transcriptFile } from '../scripts/lib/transcript.mjs';
 import { deleteJobs, pruneJobs, transcriptSize } from '../scripts/lib/jobfiles.mjs';
-import { draw, plain } from '../scripts/watch.mjs';
+import { draw, fits, plain } from '../scripts/watch.mjs';
 
 const script = (f) => fileURLToPath(new URL(`../scripts/${f}`, import.meta.url));
 const unix = process.platform !== 'win32';
@@ -75,6 +75,15 @@ test('a transcript goes after 14 days or over the size limit, the job itself aft
   assert.deepEqual(w.trans(), ['new.jsonl'], 'one written to a moment ago may belong to a running job');
 });
 
+test('what still runs or still waits outlives its days', (t) => {
+  const w = world(t), old = (f, days) => utimesSync(f, new Date(), new Date(Date.now() - days * 86_400_000));
+  for (const [id, j] of [['wt', { worktree: w.dir }], ['done', {}], ['run', { status: 'running', pid: process.pid }]]) w.job(id, j).add('say', { text: 'x'.repeat(500) });
+  for (const f of ['wt.json', 'wt.log', 'wt.md', 'done.json', 'done.log', 'done.md']) old(path.join(w.jobs, f), 31);
+  for (const id of ['done', 'run']) old(transcriptFile(id, w.env), 1);
+  pruneJobs({ env: w.env, maxBytes: 100 });
+  assert.deepEqual([w.left(), w.trans()], [['run.json', 'run.log', 'run.md', 'wt.json', 'wt.log', 'wt.md'], ['run.jsonl', 'wt.jsonl']]);
+});
+
 test('deleting a job takes everything of it along; a running one and one with waiting changes stay', (t) => {
   const w = world(t);
   for (const [id, j] of [['a', {}], ['a-2', {}], ['run', { status: 'running', pid: process.pid }], ['dead', { status: 'running', pid: 2 ** 22 + 1 }], ['wt', { worktree: w.dir }], ['closed', { worktree: w.dir, closed: 'taken' }]]) w.job(id, j).add('say', { text: 'x' });
@@ -86,6 +95,14 @@ test('deleting a job takes everything of it along; a running one and one with wa
   assert.deepEqual({ ...deleteJobs('finished', { env: w.env }), bytes: 0 }, { gone: 3, kept: 1, running: 1, bytes: 0 });
   assert.deepEqual([w.left().filter((f) => f.endsWith('.json')), w.trans()], [['run.json', 'wt.json'], ['run.jsonl', 'wt.jsonl']]);
   assert.ok(existsSync(path.join(w.mc, 'runs.jsonl')), 'statistics are not a job file');
+});
+
+test('an id with a dot is another job: deleting "rel" leaves "rel.1" alone, which still runs', (t) => {
+  const w = world(t);
+  w.job('rel').add('say', { text: 'x' }); w.job('rel.1', { status: 'running', pid: process.pid }).add('say', { text: 'x' });
+  writeFileSync(path.join(w.jobs, 'rel.narration.md'), 'n');
+  assert.equal(deleteJobs('rel', { env: w.env }).gone, 1);
+  assert.deepEqual([w.left(), w.trans()], [['rel.1.json', 'rel.1.log', 'rel.1.md'], ['rel.1.jsonl']]);
 });
 
 test('transcripts alone can go too, and the job keeps its steps and its answer', (t) => {
@@ -114,6 +131,7 @@ test('watching a finished job: its task, commands with their output, changes, an
   for (const x of [/^label j1\nCodex · m1 · high/, /Task {2}Fix the parser/, /\$ npm test\n +Exit code 1\n +line 1\n/, /… 24 more lines …/, /line 40\n/, /Read src\/a\.ts\n +2 lines\n/, /Edit src\/a\.ts\n +- old\n +\+ new\n/, /Done, see a\.ts and b\./, /Finished after 1 min 5 s/]) assert.match(out, x);
   assert.doesNotMatch(out, /chatter|\x1b|\n\n\n/);
   assert.equal(w.watch('nobody', '--no-follow').status, 1);
+  assert.match(w.watch('j1', '--no-title').stdout, /^\n? *Task {2}Fix the parser/);
 });
 
 test('a job another provider took over is followed there, live', async (t) => {
@@ -151,6 +169,37 @@ test('one of Claude\'s own helpers: its task without the frame, its steps, its s
   assert.deepEqual(claudeEntries(null), []);
 });
 
+test('a job refused while somebody watches: the view waits for the next provider instead of ending', async (t) => {
+  const w = world(t);
+  w.job('j1', { status: 'running', pid: process.pid, proof: '' }).add('say', { text: 'begun' });
+  const p = spawn(process.execPath, [script('watch.mjs'), 'j1'], { env: w.env, stdio: ['ignore', 'pipe', 'inherit'] });
+  let out = ''; p.stdout.on('data', (d) => { out += d; });
+  const until = async (re) => { for (let i = 0; i < 150 && !re.test(out); i++) await new Promise((r) => setTimeout(r, 100)); assert.match(out, re); };
+  await until(/begun/);
+  const refused = { status: 'failed', proof: '[dispatch codex status=QUOTA tokens=?]', startedAt: Date.now() - 2000, endedAt: Date.now() };
+  w.job('j1', { ...refused, moving: Date.now() });
+  await new Promise((r) => setTimeout(r, 1000));   // the next choice takes its time
+  assert.doesNotMatch(out, /no quota left/);
+  w.job('j1-2', { delegate: 'vibe' }).add('say', { text: 'second words' });
+  w.job('j1', { ...refused, movedTo: 'j1-2' });
+  assert.equal(await new Promise((r) => p.on('close', r)), 0);
+  assert.equal(w.watch('j1', '--no-follow').status, 0);
+  w.job('j2', { ...refused, moving: 0 });   // nobody took it: over at once
+  const t0 = Date.now(); assert.match(w.watch('j2').stdout, /no quota left/); assert.ok(Date.now() - t0 < 4000);
+  assert.match(out, /The provider had no quota left after 2 s[\s\S]*Another provider took over:[\s\S]*second words[\s\S]*Finished/);
+});
+
+test('wide characters take two columns, and no sign is cut in two', () => {
+  assert.deepEqual([fits('abcdef', 4), fits('日本語', 5), fits('🚀🚀🚀', 5), fits('e\u0301e\u0301e', 2), fits('👩‍💻x', 2)], [4, 2, 4, 4, 5]);
+  const cells = (s) => { let n = 0; for (const c of s) n += c.charCodeAt(0) > 0x2fff ? 2 : 1; return n; };
+  for (const text of ['日本語のテキスト'.repeat(12), '🚀'.repeat(60), 'Printed chars.txt, including Japanese text 日本語のテキスト and 한국어. '.repeat(4)]) {
+    const lines = draw({ t: 0, k: 'say', text }, { width: 80 });
+    assert.ok(lines.every((l) => cells(l) <= 80), text);
+    assert.ok(lines.every((l) => l.isWellFormed()), text);
+    assert.equal(lines.map((l) => l.slice(8)).join('').replace(/\s/g, ''), text.replace(/\s/g, ''));
+  }
+});
+
 test('what a tool printed cannot steer the terminal', () => {
   assert.equal(plain('\x1b]0;title\x07a\x1b[31mred\x1b[0m\x1b[2J b\x08\x00\u202ec\r\nold\rnew\tx'), 'ared bc\nnew  x');
   assert.doesNotMatch(draw({ t: 0, k: 'say', text: '\x1b]52;c;aGk=\x07hi' }).join('\n'), /\x1b|52/);
@@ -164,6 +213,7 @@ test('the runner writes what Codex really sends: whole outputs, the answer alone
 if (process.argv.includes('--version')) { console.log('codex-cli 0.177.4'); process.exit(0); }
 require('node:fs').readFileSync(0);
 for (const e of [
+  { type: 'item.completed', item: { id: 'e0', type: 'error', message: 'Codex is ignoring 1 setting.' } },
   { type: 'item.completed', item: { id: 'i0', type: 'agent_message', text: 'I will read it first.', phase: 'commentary' } },
   { type: 'item.started', item: { id: 'i1', type: 'tool_call', tool: 'exec' } },
   { type: 'item.started', item: { id: 'i2', type: 'command_execution', command: "/bin/bash -lc 'cat note.txt'", aggregated_output: '', exit_code: null } },
@@ -178,8 +228,10 @@ for (const e of [
   assert.doesNotMatch(r.stderr, /cat note/);
   const log = readFileSync(path.join(w.jobs, 'j1.log'), 'utf8');
   assert.match(log, /\$ cat note\.txt {2}\(exit 0\)/);
-  assert.doesNotMatch(log, /tool_call/);
+  assert.match(log, /⚠ Codex is ignoring 1 setting\./);
+  assert.doesNotMatch(log, /tool_call|· error/);
+  assert.equal(JSON.parse(readFileSync(path.join(w.jobs, 'j1.json'), 'utf8')).root, path.dirname(path.dirname(script('dispatch.mjs'))), 'which copy of the plugin ran it');
   const got = readFileSync(transcriptFile('j1', w.env), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-  assert.deepEqual(got.map((e) => [e.k, e.task ?? e.text]), [['start', 'which colour?'], ['say', 'I will read it first.'], ['do', 'cat note.txt'], ['out', 'teal\n'], ['say', 'It is teal.'], ['end', got.at(-1).text]]);
+  assert.deepEqual(got.map((e) => [e.k, e.task ?? e.text]), [['start', 'which colour?'], ['warn', 'Codex is ignoring 1 setting.'], ['say', 'I will read it first.'], ['do', 'cat note.txt'], ['out', 'teal\n'], ['say', 'It is teal.'], ['end', got.at(-1).text]]);
   assert.match(got.at(-1).text, /^\[dispatch codex model=gpt-6-luna.* status=SUCCESS/);
 });

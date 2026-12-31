@@ -16,15 +16,19 @@ const files = (d, keep = () => true) => names(d).filter(keep).flatMap((f) => { t
 const drop = (p) => { try { unlinkSync(p); return true; } catch { return false; } };
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const isLive = (j, now) => (j.status === 'running' || j.status === 'queued') && (j.pid ? alive(j.pid) : now - (j.updatedAt ?? j.startedAt ?? 0) < 15 * 60_000);
+const waits = (j) => Boolean(j?.worktree && !j.closed && existsSync(j.worktree));
 
 /** At the start of every job: what is past its time goes, then the oldest transcripts over the size limit. */
 export function pruneJobs({ env = process.env, now = Date.now(), maxBytes = TRANSCRIPT_BYTES } = {}) {
-  for (const x of files(path.join(cacheDir(env), 'jobs'))) if (now - x.at > JOB_DAYS * DAY) drop(x.p);
+  const JOBS = path.join(cacheDir(env), 'jobs'), old = files(JOBS).filter((x) => now - x.at > JOB_DAYS * DAY);
+  // One whose changes still wait in a worktree stays: without its file nobody could take them over.
+  const waiting = old.filter((x) => x.f.endsWith('.json') && waits(readJson(x.p))).map((x) => x.f.slice(0, -4));
+  for (const x of old) if (!waiting.some((w) => x.f.startsWith(w))) drop(x.p);
+  const runs = (f) => { const j = readJson(path.join(JOBS, f.replace(/\.jsonl$/, '.json'))); return Boolean(j) && isLive(j, now); };
   let sum = 0;
   for (const x of files(transcriptsDir(env)).sort((a, b) => b.at - a.at)) {
     sum += x.size;
-    // one written to in the last hour may belong to a job that runs
-    if (now - x.at > TRANSCRIPT_DAYS * DAY || (sum > maxBytes && now - x.at > 3_600_000)) { if (drop(x.p)) sum -= x.size; }
+    if (now - x.at > TRANSCRIPT_DAYS * DAY || (sum > maxBytes && now - x.at > 3_600_000 && !runs(x.f))) { if (drop(x.p)) sum -= x.size; }
   }
 }
 
@@ -38,7 +42,12 @@ export function deleteJobs(which, { only = null, env = process.env, now = Date.n
   const JOBS = path.join(cacheDir(env), 'jobs'), T = transcriptsDir(env);
   const r = { gone: 0, kept: 0, running: 0, bytes: 0 };
   const all = names(JOBS), jobs = new Map(all.filter((f) => f.endsWith('.json')).map((f) => [f.slice(0, -5), readJson(path.join(JOBS, f))]));
-  const wipe = (dir, id) => { for (const x of files(dir, (f) => f.startsWith(`${id}.`))) if (drop(x.p)) r.bytes += x.size; };
+  // An id may hold a dot: "rel.1.log" is the file of the job rel.1, not of rel.
+  const others = (id) => [...jobs.keys()].filter((x) => x.startsWith(`${id}.`));
+  const wipe = (dir, id) => {
+    const not = others(id);
+    for (const x of files(dir, (f) => (dir === T ? f === `${id}.jsonl` : f.startsWith(`${id}.`) && !not.some((o) => f.startsWith(`${o}.`))))) if (drop(x.p)) r.bytes += x.size;
+  };
   if (only === 'transcripts') {
     for (const x of files(T, (f) => f.endsWith('.jsonl'))) {
       const id = x.f.slice(0, -6), j = jobs.get(id);
@@ -52,9 +61,10 @@ export function deleteJobs(which, { only = null, env = process.env, now = Date.n
     if (which !== 'finished' && which !== id) continue;
     if (!j) continue;   // half written, or not ours
     if (isLive(j, now)) { r.running++; continue; }
-    if (j.worktree && !j.closed && existsSync(j.worktree)) { r.kept++; continue; }
+    if (waits(j)) { r.kept++; continue; }
     for (const d of [JOBS, T, path.join(cacheDir(env), 'herdr')]) wipe(d, id);
-    r.gone++;
+    if (existsSync(path.join(JOBS, `${id}.json`))) r.kept++;   // Windows: somebody has it open
+    else r.gone++;
   }
   return r;
 }

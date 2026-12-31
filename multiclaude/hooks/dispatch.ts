@@ -261,6 +261,11 @@ export function refusal(proof: string, diag: string): string {
 }
 // Jobs between two providers: neither queued nor running, but still to be cancelled.
 export const handing = new Map<string, { cancelled: boolean }>()
+// The refused job's file, whose runner has ended, says where it goes: the live view, herdr and `--cancel` read it.
+async function markFile($: EngineInterface, id: string, more: { moving?: number; movedTo?: string }) {
+  const file = `${run.jobsDir}/${id}.json`
+  if (run.jobsDir) await $.fs.read(file).then(t => $.fs.write(file, JSON.stringify({ ...JSON.parse(t), ...more }) + '\n')).catch(() => undefined)
+}
 // → 'moved' (nobody is woken), 'cancelled', or what to add to the wake.
 export async function handOver($: EngineInterface, p: Pending, proof: string, diag: string): Promise<'moved' | 'cancelled' | string> {
   const said = proof.replace(/"[^"]*"/g, '""')   // without the provider's own words
@@ -285,13 +290,16 @@ export async function handOver($: EngineInterface, p: Pending, proof: string, di
   const id = `${moves[0]?.id ?? p.id}-${moves.length + 1}`
   const between = { cancelled: false }
   handing.set(p.id, between)
+  await markFile($, p.id, { moving: Date.now() })
   const to = await place($, next, id, Date.now() + 30_000).finally(() => handing.delete(p.id))
+  if (between.cancelled || 'deny' in to) await markFile($, p.id, { moving: 0 })
   if (between.cancelled) return 'cancelled'
   if ('deny' in to) return `${told}\nNobody else could take it. ${to.deny.replace(/^dispatch: /, '')}`
   if (p.dropAfter) void $.process.run(['node', `${$.plugin.root}/scripts/dispatch.mjs`, '--drop', p.id], { timeoutMs: 30_000 }).catch(() => undefined)
   if (reviewJobs.delete(p.id)) reviewJobs.add(id)
   const who = title(to.choice.provider, to.choice.name)
   await patchJob($, p.id, j => ({ ...j, movedTo: id, step: `${why}: moved to ${who} (${id})` }))
+  await markFile($, p.id, { movedTo: id })
   $.ui.toast(`${p.who ?? p.delegate} ${why}: ${s.label} goes to ${who}`)
   await start($, next, id, { delegate: to.choice.provider, model: to.choice.model, name: to.choice.name, effort: to.choice.effort ?? undefined, chosen: true })
   return 'moved'

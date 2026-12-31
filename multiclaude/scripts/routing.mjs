@@ -9,7 +9,7 @@ import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { cacheDir } from './lib/dirs.mjs';
 import { delegation, delegationText, setDelegation } from './lib/delegation.mjs';
-import { mtimeMs, readJson, readJsonl } from './lib/files.mjs';
+import { mtimeMs, readJson, readJsonl, safeId } from './lib/files.mjs';
 import { pad } from './lib/format.mjs';
 import { which } from './lib/mc.mjs';
 import { agyCurrent, agyModels, agySignedOut, codexCatalog, codexCurrent } from './lib/models.mjs';
@@ -42,7 +42,7 @@ function running() {
   return files.filter((f) => Date.now() - mtimeMs(f) < 2 * HOUR).map((f) => readJson(f)).filter((j) => j?.auto && j.status === 'running')
     .map((j) => ({ job: j.id, delegate: j.delegate, work: j.work, auto: true, ts: new Date(j.startedAt || Date.now()).toISOString() }));
 }
-const writerOf = (job) => readJson(path.join(JOBS, `${job.replace(/[^A-Za-z0-9_.-]+/g, '_')}.json`))?.delegate || runLines().findLast((r) => r.job === job)?.delegate;
+const writerOf = (job) => readJson(path.join(JOBS, `${safeId(job)}.json`))?.delegate || runLines().findLast((r) => r.job === job)?.delegate;
 
 function state(skip = []) {
   const have = Object.fromEntries(PROVIDERS.map((p) => [p, !!which(p)]));

@@ -4,6 +4,7 @@ import { claimShadowRequests, reviewJobs, shadowParallel, shadowQueue } from './
 import { CANCEL_GRACE_MS, MAX_RUNNING, PANE, TAIL_LINES, WAKE_INLINE_CHARS, answers, chatEnv, delegateOf, fmtDur, hardKill, isLive, jobModel, logPush, logs, otherDir, patchJob, poolOf, queue, readCleared, readJobs, run, running, stripStamp, updateCleared, updateJobs, started } from './state'
 import { QUOTA_HOLD_MS, ROOM_HOLD_MS, handOver, handing, latestId, quotaHit } from './dispatch'
 import type { Pending, RunnerMeta } from './state'
+import { mail } from './mail'
 
 // ── the runner (timer context: outlives every dispatch) ──
 async function runJob($: EngineInterface, p: Pending) {
@@ -15,7 +16,7 @@ async function runOne($: EngineInterface, p: Pending) {
   if (p.cancelled) {
     running.delete(p.id)
     await patchJob($, p.id, j => ({ ...j, status: 'cancelled', endedAt: Date.now(), step: 'cancelled before start' }))
-    if (!p.shadow) void $.prompt.submit({ text: `dispatch job ${p.id} (${p.who ?? p.delegate} · ${p.label}) CANCELLED\nCancelled by dispatch_cancel before it started: nothing ran.` }).catch(() => undefined)
+    if (!p.shadow) mail($, p.id, { text: `dispatch job ${p.id} (${p.who ?? p.delegate} · ${p.label}) CANCELLED\nCancelled by dispatch_cancel before it started: nothing ran.` })
     return pump($)
   }
   if (!p.shadow) $.ui.status(`${p.delegate} ${p.label}`)
@@ -60,18 +61,20 @@ async function runOne($: EngineInterface, p: Pending) {
           warnings++
           const nth = warnings > 1 ? ` (warning ${warnings}, after ${warnings - 1} extension${warnings > 2 ? 's' : ''})` : ''
           $.ui.toast(`${p.delegate} ${p.label}: 80% of its timeout used${nth}`)
-          void $.prompt.submit({
+          mail($, p.id, {
+            whileLive: true,
             text: `dispatch job ${p.id} (${p.delegate} · ${p.label}) is still running and has used 80% of its timeout${nth}.\n${stripStamp(line)}\nCheck dispatch_status({ id: "${p.id}" }) and decide now:\n- the transcript shows progress → dispatch_extend({ id: "${p.id}", seconds: N }); you will be woken again at 80% of the new limit;\n- it is stuck or looping → dispatch_cancel({ id: "${p.id}" }).\nDoing nothing lets the runner kill it at the limit (TIMEOUT).`,
-          }).catch(() => undefined)
+          })
         }
         // A trial delegate reports every N tool steps; each report wakes the chat to judge the run.
         if (p.delegate === 'pi' && !p.shadow && line.includes('⏸ checkpoint:')) {
           checkpoints++
           const recent = (logs.get(p.id) ?? []).slice(-12, -1).map(stripStamp).join('\n')
           $.ui.toast(`${p.delegate} ${p.label}: checkpoint ${checkpoints}`)
-          void $.prompt.submit({
+          mail($, p.id, {
+            whileLive: true,
             text: `dispatch job ${p.id} (${p.delegate} · ${p.label}) checkpoint ${checkpoints} — still running.\n${stripStamp(line)}\n\n— its last steps —\n${recent || '(none)'}\n\nJudge it now, from these lines alone unless they are unclear (then dispatch_status({ id: "${p.id}" })):\n- converging — new files, new commands, test output changing, edits inside the task → do nothing; the next checkpoint or the result wakes you;\n- going nowhere — the same files re-read, the same command re-run, edits outside the task, a plan that restarts → dispatch_cancel({ id: "${p.id}" }), then dispatch_grade({ id: "${p.id}", grade: "fail", note: "why" }) and re-dispatch narrower or on Codex / AGY.\nDo not wait for the loop guard when you can already see it.`,
-          }).catch(() => undefined)
+          })
         }
         // Learn the canonical id and tier before the first tool call. A
         // preflight refusal can also report them solely on the proof line.
@@ -128,9 +131,9 @@ async function runOne($: EngineInterface, p: Pending) {
     const where = /\boutside="([^"]*)"/.exec(proof)?.[1]
     if (where) {
       $.ui.toast(`pi shadow stopped: it wrote outside its worktree — ${where}`)
-      void $.prompt.submit({
+      mail($, p.id, {
         text: `Shadow job ${p.id} (${p.label}) was stopped: pi called a write tool on a file outside its throwaway worktree:\n${where}\nThe file may have been changed by that call. Check it now (git diff / git status for that path), restore it if the change is not part of the real agent's work, and tell the user what you found.`,
-      }).catch(() => undefined)
+      })
     }
     return
   }
@@ -186,9 +189,13 @@ async function runOne($: EngineInterface, p: Pending) {
   const take = !tree ? '' : /\bchanged=0\b/.test(proof.replace(/"[^"]*"/g, '')) ? `\nIt changed no file. Remove its worktree: ${script} --drop ${p.id}`
     : `\nIts changes are in a worktree, not here yet. Read them: git -C "${tree[1]}" add -A && git -C "${tree[1]}" diff --cached ${tree[2]}\nTake them over: ${script} --take ${p.id}   ·   throw them away: ${script} --drop ${p.id}`
   const moved = p.spec?.moves.length ? `\nHanded over: ${p.spec.moves.map(m => `${m.who}: ${m.why}`).join(' → ')} → ${p.who} ran it (first id ${p.spec.moves[0]?.id}).` : ''
-  void $.prompt.submit({
-    text: `dispatch job ${p.id} (${who} · ${p.label}) ${status.toUpperCase()}\n${proof || diag}${handed ? '' : moved}${hint}${handed}${logged}${take}${grade}${rated}\n\n${body || '(no output)'}`,
-  }).catch(() => undefined)
+  const head = `dispatch job ${p.id} (${who} · ${p.label}) ${status.toUpperCase()}`
+  const ask = `${handed ? '' : moved}${hint}${handed}${logged}${take}${grade}${rated}`
+  mail($, p.id, {
+    text: `${head}\n${proof || diag}${ask}\n\n${body || '(no output)'}`,
+    brief: `${head}: you have read its answer already.\n${proof || diag}${ask}`,
+    ask, answer,
+  })
 }
 
 export function pump($: EngineInterface) {
