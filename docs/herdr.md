@@ -64,7 +64,7 @@ here: multiclaude never draws in herdr, the mod never guesses from screen text.
 Ended actors stay in `actors` for 60 s, then the publisher drops them.
 
 `kind` names who runs the actor. `codex`, `agy`, `vibe` and `pi` are delegate jobs of the
-runner (`vibe` = the Mistral Vibe CLI, `pi` only where the pi CLI is installed). The list can
+runner (`vibe` = the Vibe CLI, `pi` only where the pi CLI is installed). The list can
 grow: a mod draws a kind it does not know as a generic delegate, never as an error.
 
 ### States
@@ -226,7 +226,7 @@ Top-level keys (a wallet key is absent or `null` when that wallet is unknown or 
 | `codex` | object \| null | `windows`: array of `{ label: string, pct: number (used %), reset: number \| null (ms epoch) }`; `exhausted`: boolean; `until`: number \| null (ms epoch the refusal ends); `source`: `live` \| `logs`; `resets` (only when there are unused free limit resets): `{ count, expiresAt }` |
 | `claude` | object | `pool`: number of accounts pooled; `fiveHour`, `sevenDay`: used % (may be missing); `fiveHourReset`, `sevenDayReset`: ms epoch \| null; with two or more accounts also `active`: string (slot), `auto`: boolean (auto-switch on) |
 | `agy` | object \| null | one entry per pool (`gemini`, `claude`, maybe `argon`): `{ fiveHour, weekly: number \| null (used %), fiveHourReset, weeklyReset: number \| null (ms epoch), exhausted: boolean, until: number \| null (ms epoch the pool is free again) }`; when AGY's `/usage` does not answer, the last figures for up to 30 min with a top-level `agyStale` (why), then `null` |
-| `vibe` | object \| null | the Mistral Vibe wallet, below |
+| `vibe` | object \| null | the Vibe wallet, below |
 | `pi` | object | only while the pi add-on is on. `installed`: boolean; `unlimited`: true; `today`, `d7`: spend (below). pi has no quota, so no `pct` |
 
 A **spend** is `{ usd: number, runs: number, tokens: number, approx: boolean }`: what the runner's
@@ -234,12 +234,12 @@ runs of that delegate cost since local midnight (`today`) and over the last 7 da
 today (`d7`); `usd` is what the provider reported, else the tokens at API list price, and
 `approx` is true when at least one run was priced that way.
 
-**The `vibe` wallet is ONE wallet for every Vibe tier and family: a mod draws one "Mistral Vibe"
+**The `vibe` wallet is ONE wallet for every Vibe tier and family: a mod draws one "Vibe"
 wallet, never one per family or per model.** Keys of `vibe`:
 
 | Key | Type | Meaning |
 |---|---|---|
-| `name` | string | always `"Mistral Vibe"`: the title to draw |
+| `name` | string | always `"Vibe"`: the title to draw |
 | `installed` | boolean | the `vibe` CLI is on PATH |
 | `pct` | number \| null | percent of the monthly budget used; `null` = the budget is unknown (not signed in, offline, disabled, an unexpected answer) |
 | `reset` | number \| null | ms epoch the monthly budget resets; `null` when the account names no date; absent when `pct` is `null` |
@@ -277,9 +277,9 @@ not "elsewhere". When `cwd` differs from `project`, show it as a secondary detai
 last three directories). The activity document's job actors carry `cwd` the same way — set only when
 it is not the chat's project.
 
-## Vibe jobs (Mistral Vibe)
+## Vibe jobs
 
-A `vibe` job runs one model of the Mistral Vibe CLI. The runner calls such a model a **tier**:
+A `vibe` job runs one model of the Vibe CLI. The runner calls such a model a **tier**:
 one tier per usable model, named by a short label (`tier`) and grouped by `family` (the
 label's first dash-separated word; a family can be a third-party model Mistral hosts).
 

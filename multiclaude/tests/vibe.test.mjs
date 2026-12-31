@@ -309,8 +309,8 @@ test('Vibe monthly budget: hook, JSON, card, quota preflight, PAYG, bypass and m
   const snap = (...args) => s.invoke('usage-snapshot.mjs', args).stdout;
   const facts = JSON.parse(snap('--json', '--force'));
   assert.equal(facts.vibe.pct, 100);
-  assert.equal(facts.vibe.name, 'Mistral Vibe');
-  assert.equal(JSON.parse(snap('--json')).vibe.name, 'Mistral Vibe');
+  assert.equal(facts.vibe.name, 'Vibe');
+  assert.equal(JSON.parse(snap('--json')).vibe.name, 'Vibe');
   assert.deepEqual([facts.vibe.used, facts.vibe.amount], [50, 50]);   // the money behind the %: used of the monthly amount
   assert.match(snap('--hook', 'SessionStart'), /VIBE mo 100% · 50 of 50 \(reset 2099-01-03\) EXHAUSTED/);
   assert.match(s.invoke('probe.mjs', ['--card']).stdout, /Vibe +QUOTA EXHAUSTED.*default pine · everyday fir · \+1 more/);

@@ -23,7 +23,7 @@
 //   setup.mjs apply --ccstatusline       … with ccstatusline on top (its configurable
 //                                        session line; our wallet rows under it)
 //   setup.mjs apply --companions         + enable the optional companion plugins
-//                                        (superpowers, claude-mem, codex, agy) and
+//                                        (superpowers, claude-mem) and
 //                                        their marketplaces; nothing here needs them
 //   setup.mjs apply --preferences        + setup/preferences.json (env,
 //                                        theme, effort …) — only keys you lack

@@ -31,7 +31,7 @@ export const inputSchema = (pi: boolean) => ({
       type: 'string',
       enum: ['agy', 'codex', ...(pi ? ['pi'] : []), 'vibe'],
       description:
-        'Name a provider only when the person asked for it, or to compare: codex = OpenAI Codex, agy = Antigravity (Gemini and Claude models), vibe = Mistral Vibe.' + (pi ? ' pi = a self-hosted model on trial: small, clear coding tasks only; you judge it at every checkpoint and grade every result.' : ''),
+        'Name a provider only when the person asked for it, or to compare: codex = OpenAI Codex, agy = Antigravity (Gemini and Claude models), vibe = Vibe (by Mistral).' + (pi ? ' pi = a self-hosted model on trial: small, clear coding tasks only; you judge it at every checkpoint and grade every result.' : ''),
     },
     model: { type: 'string', description: 'With `delegate`: a model id as the Models tab (or `probe.mjs`) lists it. Omit for the provider\'s default.' },
     effort: {
@@ -59,7 +59,7 @@ export const inputSchema = (pi: boolean) => ({
 })
 
 export const dispatchDescription = (pi: boolean) => [
-  'Give a task to another AI (Codex, Antigravity or Mistral Vibe' + (pi ? ', or pi on trial' : '') + ') on its own quota instead of Claude\'s. Say what kind of `work` it is and the plugin chooses who does it; name a `delegate` only when the person asked for one.',
+  'Give a task to another AI (Codex, Antigravity or Vibe' + (pi ? ', or pi on trial' : '') + ') on its own quota instead of Claude\'s. Say what kind of `work` it is and the plugin chooses who does it; name a `delegate` only when the person asked for one.',
   'NON-BLOCKING: returns a job id at once. Do not poll: when the job finishes the plugin wakes you with a message carrying the proof line `[dispatch <cli> model=… status=SUCCESS tokens=N …]` and the answer. Meanwhile carry on with other work or end your turn.',
   'dispatch_status({ id }) shows progress, dispatch_cancel({ id }) stops a job. Check every result yourself, then grade it once with dispatch_grade: the grades decide who gets that kind of work. Prefer this over any subagent or Bash call to agy/codex/vibe' + (pi ? '/pi' : '') + '.',
 ].join(' ')

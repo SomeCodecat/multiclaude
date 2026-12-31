@@ -1,7 +1,7 @@
 # multiclaude
 
 A Claude Code plugin that shares the work out. Claude stays the one you talk to; the heavy lifting goes to other AIs
-on their own quota: **Codex** (OpenAI), **Antigravity** (`agy`: Gemini and Claude models) and **Mistral Vibe**. Claude
+on their own quota: **Codex** (OpenAI), **Antigravity** (`agy`: Gemini and Claude models) and **Vibe** (Mistral). Claude
 writes the task, checks the result and puts it together.
 
 - **You do not pick a model.** Claude says what kind of work it is; the plugin picks who does it, by how good each

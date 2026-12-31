@@ -1,4 +1,4 @@
-// Mistral Vibe: the catalog and its GrowthBook filter are separate caches keyed by
+// Vibe: the catalog and its GrowthBook filter are separate caches keyed by
 // the same principal. Never merge accounts, or ask Node to handle Vibe's login.
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { spawn } from 'node:child_process';

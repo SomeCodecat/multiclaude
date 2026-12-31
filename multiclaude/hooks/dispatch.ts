@@ -79,7 +79,7 @@ async function walletGate($: EngineInterface, delegate: Job['delegate'], model: 
     : pool === 'vibe' ? (f.vibe?.exhausted ? f.vibe.reset ?? null : undefined)
     : a?.exhausted ? a.until ?? ((a.fiveHour ?? 0) >= 100 ? a.fiveHourReset : a.weeklyReset) ?? null : undefined
   const blocked = cached !== undefined ? cached : quotaHit.get(pool)?.until
-  const name = pool === 'codex' ? 'Codex' : pool === 'vibe' ? 'Mistral Vibe' : `AGY ${pool}`
+  const name = pool === 'codex' ? 'Codex' : pool === 'vibe' ? 'Vibe' : `AGY ${pool}`
   const free = [
     pool !== 'codex' && f.codex && !f.codex.exhausted && !quotaHit.has('codex') && f.codex.windows?.length ? `Codex ${f.codex.windows.map(w => `${w.label} ${pct(w.pct)}`).join(' / ')}` : '',
     ...Object.entries(f.agy ?? {}).filter(([k, p]) => k !== pool && !p.exhausted && !quotaHit.has(k)).map(([k, p]) => `AGY ${k} 5h ${pct(p.fiveHour)} / wk ${pct(p.weekly)}`),

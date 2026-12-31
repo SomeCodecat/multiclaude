@@ -27,7 +27,8 @@ const INSTALL = {
   agy: isWin ? 'irm https://antigravity.google/cli/install.ps1 | iex' : 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
   vibe: 'uv tool install mistral-vibe',
 };
-// Optional extras. `id` = the plugin and the marketplace the template adds it from.
+// Optional extras. `id` = the plugin and the marketplace the template adds it from. The providers' own plugins (codex, agy)
+// are none: multiclaude runs the CLIs itself, and their rescue agents spend Claude's quota.
 export const ADDONS = [
   { name: 'pi', title: 'pi and shadow runs', what: 'a model of your own for small coding tasks, on trial; shadow runs compare it with the others' },
   { name: 'superpowers', id: 'superpowers@superpowers-marketplace', what: 'workflow skills: brainstorming, plans, tests first' },
