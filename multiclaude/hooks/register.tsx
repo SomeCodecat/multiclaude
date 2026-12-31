@@ -697,10 +697,11 @@ async function runJob($: EngineInterface, p: Pending) {
     : /status=AUTH\b/.test(proof) ? '\nThe delegate CLI is signed out, so the run was stopped — nothing is wrong with the task. Tell the person (run `agy` for AGY or `vibe --setup` for Vibe in a terminal) and route this job to another delegate.'
     : status === 'cancelled' ? '\nCancelled by dispatch_cancel.'
     : status === 'timeout' ? `\nTimed out at its limit${warnings ? ` after ${warnings} warning${warnings > 1 ? 's' : ''}` : ''} — partial edits may be in the tree (git status); re-dispatch with a larger timeout or a narrower task.`
-    : `\nDispatch failed (exit ${code}) — see orchestrate §3 gate 0${/status=QUOTA/.test(proof) ? ': QUOTA → re-route per §5' : ''}.`
+    : `\nDispatch failed (exit ${code}) — see orchestrate §3 gate 0${/\broom=no\b/.test(proof) ? ': nothing was started, the wallet has no room for another job beside the running ones → re-route per §5' : /status=QUOTA/.test(proof) ? ': QUOTA → re-route per §5' : ''}.`
   if (/status=QUOTA/.test(proof) && p.delegate !== 'pi') {   // the next dispatch to this wallet is refused at the tool (walletGate)
-    const until = Date.parse(/\buntil=([^\s\]]+)/.exec(proof)?.[1] ?? '')
-    quotaHit.set(p.delegate === 'agy' ? /\bpool=(\w+)/.exec(proof)?.[1] ?? poolOf(ran?.[1] ?? '') : p.delegate, { at: Date.now(), until: Number.isFinite(until) && until > Date.now() ? until : Date.now() + QUOTA_HOLD_MS })
+    const roomNo = /\broom=no\b/.test(proof)
+    const until = roomNo ? NaN : Date.parse(/\buntil=([^\s\]]+)/.exec(proof)?.[1] ?? '')
+    quotaHit.set(p.delegate === 'agy' ? /\bpool=(\w+)/.exec(proof)?.[1] ?? poolOf(ran?.[1] ?? '') : p.delegate, { at: Date.now(), until: Number.isFinite(until) && until > Date.now() ? until : Date.now() + (roomNo ? ROOM_HOLD_MS : QUOTA_HOLD_MS), ...(roomNo ? { room: true } : {}) })
   }
   const logged = status === 'done' || status === 'cancelled' ? '' : '\nLogged to the failure log — /multiclaude:failures shows why runs fail and what to change in the prompt.'
   // Vibe gets the same grading request as pi, without the trial controls.
@@ -1421,8 +1422,9 @@ type DispatchInput = {
 // costs a worktree, a wake and a turn, and several were dispatched in a row before the first
 // refusal came back. Two sources: the wallet itself, read live (`--fresh`; the cache when that fails), and
 // `quotaHit` — a job of this chat that just ended QUOTA, which the cache may not know yet.
-const quotaHit = new Map<string, { at: number; until: number }>()   // pool → refused at, blocked until (ms)
+const quotaHit = new Map<string, { at: number; until: number; room?: boolean }>()   // pool → refused at, blocked until (ms)
 const QUOTA_HOLD_MS = 600_000                // a refusal that named no time
+const ROOM_HOLD_MS = 180_000                 // room=no: there is room again when running jobs end, not at the reset
 const NEAR_FULL = 90
 type Headroom = {
   readAt?: Record<string, number> | null
@@ -1448,15 +1450,15 @@ async function walletGate($: EngineInterface, delegate: Job['delegate'], model: 
   try { f = await facts(['--fresh', pool], 7_000) } catch { try { f = await facts([], 1_500) } catch { /* the runner's preflight still stands */ } }
   const now = Date.now()
   for (const [k, t] of quotaHit) if (t.until <= now) quotaHit.delete(k)
-  // Codex itself said AFTER the refusal that there is room again (a reset used, credits bought): it is history.
-  if (pool === 'codex' && f.codex?.source === 'live' && !f.codex.exhausted && (f.readAt?.codex ?? 0) > (quotaHit.get('codex')?.at ?? 0)) quotaHit.delete('codex')
+  // Codex itself said AFTER the refusal that there is room again (a reset used, credits bought): it is history (not for room=no).
+  if (pool === 'codex' && f.codex?.source === 'live' && !f.codex.exhausted && !quotaHit.get('codex')?.room && (f.readAt?.codex ?? 0) > (quotaHit.get('codex')?.at ?? 0)) quotaHit.delete('codex')
   const pct = (n: number | null | undefined) => (n == null ? '?' : Math.round(n) + '%')
   const a = f.agy?.[pool]
   // undefined = not blocked · null = blocked, end unknown · number = blocked until then
   const cached = pool === 'codex' ? (f.codex?.exhausted ? f.codex.until ?? null : undefined)
     : pool === 'vibe' ? (f.vibe?.exhausted ? f.vibe.reset ?? null : undefined)
     : a?.exhausted ? a.until ?? ((a.fiveHour ?? 0) >= 100 ? a.fiveHourReset : a.weeklyReset) ?? null : undefined
-  const blocked = cached !== undefined ? cached : quotaHit.get(pool)?.until
+  const hit = quotaHit.get(pool), blocked = cached !== undefined ? cached : hit?.until
   const name = pool === 'codex' ? 'Codex' : pool === 'vibe' ? 'Mistral Vibe' : `AGY ${pool}`
   const free = [
     pool !== 'codex' && f.codex && !f.codex.exhausted && !quotaHit.has('codex') && f.codex.windows?.length ? `Codex ${f.codex.windows.map(w => `${w.label} ${pct(w.pct)}`).join(' / ')}` : '',
@@ -1465,7 +1467,7 @@ async function walletGate($: EngineInterface, delegate: Job['delegate'], model: 
   ].filter(Boolean)
   const others = free.length ? ` Wallets with room (% used): ${free.join(' · ')}.` : ''
   if (blocked !== undefined && !(delegate === 'agy' && hasFallback)) {
-    return { deny: `dispatch refused — nothing was started: the ${name} wallet is out of quota${untilText(blocked, now)}. ${pool === 'codex' ? 'Every Codex model shares it' : pool === 'vibe' ? 'Every Vibe tier shares it' : `Every ${pool}-pool AGY model shares it`}, so another model or effort of the same wallet fails the same way; do not dispatch to it again before then.${others} Re-route this task per orchestrate §5 (the probe names each wallet's bands), or do it yourself if nothing fits.` }
+    return { deny: `dispatch refused — nothing was started: the ${name} wallet ${cached === undefined && hit?.room ? 'has no room for another job beside the running ones' : 'is out of quota'}${untilText(blocked, now)}. ${pool === 'codex' ? 'Every Codex model shares it' : pool === 'vibe' ? 'Every Vibe tier shares it' : `Every ${pool}-pool AGY model shares it`}, so another model or effort of the same wallet fails the same way; do not dispatch to it again before then.${others} Re-route this task per orchestrate §5 (the probe names each wallet's bands), or do it yourself if nothing fits.` }
   }
   const top = pool === 'codex' ? Math.max(-1, ...(f.codex?.windows ?? []).map(w => w.pct ?? -1)) : pool === 'vibe' ? f.vibe?.pct ?? -1 : Math.max(a?.fiveHour ?? -1, a?.weekly ?? -1)
   return top >= NEAR_FULL ? { note: `\nHeadroom: the ${name} wallet is at ${Math.round(top)}% used — this job may end QUOTA part-way. Keep it small, or put the next one elsewhere.${others}` } : {}

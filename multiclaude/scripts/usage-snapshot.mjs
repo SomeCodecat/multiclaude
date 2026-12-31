@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
 import { stamp, fmtDur, inHerdr, publish } from './lib/mc.mjs';
-import { codexUsage, codexWallet, codexState, claudeUsage, claudeLimits, agyWallet, agyPoolState, settleFacts, FULL_AT, HOLD_MS, vibeUsage, vibeSummary, vibePct, vibeMoney, piUsage, usdShort } from './lib/wallets.mjs';
+import { codexUsage, codexWallet, codexState, claudeUsage, claudeLimits, hasCredits, jobsThatFit, agyWallet, agyPoolState, settleFacts, FULL_AT, HOLD_MS, vibeUsage, vibeSummary, vibePct, vibeMoney, piUsage, usdShort } from './lib/wallets.mjs';
 import { refreshPrices } from './lib/prices.mjs';
 import { refreshUsage as accountsRefresh, snapshot as accountsSnapshot } from './lib/accounts.mjs';
 
@@ -86,6 +86,13 @@ function subagentAdvice() {
     : `Subagent cost: this subagent names no model, so it runs on this chat's model. Pass model "haiku" for lookups, searches and mechanical edits, "sonnet" for ordinary work; keep this chat's model only for a task that needs it.`;
 }
 
+// How much to start: the runner refuses a job that no longer fits beside the running ones.
+// Not said on a nearly spent week: that one ends first, and nobody knows what a job takes of it.
+const fit = (pool, pct, week) => {
+  if (week >= 90) return '';
+  const n = jobsThatFit(pool, pct);
+  return n ? ` (~${n} more job${n === 1 ? ' fits' : 's fit'})` : ' (no room for another job)';
+};
 const reset = (sec) => (sec == null ? '' : sec < 0 ? ' (reset now)' : ` (reset ${fmtDur(sec)})`);
 
 // ── compact one-liners ──────────────────────────────────
@@ -99,7 +106,8 @@ function codexCompact(c) {
   facts.readAt.codex = c.readAt ?? Date.now();
   if (!c.ok) return `CODEX ${out ? out + ' — do not dispatch Codex' : c.msg}`;
   const parts = c.windows.map((w) => `${w.label} ${Math.round(w.pct)}%${reset(w.resetSec)}`);
-  let s = 'CODEX ' + (out || parts.join(' / ') || 'no limits');
+  const short = c.windows.find((w) => w.label === '5h' && w.pct != null);
+  let s = 'CODEX ' + (out || parts.join(' / ') || 'no limits') + (short && !out && !hasCredits(c.credits) ? fit('codex', short.pct, c.windows.find((w) => w.label === 'wk')?.pct) : '');
   if (c.plan) s += ` / ${c.plan}`;
   if (out) s += ' — do not dispatch Codex';
   return s;
@@ -169,7 +177,7 @@ function agyCompact(a) {
     if (p.fiveHour && p.fiveHour.pct != null) parts.push(`5h ${Math.round(p.fiveHour.pct)}%`);
     if (p.weekly && p.weekly.pct != null) parts.push(`wk ${Math.round(p.weekly.pct)}%`);
     const st = agyPoolState(p);
-    return `${k} ${parts.join('/') || 'n/a'}${st.exhausted ? ` EXHAUSTED${reset(st.resetSec)}` : ''}`;
+    return `${k} ${parts.join('/') || 'n/a'}${st.exhausted ? ` EXHAUSTED${reset(st.resetSec)}` : p.fiveHour?.pct != null ? fit(k, p.fiveHour.pct, p.weekly?.pct) : ''}`;
   };
   return 'AGY ' + [seg('gemini'), seg('claude'), seg('argon')].filter(Boolean).join(' · ') + (a.stale ? ` (as of ${new Date(a.asOf).toISOString().slice(11, 16)} UTC, /usage unavailable)` : '');
 }

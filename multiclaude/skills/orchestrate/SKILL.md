@@ -483,7 +483,8 @@ small tasks never trigger the question.
 - `status=QUOTA` → a quota / rate-limit error. Not a quality failure: re-route
   per §5, no rework hop consumed. `preflight` on the line means the runner
   refused before spending anything (the pool was already empty;
-  `pool=codex until=…` or `pool=vibe until=…` names the wallet and reset).
+  `pool=codex until=…` or `pool=vibe until=…` names the wallet and reset), or it
+  had no room for another job beside the running ones (`room=no used=… running=…`).
 - `status=BUDGET` → an agy or Vibe run hit its token cap (`maxTokens`; 350k by default
   on the AGY claude pool) and was stopped. Narrow the task or inline more of
   the ground truth, then re-dispatch; raise `maxTokens` only deliberately.
@@ -612,6 +613,12 @@ fits is still fine.
   headroom line first and spread them: do not send a batch to one wallet and
   learn it was empty from three failures. A `Headroom:` note on an accepted
   dispatch means that wallet is above 90 % used — send the next job elsewhere.
+- **A batch has to fit.** The headroom line says how many more jobs fit a 5-hour window
+  (`AGY gemini 5h 56%/wk 34% (~7 more jobs fit)`; the running ones are counted). Start no
+  more than that on one wallet and give the rest to another. The runner refuses a job that no
+  longer fits beside the running ones: `QUOTA … room=no`, nothing was started. Re-route it, or
+  send it again when one of them has ended. A script that starts a batch must handle that
+  refusal itself (`--fallback <id>` for AGY, else the next wallet).
 - **Don't start work a wallet can't finish.** A 5-hour, weekly or monthly window resets
   on a clock; a task that crosses an exhaustion boundary is killed mid-flight and
   the tokens already spent on it are wasted — the failure mode the snapshot
