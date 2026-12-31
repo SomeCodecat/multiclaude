@@ -176,6 +176,33 @@ await test("pane headings, project preference, limit, offline dot, links and nav
   stubs.setShared("mc.looked", []);
 });
 
+await test("pi's copies hang under the job they repeat: a job, a Claude helper, one that moved on; alone only while they run", async () => {
+  const pi = (id, shadowOf, extra = {}) => job(id, { delegate: "pi", model: "local/qwen3-coder-high", shadowOf, label: "shadow · Whatever", timeout: 1200, ...extra });
+  const moved = job("j-old", { status: "failed", movedTo: "j-new", endedAt: NOW, label: "Fix the search" }), next = job("j-new", { label: "Fix the search" });
+  const list = [running, finished, helper, moved, next, pi("c1", running.id), pi("c2", "child"), pi("c3", "j-old"),
+    pi("c4", finished.id, { status: "timeout", endedAt: NOW, proof: "[dispatch pi status=TIMEOUT]" }), pi("c5", "nobody"), pi("c6", "nobody", { status: "done", endedAt: NOW })];
+  const { of, alone } = data.copiesOf(list);
+  assert.deepEqual([...of].map(([k, v]) => [k, v.map((j) => j.id).join()]).sort(), [["win:agent-child", "c2"], ["win:j-finished", "c4"], ["win:j-new", "c3"], ["win:j-secret", "c1"]]);
+  assert.deepEqual([...alone].map((j) => j.id).sort(), ["c5", "c6"]);
+  assert.equal(data.copiesOf([{ ...running, src: "dev" }, pi("c1", running.id)]).of.size, 0, "the same id on another machine is another job");
+
+  const d = pane(list), cx = makeCx(), ids = [...walk(draw(d.render()))].map((n) => call(n, "id")).filter((id) => /^(job|copy)-/.test(id ?? ""));
+  for (const [copy, of] of [["c1", "j-secret"], ["c2", "agent-child"], ["c3", "j-new"], ["c4", "j-finished"]]) assert.equal(ids[ids.indexOf(`copy-win:${copy}`) - 1], `job-win:${of}`, copy);
+  assert.ok(ids.includes("job-win:c5"), "it runs and its job isn't listed: a row of its own"); assert.ok(!ids.some((id) => id.endsWith("c6")));
+  const at = (id) => byId(draw(d.render()), id);
+  assert.match(text(at("copy-win:c1")), /pi is copying this 6 \/ 20\smin/); assert.match(text(at("copy-win:c4")), /pi tried this too Out of time/);
+  assert.match(text(at("job-win:c5")), /Copy of Whatever/);
+  assert.match(call(at("copy-win:c1"), "tooltip"), /^Copy of Whatever\n.*\npi · .*\n[^]*Only for comparison/);
+  plain(visible(d));
+  live(d.render(), "copy-win:c1").handlers.on_hover[0](true, cx);
+  assert.match(text(at("copy-win:c1")), /\+5\smin Stop/); assert.equal(call(at("copy-win:c1"), "h"), 24);
+  await hit(d, "copy-win:c4", cx);
+  assert.match(visible(d), /repeats this job for comparison\. Claude doesn’t use the result\./); assert.doesNotMatch(visible(d), /Ask Claude|hasn’t rated/);
+
+  const long = [...Array.from({ length: 20 }, (_, i) => ({ ...finished, id: "f" + i, endedAt: NOW + 1000 + i })), finished, pi("c7", finished.id)];
+  assert.equal(data.group(long, { now: NOW }).finished[0].id, finished.id, "still being copied: never cut off a long list");
+});
+
 await test("fixed row, effort, price, changes badge, hover actions and no controls on helpers", async () => {
   const d = pane([running, helper, { ...finished, worktree: "/separate" }]), cx = makeCx();
   const id = "job-win:j-secret";
@@ -237,14 +264,14 @@ await test("history filters and counts, search fields, focus, row widths and in-
   const cx = makeCx(), tab = new JobsTab();
   tab.init(cx, { filter: "look" }, win);
   tab.feed = { jobs: [remote, running, failed, finished, auto, shadow] };
-  assert.match(visible(tab), /All 4 Running 2 Needs Review 1 Done 1 Failed & Stopped 1 Background 2/);
+  assert.match(visible(tab), /All 6 Running 2 Needs Review 1 Done 1 Failed & Stopped 1 Background 2/);
   assert.match(visible(tab), /Review billing/); plain(visible(tab));
   tab.show({ filter: "running" });
   assert.match(visible(tab), /Fix login/);
   await hit(tab, "filter-background", cx); assert.match(visible(tab), /Judge.*Shadow review/);
   await hit(tab, "filter-done", cx); assert.match(visible(tab), /331.9k ≈ \$1.42/);
   await hit(tab, "filter-stopped", cx); assert.match(visible(tab), /Review billing/);
-  await hit(tab, "filter-all", cx); assert.doesNotMatch(visible(tab), /Shadow review|Judge/);
+  await hit(tab, "filter-all", cx); assert.match(visible(tab), /Judge/); assert.match(visible(tab), /Copy of Shadow review/);
   const row = byId(draw(render(tab)), "history-win:j-secret");
   assert.deepEqual(row.kids.map((n) => call(n, "w")), [18, undefined, 250, 76, 54, 54, 80]);
   tab.input.fire("focus"); assert.ok(tab.typing()); tab.input.fire("blur"); assert.ok(!tab.typing());

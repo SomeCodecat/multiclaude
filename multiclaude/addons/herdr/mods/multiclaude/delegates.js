@@ -12,7 +12,7 @@ import { openWindow } from "./nav.js";
 import { button, chip, empty, iconButton, link, notice } from "./ui.js";
 import { outcome, statusOf, who } from "./words.js";
 import { background, feed, group, helpersChanged, jobKey, lookedIds, markLooked, refresh, sentence, titleOf, watchJobs } from "./jobs-data.js";
-import { jobRow, place, railJob } from "./job-row.js";
+import { copyRow, jobRow, place, railJob } from "./job-row.js";
 import { JobCard } from "./job-card.js";
 
 const SCOPE = "mc.jobs.scope";
@@ -136,23 +136,24 @@ export class Delegates {
     const { jobs, error } = this.feed;
     const body = v_flex().id("jobs-list").flex_1().min_h(0).pb(12).overflow_y_scrollbar();
     if (!jobs) return body.child(empty(t, "Loading…"));
-    const { running, look, finished, waiting } = group(jobs, { ctx, here: this.here, looked: this.card.looked(), now });
+    const { running, look, finished, waiting, copies } = group(jobs, { ctx, here: this.here, looked: this.card.looked(), now });
     const mixed = !(this.here && ctx?.folder);
     const block = (title, rows, right, where = mixed) => {
       if (!rows.length) return;
       body.child(h_flex().flex_none().px(16).pt(10).pb(4).items_center()
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(title))
         .when(right, (el) => el.child(right)));
+      const look = (key) => ({
+        mascots, where, hovered: this.hovered === key, card: this.card, cx,
+        onHover: (over, cx) => {
+          if (over) this.hovered = key;
+          else if (this.hovered === key) this.hovered = null;
+          cx.notify();
+        },
+      });
       for (const j of rows) {
-        const key = jobKey(j);
-        body.child(jobRow(t, j, now, {
-          mascots, where, hovered: this.hovered === key, card: this.card, cx,
-          onHover: (over, cx) => {
-            if (over) this.hovered = key;
-            else if (this.hovered === key) this.hovered = null;
-            cx.notify();
-          },
-        }));
+        body.child(jobRow(t, j, now, look(jobKey(j))));
+        for (const copy of copies.get(jobKey(j)) ?? []) body.child(copyRow(t, copy, now, look(jobKey(copy))));
       }
     };
     if (error) body.child(notice(t, "bad", error, button(t, "jobs-retry", "Try Again", (_e, cx) => refresh(cx))));

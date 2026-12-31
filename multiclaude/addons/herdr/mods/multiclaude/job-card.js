@@ -6,7 +6,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { agents, focused, run, spaces } from "herdr";
 import { actionButton, actions, isBusy } from "./actions.js";
 import { costOf, elapsed, isLive, jobDid, LOCAL, source, can, tok } from "./lib.js";
-import { feed, jobKey, lookedIds, markLooked, refresh, sentence } from "./jobs-data.js";
+import { feed, jobKey, lookedIds, markLooked, refresh, sentence, titleOf } from "./jobs-data.js";
 import { chatCards } from "./inbox-logic.js";
 import { bridgeState } from "./mascots.js";
 import { openJob } from "./nav.js";
@@ -32,8 +32,11 @@ const clip = (s, n) => (s.length <= n ? s : `${s.slice(0, n).replace(/\s+\S*$/, 
 
 /** { say, tone, note }: how it ended for the person, in a line, and the reason. */
 export function cameTo(j, jobs = [], now = Date.now()) {
-  if (isLive(j)) return { say: sentence(j), tone: outcome(j).tone,
-    note: j.timeout ? `Running for ${duration(elapsed(j, now))}. The time limit is ${duration(j.timeout)}.` : "" };
+  const time = isLive(j) && j.timeout ? `Running for ${duration(elapsed(j, now))}. The time limit is ${duration(j.timeout)}.` : "";
+  // pi's copy of a job: nobody waits for it, so there is nothing to rate and nothing to ask Claude for.
+  if (j.shadowOf) return { say: isLive(j) ? sentence(j) : outcome(j).state === "done" ? "Finished" : outcome(j).say, tone: isLive(j) ? outcome(j).tone : "quiet",
+    note: [time, `${who(j).text} repeats this job for comparison. Claude doesn’t use the result.`].filter(Boolean).join(" ") };
+  if (isLive(j)) return { say: sentence(j), tone: outcome(j).tone, note: time };
   if (j.movedTo) {
     const next = jobs.find((x) => x.src === j.src && x.id === j.movedTo);
     return { say: outcome(j).say, tone: "quiet", note: next ? `${who(next).text} took over: ${verdictOf(next)?.say ?? outcome(next).word}` : "" };
@@ -115,8 +118,8 @@ export class JobCard {
     const buttons = [
       chat && chat !== focused()?.terminal && button(t, `go-${id}`, "Go to Chat", () => { run("pane.focus", { terminal: chat }); this.leave?.(); }, { tip: "Open the chat that started this job" }),
       canWatch(j) && actionButton(t, watchSpec(j, () => this.leave?.())),
-      live && runner && actionButton(t, { key: `extend-${id}`, label: "Add 5 Minutes", doing: "Adding", title: `Add time to ${j.label}`, run: (cx) => actions.moreTime(j, cx), after }),
-      live && runner && actionButton(t, { key: `stop-${id}`, label: "Stop", doing: "Stopping", danger: true, confirm: "Stop This Job?", title: `Stop ${j.label}`, run: (cx) => actions.stop(j, cx), after }),
+      live && runner && actionButton(t, { key: `extend-${id}`, label: "Add 5 Minutes", doing: "Adding", title: `Add time to ${titleOf(j)}`, run: (cx) => actions.moreTime(j, cx), after }),
+      live && runner && actionButton(t, { key: `stop-${id}`, label: "Stop", doing: "Stopping", danger: true, confirm: "Stop This Job?", title: `Stop ${titleOf(j)}`, run: (cx) => actions.stop(j, cx), after }),
       open && actionButton(t, { key: `take-${id}`, label: "Apply Changes", doing: "Applying", title: "Apply the changes", primary: true, confirm: "Apply to Your Project?", disabled: isBusy(`drop-${id}`), run: () => actions.takeOver(j), after }),
       open && actionButton(t, { key: `drop-${id}`, label: "Discard Changes", doing: "Discarding", title: "Discard the changes", danger: true, confirm: "Discard for Good?", disabled: isBusy(`take-${id}`), run: () => actions.throwAway(j), after }),
       !live && outcome(j).state === "done" && link(t, `answer-${id}`, "View Answer", () => openJob(j), "Read what the job wrote to Claude"),

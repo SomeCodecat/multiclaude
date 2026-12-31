@@ -6,7 +6,10 @@ import { failText, needsLook, outcome, who } from "./words.js";
 
 export const jobKey = (j) => `${j.src}:${j.id}`;
 export const background = (j) => Boolean(j.shadowOf || j.background);
-export const titleOf = (j) => j.label && j.label !== j.id ? j.label : "Untitled job";
+export const titleOf = (j) => {
+  const name = j.label && j.label !== j.id ? j.label : "Untitled job";
+  return j.shadowOf ? `Copy of ${name.replace(/^shadow · /, "")}` : name;
+};
 export const whenOf = (j) => j.endedAt ?? j.updatedAt ?? j.startedAt;
 // What runs comes first, latest start on top; then what ended, by the time each row shows.
 export const newest = (jobs) => [...jobs].sort((a, b) => Number(isLive(b)) - Number(isLive(a))
@@ -28,18 +31,37 @@ export function markLooked(jobs) {
   setShared("mc.looked", [...new Set([...jobs.map(jobKey), ...lookedIds()])].slice(0, 300));
 }
 
+/**
+ * pi repeats jobs for comparison ("shadows"). `of`: the copies by the key of the job they repeat, or of the one that took
+ * it over; `alone`: copies whose job isn't in the list (Claude's helpers can be hidden).
+ */
+export function copiesOf(jobs) {
+  const at = new Map(jobs.map((j) => [jobKey(j), j])), of = new Map(), alone = new Set();
+  for (const j of newest(jobs.filter((j) => j.shadowOf))) {
+    let job = at.get(`${j.src}:${j.shadowOf}`) ?? at.get(`${j.src}:agent-${j.shadowOf}`);
+    for (let i = 0; i < 3 && job?.movedTo; i++) job = at.get(`${j.src}:${job.movedTo}`) ?? job;
+    if (!job || background(job)) alone.add(j);
+    else of.set(jobKey(job), [...(of.get(jobKey(job)) ?? []), j]);
+  }
+  return { of, alone };
+}
+
 // The last group keeps live work outside the project in sight, even while filtering.
 export function group(jobs, { ctx, here, looked = [], now = Date.now() } = {}) {
-  const running = [], look = [], finished = [], waiting = [];
+  const running = [], look = [], finished = [], waiting = [], copies = copiesOf(jobs);
   for (const j of newest(jobs)) {
-    if (background(j)) continue;
+    // A copy stands under its job; on its own only while it runs and there is no job to stand under.
+    if (background(j) && !(copies.alone.has(j) && isLive(j))) continue;
     if (here && ctx?.folder && !inProject(j, ctx)) {
       if (isLive(j)) waiting.push(j);
     } else if (isLive(j)) running.push(j);
     else if (needsLook(j, looked, now)) look.push(j);
     else finished.push(j);
   }
-  return { running, look, finished, waiting };
+  // A finished job that is still being copied stays on top, or a long list would cut it off.
+  const copied = (j) => Number(copies.of.get(jobKey(j))?.some(isLive) ?? false);
+  finished.sort((a, b) => copied(b) - copied(a));
+  return { running, look, finished, waiting, copies: copies.of };
 }
 
 export function filterJobs(jobs, { machine, labels, query = "", looked = [], now = Date.now() } = {}) {
@@ -48,9 +70,9 @@ export function filterJobs(jobs, { machine, labels, query = "", looked = [], now
   for (const j of newest(jobs)) {
     if (machine && j.src !== machine) continue;
     if (word && ![titleOf(j), who(j).text, j.grade?.note, j.model, j.project, j.cwd, labels?.get(j.src), j.src].join(" ").toLowerCase().includes(word)) continue;
+    lists.all.push(j);
     if (background(j)) lists.background.push(j);
     else {
-      lists.all.push(j);
       if (isLive(j)) lists.running.push(j);
       else if (outcome(j).state === "done") lists.done.push(j);
       else lists.stopped.push(j);

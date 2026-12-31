@@ -106,6 +106,9 @@ Move the mouse over a running job and press the eye. You see what it says, reads
 
 <img src="docs/images/live-view.png" alt="The live view of a job: its task, what it reads, the lines it changes, and the tests it runs" width="100%">
 
+With the [pi add-on](docs/pi.md), a line under a job says that pi is repeating it for comparison, how long it has been at it,
+and how that ended.
+
 ### See the limits, the order, and the results
 
 <table>
