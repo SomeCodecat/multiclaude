@@ -270,7 +270,7 @@ file carries:
 | Field | Meaning |
 |---|---|
 | `session` | the dispatching chat's session id — the key to group by |
-| `project` | that chat's project directory (`CLAUDE_PROJECT_DIR`) — the fallback key when `session` is missing |
+| `project` | that chat's project directory (`CLAUDE_PROJECT_DIR`), for a run started from a shell the repository it was started in — the fallback key when `session` is missing |
 | `cwd` | where the delegate ran; may be outside the project (a scratchpad, another checkout) |
 
 Group by `session` (then `project`), never by `cwd`: a job whose `cwd` is outside the project is
@@ -364,9 +364,8 @@ Drawing rules:
 
 ## Background work (no one in the chat asked for it)
 
-Some runner jobs are housekeeping that the plugin starts by itself. Today there are two: the
-**automatic shadow review** and the **shadow judge** (below the table). The first is the
-automatic review. While shadows are on, an open chat's module checks every 10 minutes.
+Some runner jobs are housekeeping, no job of a chat: the **automatic shadow review**, the **shadow judge**
+(below the table), the health check and the chat summary of the Herdr window. The automatic review: while shadows are on, an open chat's module checks every 10 minutes.
 When 6 shadow pairs with a reference wait unrated, or one has waited 24 hours (at most hourly), it starts **one AGY job**. That job
 rates the shadows and writes the ratings to the shadow records. It never wakes the chat and its
 answer is not shown there.
@@ -375,6 +374,7 @@ answer is not shown there.
 |---|---|---|
 | job file `<cache>/multiclaude/jobs/<id>.json` | `background: "shadow-review"` | started by `shadow.mjs auto`; `delegate: "agy"`, `label: "shadow auto-review"`, no `shadowOf`, no `reference` |
 | job file | `background: "shadow-judge"` | started by a shadow's runner at 80% of its time limit (`shadow.mjs judge --stdin`); `delegate: "agy"`, `label: "shadow judge"`, at most 150 s |
+| job file | `background: "smoke"`, `"chat-summary"` | the tiny prompts of `probe.mjs --smoke`; a summary asked for in the Herdr window (no transcript). Since 3.1.2, when every run got a job file |
 
 The **shadow judge** decides whether a shadow gets more time. Its verdict shows on the shadow's own
 job as a progress line starting `⚖`:

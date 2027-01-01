@@ -148,7 +148,8 @@ async function ask(w, prompt) {
     return String(j.result ?? "").trim();
   }
   const { model, effort } = await bandModel(w);
-  const script = `${PRELUDE}\n"$NODE" "$PLUGIN/scripts/dispatch.mjs" "$1" --model "$2" ${effort ? '--effort "$3"' : ""} --no-preamble --quiet --timeout 160`;
+  // Background work, not a job of a chat; and no second copy of the whole chat in a transcript.
+  const script = `${PRELUDE}\nMULTICLAUDE_TRANSCRIPTS=off "$NODE" "$PLUGIN/scripts/dispatch.mjs" "$1" --model "$2" ${effort ? '--effort "$3"' : ""} --background chat-summary --label "Chat Summary" --no-preamble --quiet --timeout 160`;
   const r = await run("hc", ["exec", "--on", w.on, "-i", "sh", "-c", script, "sh", w.kind, model, effort ?? ""], prompt, 200_000);
   if (r.code !== 0) throw new Error(oneLine(r.stderr.split("\n").filter((l) => /status=|error|denied/i.test(l)).pop() || r.stderr || r.stdout) || `${w.kind} exit ${r.code}`);
   return r.stdout.trim();

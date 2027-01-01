@@ -82,7 +82,7 @@ In a chat, it looks like this:
 You can also start a job from a script, without a chat:
 
 ```bash
-node <plugin>/scripts/dispatch.mjs codex --work feature --job auto --out result.md < task.txt
+node <plugin>/scripts/dispatch.mjs codex --work feature --out result.md < task.txt
 ```
 
 ## The Herdr Window

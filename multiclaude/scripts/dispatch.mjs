@@ -110,6 +110,7 @@ import readline from 'node:readline';
 import { readFileSync, writeFileSync, appendFileSync, mkdirSync, mkdtempSync, readdirSync, statSync, unlinkSync, existsSync, rmSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import os from 'node:os';
 import path from 'node:path';
 import { run, which, nfmt } from './lib/mc.mjs';
 import { cacheDir } from './lib/dirs.mjs';
@@ -200,7 +201,7 @@ const live = {
   piTrace: null, piRulesId: null,
   transcript: { add() {} },   // everything the delegate does, in full (lib/transcript.mjs); real once the job has its files
 };
-// ── tracked-job files (--job): the Jobs tab and dispatch_status read these,
+// ── job files, one set per run: the Jobs tab, dispatch_status and the usage read these,
 // whichever way the runner was launched (tool, Bash, workflow node, forwarder).
 let jobFiles = null;   // { id, json, log, md }
 let jobMeta = null;
@@ -302,7 +303,7 @@ const pi = which_ === 'pi' ? await import('../addons/pi/run.mjs') : null;
 const o = { model: null, effort: null, edit: false, sandbox: null, timeout: null, out: null, cd: null, quiet: false, promptFile: null, job: null, label: null, maxTokens: null, fallback: null, preflight: true, preamble: true, worktree: false, maxSteps: null, checkpoint: null, autoExtend: true, shadowRequest: true, shadowOf: null, reference: false, noShell: false, tier: null, band: null, rest: [] };
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
-  if (a === '--job') o.job = argv[++i];   // tracked job: <id>.json progress + <id>.log transcript + <id>.md answer under the jobs dir ('auto' = generate an id)
+  if (a === '--job') o.job = argv[++i];   // the job's id: <id>.json progress + <id>.log steps + <id>.md answer under the jobs dir ('auto' = generate one and print it)
   else if (a === '--label') o.label = argv[++i];   // short task label for the Jobs tab
   else if (a === '--jobs-dir') { process.stdout.write(JOBS_DIR + '\n'); process.exit(0); }
   else if (a === '--model') o.model = argv[++i];
@@ -338,6 +339,11 @@ for (let i = 0; i < argv.length; i++) {
   else if (a.startsWith('--')) { err(`dispatch: unknown flag ${a}`); process.exit(2); }
   else o.rest.push(a);
 }
+// Every run is a job: without --job it gets an id of its own (job= on the proof line), so that none is
+// missing from the Jobs tab, the live view and the usage. pi copies only a run that asked for a job: a
+// script may start dozens of these.
+const named = Boolean(o.job);
+if (!named) { o.job = 'auto'; o.shadowRequest = false; }
 if (o.shadowOf != null) {
   if (which_ !== 'pi' || !o.shadowOf) { err('dispatch: --shadow-of <agent or job id> is for pi runs'); process.exit(2); }
   // A shadow's shell is always held in (addons/pi/sandbox.mjs shellTier): bwrap, the user's own sandbox
@@ -411,11 +417,15 @@ if (!live.prompt) { err('dispatch: empty prompt (pipe it on stdin, or --prompt-f
 let cwd = o.cd ? path.resolve(o.cd) : process.cwd();
 const taskCwd = cwd;   // where the task was given, before a worktree moves the run
 // Whose job this is: the project directory of the session that started it — handed over by the
-// module, else the resolved `--cd` directory when given, else the directory the runner started in.
+// module, else the repository the task was given in (a script may run in any subfolder of it), else that folder.
 // `cwd` is only where the delegate works (--cd, a worktree) and may be anywhere; a reader groups jobs by `session` / `project`, never by `cwd`.
-const project = process.env.MC_PROJECT_DIR || process.env.CLAUDE_PROJECT_DIR || taskCwd;
 const timeoutSec = o.timeout || (which_ === 'codex' ? 900 : 600);
 const git = (args, dir = cwd) => spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', windowsHide: true, timeout: 30000 });
+const repoOf = (dir) => {
+  const r = git(['rev-parse', '--show-toplevel'], dir), top = r.status === 0 && r.stdout.trim() ? path.resolve(r.stdout.trim()) : '';
+  return top && top !== os.homedir() && dir.startsWith(top + path.sep) ? top : dir;   // a home folder kept in git is no project
+};
+const project = process.env.MC_PROJECT_DIR || process.env.CLAUDE_PROJECT_DIR || repoOf(taskCwd);
 const runId = safeId(o.job && o.job !== 'auto' ? o.job : `j${Date.now().toString(36).slice(-5)}${Math.random().toString(36).slice(2, 5)}`);
 let worktreePath = null, worktreeRoot = null;
 let worktreeBase = null, worktreeRepo = null;   // --from-tree: the commit it starts at, and the checkout --take brings the result to
@@ -494,7 +504,7 @@ if (o.worktree && o.shadowOf) {
   if (o.fromTree) markWorktree(worktreePath, runId);
   cwd = path.join(worktreePath, path.relative(root, cwd));
 }
-if (o.job) {
+{
   const id = runId;
   try { mkdirSync(JOBS_DIR, { recursive: true }); } catch { /* ignore */ }
   pruneJobs();
@@ -504,7 +514,7 @@ if (o.job) {
   jobMeta = { id, root: path.dirname(HERE), delegate: which_, model: o.model, ...vibeFields, effort: o.effort, label: (o.label || live.prompt.replace(/\s+/g, ' ').slice(0, 60)).slice(0, 60), status: 'running', startedAt: start, pid: process.pid, session: process.env.MC_SESSION_ID || process.env.CLAUDE_CODE_SESSION_ID || null, project, cwd, timeout: timeoutSec, step: 'starting…', proof: '', ...(o.shadowOf ? { shadowOf: o.shadowOf } : {}), ...(o.reference ? { reference: true } : {}), ...(o.work ? { work: o.work } : {}), ...(o.auto ? { auto: true } : {}), ...(worktreeBase ? { worktree: worktreePath, base: worktreeBase, repo: worktreeRepo } : {}), ...(o.background ? { background: o.background } : {}), ...(snapError ? { snapError } : {}), ...(o.asOf ? { asOf: o.asOf } : {}) };
   jobWrite();
   live.transcript.add('start', { delegate: which_, model: o.model, effort: o.effort, label: jobMeta.label, cwd, task: taskPrompt });
-  if (o.job === 'auto') process.stderr.write(`dispatch: job id ${id} (files under ${JOBS_DIR})\n`);
+  if (named && o.job === 'auto') process.stderr.write(`dispatch: job id ${id} (files under ${JOBS_DIR})\n`);
 }
 // An exit before the delegate ran (no CLI, unknown model, a crash here): the job is over, and a worktree
 // nobody worked in goes with it. Without --force, so one that holds changes stays.
@@ -558,7 +568,7 @@ function shadowRecord({ answer, status, code, tokens, dur, steps, calls, usage, 
   } catch { /* a record without a patch is still a record */ }
   const u = usage || {};
   records.writeRecord({
-    pair: pairId, role: o.shadowOf ? 'shadow' : trialRecord ? 'trial' : 'reference', job: jobFiles ? jobFiles.id : runId, delegate: which_, model: o.model, ...vibeFields, effort: o.effort || null,
+    pair: pairId, role: o.shadowOf ? 'shadow' : trialRecord ? 'trial' : 'reference', job: runId, delegate: which_, model: o.model, ...vibeFields, effort: o.effort || null,
     label: o.label || null, cwd: worktreeRoot || cwd, edit: which_ === 'codex' ? o.sandbox !== 'read-only' : !!o.edit, shell: which_ === 'pi' ? !!o.tier || (!!o.edit && !o.noShell) : true, sandbox: o.tier,
     rules: live.piRulesId, status, exitCode: code, dur: dur != null && dur !== '' ? +dur : null, tokens: tokens ?? null,
     in: u.input_tokens ?? null, out: u.output_tokens ?? null, think: u.thinking_tokens ?? null, cached: u.cache_read_tokens ?? u.cached_input_tokens ?? null,
@@ -616,7 +626,7 @@ function configChanges() {
   for (const p of after.keys()) if (!configBefore.has(p)) out.push('+' + rel(p));
   return out;
 }
-const proofNotes = [];   // extra key=value notes collected before finish()
+const proofNotes = named ? [] : [`job=${runId}`];   // extra key=value notes collected before finish()
 // Refresh the wallet-headroom cache after a run, so the hook line reflects what
 // this job spent instead of a snapshot from hours ago. MULTICLAUDE_WALLET_REFRESH=off skips it (the tests:
 // the detached refresh outlives a test's sandbox HOME and fills it again with agy / bun caches, ~9 MB a run).
@@ -710,7 +720,7 @@ function finish({ answer, status, tokens, dur, steps, calls, usage, cost, extra 
     const kv = (k) => { const m = new RegExp(`\\b${k}=(?:"([^"]*)"|(\\S+))`).exec(extra || ''); return m ? (m[1] ?? m[2]) : undefined; };
     logFailure({
       ts: new Date().toISOString(), session: process.env.MC_SESSION_ID || process.env.CLAUDE_CODE_SESSION_ID || null,
-      job: jobFiles ? jobFiles.id : which_ === 'vibe' ? runId : null, delegate: which_, model: o.model, ...vibeFields, effort: o.effort || null, edit: !!o.edit,
+      job: runId, delegate: which_, model: o.model, ...vibeFields, effort: o.effort || null, edit: !!o.edit,
       label: o.label || null, cwd, status, exitCode: code, hint: kv('hint') || kv('reroute') || null, denied: kv('denied') || null,
       error: kv('error') || null, tokens: tokens ?? null, dur: dur != null && dur !== "" ? +dur : null, promptChars: (typeof taskPrompt === 'string' ? taskPrompt.length : null),
       prompt: typeof taskPrompt === 'string' ? taskPrompt.slice(0, 2000) : null, answerTail: answer ? String(answer).slice(-800) : null,
@@ -720,7 +730,7 @@ function finish({ answer, status, tokens, dur, steps, calls, usage, cost, extra 
     const u = usage || {};
     log(RUNS_LOG, {
       ts: new Date().toISOString(), session: process.env.MC_SESSION_ID || process.env.CLAUDE_CODE_SESSION_ID || null,
-      job: jobFiles ? jobFiles.id : which_ === 'vibe' ? runId : null, delegate: which_, model: o.model, ...vibeFields, effort: o.effort || null, edit: !!o.edit,
+      job: runId, delegate: which_, model: o.model, ...vibeFields, effort: o.effort || null, edit: !!o.edit,
       label: o.label || null, cwd, status, exitCode: code, tokens: tokens ?? null,
       background: o.background || null,   // a judge or a review of shadows: small, so it says nothing about an ordinary job's size
       // the same task text on two models pairs them as a bake-off in the scorecard
@@ -1072,7 +1082,6 @@ if (which_ === 'agy') {
 if (which_ === 'vibe') {
   const bin = which('vibe');
   if (!bin) { err('dispatch: `vibe` CLI not found on PATH (run /multiclaude:setup)'); process.exit(127); }
-  if (!jobFiles) proofNotes.push(`job=${runId}`);   // a standalone run can be graded too
   const { tier, family, publisher } = vibeFields;
   proofNotes.push(`tier=${tier}`, `family=${family}`);
   if (publisher) proofNotes.push(`publisher=${publisher}`);

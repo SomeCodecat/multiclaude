@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { appendCapped, dirLock, readJson, readJsonl, writeAtomic } from '../scripts/lib/files.mjs';
 import { cacheDir, configDir, dataDir } from '../scripts/lib/dirs.mjs';
@@ -57,6 +57,14 @@ test('appendCapped keeps whole lines, the newest half', (t) => {
   const l = readFileSync(f, 'utf8').trim().split('\n');
   assert.equal(l.at(-1), 'line 9');
   assert.ok(l.length < 10 && l.every((x) => /^line \d$/.test(x)), l.join('|'));
+});
+
+test('dirLock: processes that take and give back the same lock all day never crash (EPERM on Windows)', async (t) => {
+  const d = path.join(mkdtempSync(path.join(os.tmpdir(), 'mc-lock-')), 'x.lock'), lib = new URL('../scripts/lib/files.mjs', import.meta.url).href;
+  t.after(() => rmSync(path.dirname(d), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
+  const js = `const { dirLock } = await import(${JSON.stringify(lib)}); for (let i = 0; i < 700; i++) dirLock(${JSON.stringify(d)}, { waitMs: 20_000 })();`;
+  const codes = await Promise.all([1, 2, 3, 4].map(() => new Promise((r) => spawn(process.execPath, ['--input-type=module', '-e', js], { stdio: 'ignore' }).on('close', r))));
+  assert.deepEqual(codes, [0, 0, 0, 0]);
 });
 
 test('dirLock: held means null, given back means free, a dead one is taken over', (t) => {

@@ -19,8 +19,8 @@
 // and when it ends wakes the chat with a plugin prompt carrying the proof line +
 // the answer. The chat is never blocked, and nothing typed mid-turn kills a job.
 //
-// Every runner invocation with `--job` (the tool's, a backgrounded Bash job's, a
-// workflow node's, a forwarder's) writes <id>.json / <id>.log / <id>.md under the
+// Every runner invocation (the tool's, a backgrounded Bash job's, a workflow
+// node's, a forwarder's, a script's) writes <id>.json / <id>.log / <id>.md under the
 // jobs dir; the tick folds those files in, so the pane and dispatch_status show
 // ALL delegate runs, whichever way they were launched.
 import type { Register } from 'claude-code'

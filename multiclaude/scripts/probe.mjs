@@ -170,7 +170,7 @@ if (card) done();
 // Installed is not signed in, and signed in is not working: the round trip takes the path of a real job.
 if (smoke) {
   const healthy = (r) => (r.ok && /\bOK\b/.test(r.stdout) ? 'HEALTHY' : `DEGRADED — ${(r.stderr || '').trim().split('\n').pop() || 'no output'}`);
-  const ask = (who, ...more) => healthy(run(process.execPath, [path.join(HERE, 'dispatch.mjs'), who, '--work', 'small', '--effort', 'low', ...more, '--timeout', '120', '--no-auto-extend', '--quiet', '--', 'reply with exactly: OK'], { timeout: 145_000 }));
+  const ask = (who, ...more) => healthy(run(process.execPath, [path.join(HERE, 'dispatch.mjs'), who, '--work', 'small', '--effort', 'low', ...more, '--timeout', '120', '--no-auto-extend', '--background', 'smoke', '--label', 'health check', '--quiet', '--', 'reply with exactly: OK'], { timeout: 145_000 }));
   const said = [`codex=${codexOut ? `QUOTA EXHAUSTED${untilTxt(codexOut.until)} — not called` : ids.codex.length ? ask('codex', '--sandbox', 'read-only') : 'skipped'}`, `agy=${agyRows.length ? ask('agy') : 'skipped'}`];
   if (vibeOk && vibeTiers.length && va.signedIn !== false && !vu?.exhausted) said.push(`vibe=${ask('vibe')}`);
   if (piOk && pb.ok) said.push(`pi=${ask('pi', '--model', pb.lo)}`);

@@ -238,6 +238,7 @@ test('Vibe: a busy standalone run auto-extends and its proof identifies the job 
   assert.equal(r.stdout, 'Extended.\n');
   const id = /job=(\w+)/.exec(r.stderr)[1];
   assert.equal(s.read(s.records).job, id);
+  assert.match(r.stderr, new RegExp(`out=\\S*${id}\\.md`), 'and it has the files of every other job');
   assert.match(s.invoke('scorecard.mjs', ['grade', id, 'pass']).stdout, /information only/);
 });
 

@@ -49,6 +49,27 @@ test('the kind of work and "chosen automatically" are in the job file and in the
   assert.deepEqual([w.job().work, w.line().auto], [undefined, undefined]);
 });
 
+test('a run without --job is a job too: in the Jobs tab, the live view and the run line, and pi does not copy it', { skip }, (t) => {
+  const w = world(t), jobs = w.dir + '/cache/multiclaude/jobs/';
+  mkdirSync(w.dir + '/config/multiclaude', { recursive: true }); writeFileSync(w.dir + '/config/multiclaude/pi.on', '');
+  const r = w.node(['codex', '--model', 'gpt-6-luna', '--no-preflight', '--label', 'package 1'], { CLAUDE_CODE_SESSION_ID: 'chat-1' });
+  assert.equal(r.status, 0, r.stderr);
+  const id = /^\[dispatch .* job=(\w+)/m.exec(r.stderr)?.[1];
+  assert.ok(id, r.stderr);
+  const job = JSON.parse(readFileSync(jobs + id + '.json', 'utf8'));
+  assert.deepEqual([job.id, job.status, job.label, job.session, job.model], [id, 'done', 'package 1', 'chat-1', 'gpt-6-luna']);
+  assert.equal(readFileSync(jobs + id + '.md', 'utf8'), 'done\n');
+  assert.ok(existsSync(w.dir + '/cache/multiclaude/transcripts/' + id + '.jsonl'));
+  assert.equal(w.line().job, id);
+  assert.equal(r.stdout, 'done\n', 'the answer alone, as before');
+  assert.ok(!existsSync(jobs + id + '.shadow-request'), 'a script may start dozens of these');
+  mkdirSync(w.work + '/out/empty', { recursive: true });
+  w.run(['--cd', w.work + '/out/empty']);
+  assert.deepEqual([w.job().project, w.job().cwd], [w.work, w.work + '/out/empty'], 'a subfolder belongs to its repository');
+  w.node(['codex', '--job', 'j1', '--model', 'gpt-6-luna', '--no-preflight']);
+  assert.ok(existsSync(jobs + 'j1.shadow-request'), 'a named job is still copied');
+});
+
 test('no --model: the provider\'s best model for the kind of work, from the same table as everything else', { skip }, (t) => {
   const w = world(t), efforts = ['low', 'medium', 'high', 'xhigh'].map((effort) => ({ effort }));
   writeFileSync(w.dir + '/.codex/models_cache.json', JSON.stringify({ client_version: '0.177.4', models: ['gpt-6.3-astra', 'gpt-6-luna'].map((slug) => ({ slug, visibility: 'list', description: slug, supported_reasoning_levels: efforts })) }));

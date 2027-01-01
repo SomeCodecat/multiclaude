@@ -76,11 +76,18 @@ export const safeId = (id) => String(id ?? '').replace(/[^A-Za-z0-9_.-]+/g, '_')
  *  process holds it (after waiting `waitMs`). One older than `staleMs` belongs to a dead process. */
 export function dirLock(dir, { staleMs = 60_000, waitMs = 0 } = {}) {
   const until = Date.now() + waitMs;
+  let odd = 0;
   for (;;) {
     try { mkdirSync(dir, { mode: 0o700 }); return () => { try { rmdirSync(dir); } catch { /* gone */ } }; }
     catch (e) {
       if (e.code === 'ENOENT') { mkdirSync(path.dirname(dir), { recursive: true, mode: 0o700 }); continue; }
-      if (e.code !== 'EEXIST') throw e;
+      if (e.code !== 'EEXIST') {
+        // Windows says EPERM while another process is just deleting the folder. That passes at once; no rights does not.
+        if (process.platform !== 'win32' || !['EPERM', 'EACCES', 'EBUSY'].includes(e.code) || ++odd > 80) throw e;
+        Atomics.wait(word, 0, 0, 25);
+        continue;
+      }
+      odd = 0;
     }
     if (Date.now() - (mtimeMs(dir) || Date.now()) > staleMs) {
       // Two processes may find it stale: only the one that takes `<dir>.takeover` removes it.
